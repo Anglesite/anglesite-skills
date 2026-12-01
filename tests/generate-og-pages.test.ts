@@ -9,6 +9,7 @@ vi.mock("@resvg/resvg-js", () => ({
 }));
 
 import {
+  isStaticPageCandidate,
   slugToOgPath,
   needsOgImage,
   parsePageFrontmatter,
@@ -118,5 +119,23 @@ title: Draft Post
 draft: true
 ---`;
     expect(parsePageFrontmatter(content)?.draft).toBe(true);
+  });
+});
+
+describe("isStaticPageCandidate", () => {
+  it("includes ordinary pages", () => {
+    expect(isStaticPageCandidate("index.astro")).toBe(true);
+    expect(isStaticPageCandidate("about/index.astro")).toBe(true);
+    expect(isStaticPageCandidate("abstract.astro")).toBe(true);
+  });
+
+  it("skips dynamic routes and special pages", () => {
+    expect(isStaticPageCandidate("blog/[slug].astro")).toBe(false);
+    expect(isStaticPageCandidate("404.astro")).toBe(false);
+  });
+
+  it("skips A/B variant pages on any platform's separator", () => {
+    expect(isStaticPageCandidate("ab/homepage-hero/variant-a.astro")).toBe(false);
+    expect(isStaticPageCandidate("ab\\homepage-hero\\variant-a.astro")).toBe(false);
   });
 });

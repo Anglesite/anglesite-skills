@@ -8,8 +8,10 @@
  *      __anglesite_member cookie before allowing the request through.
  *      Configured by /anglesite:membership.
  *   2. A/B test variant routing — assigns a variant via cookie and serves
- *      the pre-rendered variant HTML alongside the control. Zero layout
- *      flicker. Configured by /anglesite:experiment.
+ *      the pre-rendered variant page (built from
+ *      src/pages/ab/<experiment-id>/<variant>.astro) in place of the control.
+ *      Zero layout flicker. Also receives the conversion beacon at
+ *      POST /ab/event. Configured by /anglesite:experiment.
  *   3. Consent geo injection — when CONSENT_GEO=true, injects
  *      <meta name="cf-country"> into HTML responses so the consent banner
  *      runtime can apply EU/UK default-deny on first paint. Configured by
@@ -31,7 +33,7 @@
  * Bindings (configured in wrangler.jsonc):
  *   ASSETS                       — Static assets fetcher (always present)
  *   EXPERIMENTS (KV, optional)   — Active A/B experiment config
- *   ANALYTICS   (AED, optional)  — Impression event stream
+ *   ANALYTICS   (AED, optional)  — A/B impression + conversion event stream
  *   AUTH_DB     (D1, optional)   — IndieAuth codes + tokens
  *   MICROPUB_DB (D1, optional)   — Micropub post records + DPoP jti replay
  *   WEBMENTION_INBOX (D1, optional) — Verified webmention inbox (@dwk/webmention)
@@ -83,6 +85,18 @@ import { renderConsentPage, renderRegisterPage } from "./auth-pages.js";
 export { WebAuthnObject };
 
 const COOKIE_NAME = "__anglesite_member";
+
+// A/B experiments: variant pages are built under AB_PREFIX and the conversion
+// beacon (src/scripts/experiment-goal.ts) posts to AB_EVENT_PATH.
+const AB_PREFIX = "/ab/";
+const AB_EVENT_PATH = "/ab/event";
+// A path under AB_PREFIX that no build can produce (Astro skips dot-files),
+// fetched to get the asset layer's own "not found" response.
+const AB_MISSING_PATH = "/ab/.not-found";
+// How long a visitor keeps their assigned version. Long enough that a
+// returning visitor sees the same version (and is counted once) for the
+// length of a typical test.
+const AB_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 
 // Post-URL policy for @dwk/micropub. The library calls this with the parsed
 // mf2 post and the extracted Micropub commands (e.g. `mp-slug`); we return a
@@ -324,36 +338,71 @@ const worker = {
     }
 
     // 2. A/B test variant routing
+    //    Variant pages are build output under /ab/<experiment-id>/<variant>/.
+    //    Only the router below may serve them (through env.ASSETS, which does
+    //    not re-enter this Worker), so a direct visit gets the site's normal
+    //    404 — visitors and crawlers never see a variant under its own URL.
+    //    This is unconditional, not gated on the EXPERIMENTS binding: a variant
+    //    of a members-only page holds members-only content, and the membership
+    //    gate above only knows the page's real path.
+    if (url.pathname === AB_EVENT_PATH) return handleExperimentEvent(request, env);
+    if (isVariantPath(url.pathname)) {
+      // Answer exactly as the site does for a page that does not exist.
+      return env.ASSETS.fetch(new Request(new URL(AB_MISSING_PATH, url.origin), request));
+    }
+
     let response;
     let setCookieHeader = null;
-    if (isHtmlRequest && env.EXPERIMENTS) {
+    if (isHtmlRequest && request.method === "GET" && env.EXPERIMENTS) {
       const experiment = await loadActiveExperiment(env.EXPERIMENTS, url.pathname);
       if (experiment) {
         const cookieHeader = request.headers.get("Cookie") ?? "";
         const existingVariant = parseVariantCookie(cookieHeader, experiment.id);
-        const validVariant =
+        const knownVariant =
           existingVariant && experiment.variants.includes(existingVariant)
             ? existingVariant
             : null;
         const variant =
-          validVariant ?? assignVariant(experiment.variants, experiment.weights);
+          knownVariant ?? assignVariant(experiment.variants, experiment.weights);
 
-        const variantPath = resolveVariantPath(url.pathname, variant);
-        const variantUrl = new URL(variantPath, url.origin);
-        const variantRequest = new Request(variantUrl.toString(), request);
-        response = await env.ASSETS.fetch(variantRequest);
-
-        if (!existingVariant) {
-          setCookieHeader = serializeVariantCookie(experiment.id, variant);
+        let served = variant === "control";
+        if (!served) {
+          const variantUrl = new URL(
+            resolveVariantPath(experiment.id, variant),
+            url.origin,
+          );
+          const variantResponse = await env.ASSETS.fetch(
+            new Request(variantUrl.toString(), request),
+          );
+          // A missing variant page (config published before the deploy that
+          // builds it, or a typo) must not break the page: serve the control
+          // and leave the visitor unassigned and uncounted.
+          if (variantResponse.status === 404) {
+            console.error(
+              `A/B experiment "${experiment.id}": variant page ${variantUrl.pathname} is missing — serving the control.`,
+            );
+          } else {
+            response = variantResponse;
+            served = true;
+          }
         }
 
-        if (env.ANALYTICS) {
-          try {
-            env.ANALYTICS.writeDataPoint(
-              buildImpressionDataPoint(experiment.id, variant, hashSession(request)),
-            );
-          } catch {
-            // Non-blocking
+        // One impression per assignment (not per page view), so the rate the
+        // analysis computes is conversions per assigned visitor.
+        if (served && !knownVariant) {
+          setCookieHeader = serializeVariantCookie(experiment.id, variant);
+          // `npm run ai-experiment -- verify` probes with this User-Agent;
+          // its requests are assigned like any visitor but not counted.
+          const isCheck =
+            request.headers.get("User-Agent") === "anglesite-experiment-check";
+          if (env.ANALYTICS && !isCheck) {
+            try {
+              env.ANALYTICS.writeDataPoint(
+                buildImpressionDataPoint(experiment.id, variant, hashSession(request)),
+              );
+            } catch {
+              // Non-blocking
+            }
           }
         }
       }
@@ -701,19 +750,104 @@ async function verifyMembershipCookie(value, signingKeyHex) {
 // A/B experiment helpers (mirrors template/scripts/experiments.ts)
 // ---------------------------------------------------------------------------
 
-async function loadActiveExperiment(kv, pathname) {
-  const configJson = await kv.get("active-experiments");
-  if (!configJson) return null;
-  let experiments;
+// The KV key `active-experiments` holds a JSON array of experiment
+// definitions (the project's experiments.json, published by
+// /anglesite:experiment). Any read or parse failure means "no experiments" —
+// the site keeps serving its normal pages.
+async function loadExperiments(kv) {
   try {
-    experiments = JSON.parse(configJson);
+    const experiments = JSON.parse((await kv.get("active-experiments")) ?? "[]");
+    return Array.isArray(experiments) ? experiments.filter(isRunnable) : [];
   } catch {
-    return null;
+    return [];
   }
-  const normalized = pathname.replace(/\/+$/, "") || "/";
+}
+
+function isRunnable(exp) {
   return (
-    experiments.find((exp) => exp.active && exp.page === normalized) ?? null
+    exp &&
+    exp.active === true &&
+    typeof exp.id === "string" &&
+    /^[a-z0-9-]+$/.test(exp.id) &&
+    typeof exp.page === "string" &&
+    Array.isArray(exp.variants) &&
+    exp.variants.length > 1 &&
+    exp.variants.every((v) => typeof v === "string" && /^[a-z0-9-]+$/.test(v)) &&
+    Array.isArray(exp.weights) &&
+    exp.weights.length === exp.variants.length &&
+    // "impression" is the event name impressions are stored under; a goal of
+    // the same name would count every visitor as a conversion.
+    exp.metric !== "impression"
   );
+}
+
+// True for any spelling of a path under /ab/. The asset layer decodes
+// percent-escapes and matches case-insensitively on some filesystems, so the
+// check normalizes the same way before comparing — otherwise /%61b/… or //AB/…
+// would slip past a plain prefix test and be served as a file.
+function isVariantPath(pathname) {
+  let path = pathname;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Malformed escapes cannot name a real file; compare the raw path.
+  }
+  path = path.replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase();
+  return path === "/ab" || path.startsWith(AB_PREFIX);
+}
+
+async function loadActiveExperiment(kv, pathname) {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  const experiments = await loadExperiments(kv);
+  return experiments.find((exp) => exp.page === normalized) ?? null;
+}
+
+// POST /ab/event — the conversion beacon. The body names a goal; the visitor's
+// own assignment cookies decide which experiment and variant get the credit,
+// so the browser never has to know (or be trusted to say) which variant it saw.
+// Always answers 204 so the beacon reveals nothing about running experiments.
+async function handleExperimentEvent(request, env) {
+  if (request.method !== "POST") {
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+  const done = new Response(null, {
+    status: 204,
+    headers: { "Cache-Control": "no-store" },
+  });
+  if (!env.EXPERIMENTS || !env.ANALYTICS) return done;
+
+  // Only the site's own pages may report a goal. Browsers always send one of
+  // these headers on a POST; a request with neither did not come from a page.
+  const fetchSite = request.headers.get("Sec-Fetch-Site");
+  const sameOrigin = fetchSite
+    ? fetchSite === "same-origin"
+    : request.headers.get("Origin") === new URL(request.url).origin;
+  if (!sameOrigin) return done;
+
+  let goal;
+  try {
+    goal = JSON.parse((await request.text()).slice(0, 512)).goal;
+  } catch {
+    return done;
+  }
+  if (typeof goal !== "string" || !/^[a-z0-9-]{1,64}$/.test(goal)) return done;
+
+  const cookieHeader = request.headers.get("Cookie") ?? "";
+  for (const exp of await loadExperiments(env.EXPERIMENTS)) {
+    if (exp.metric !== goal) continue;
+    const variant = parseVariantCookie(cookieHeader, exp.id);
+    if (!variant || !exp.variants.includes(variant)) continue;
+    try {
+      env.ANALYTICS.writeDataPoint({
+        indexes: [exp.id],
+        blobs: [variant, goal, hashSession(request)],
+        doubles: [1],
+      });
+    } catch {
+      // Non-blocking
+    }
+  }
+  return done;
 }
 
 function parseVariantCookie(cookieHeader, experimentId) {
@@ -726,7 +860,7 @@ function parseVariantCookie(cookieHeader, experimentId) {
 }
 
 function serializeVariantCookie(experimentId, variant) {
-  return `exp_${experimentId}=${variant}; Path=/; SameSite=Lax; HttpOnly; Secure`;
+  return `exp_${experimentId}=${variant}; Path=/; Max-Age=${AB_COOKIE_MAX_AGE}; SameSite=Lax; HttpOnly; Secure`;
 }
 
 function assignVariant(variants, weights) {
@@ -739,11 +873,10 @@ function assignVariant(variants, weights) {
   return variants[variants.length - 1];
 }
 
-function resolveVariantPath(pathname, variant) {
-  if (variant === "control") return pathname;
-  const normalized = pathname.replace(/\/+$/, "") || "";
-  const base = normalized === "" ? "/" : normalized + "/";
-  return `${base}index.${variant}.html`;
+// src/pages/ab/<experiment-id>/<variant>.astro builds to
+// /ab/<experiment-id>/<variant>/index.html.
+function resolveVariantPath(experimentId, variant) {
+  return `${AB_PREFIX}${experimentId}/${variant}/`;
 }
 
 function buildImpressionDataPoint(experimentId, variant, sessionId) {
@@ -754,12 +887,15 @@ function buildImpressionDataPoint(experimentId, variant, sessionId) {
   };
 }
 
+// A coarse label for "the same visitor today". The analysis counts distinct
+// labels, so repeat reports of one goal from one connection count once. Deliberately leaves out the User-Agent —
+// it is free to vary, and including it would let one client mint unlimited
+// "visitors".
 function hashSession(request) {
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const ua = request.headers.get("User-Agent") ?? "unknown";
   const date = new Date().toISOString().slice(0, 10);
   let hash = 0;
-  const str = `${ip}:${ua}:${date}`;
+  const str = `${ip}:${date}`;
   for (let i = 0; i < str.length; i++) {
     hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
   }

@@ -37,7 +37,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, relative } from "node:path";
+import { dirname, extname, join, relative, sep } from "node:path";
 import { readConfig } from "./config.js";
 import {
   auditChunkability,
@@ -172,7 +172,12 @@ export function runAudit(opts: RunAuditOptions = {}): SeoAuditReport {
   }
 
   const distDir = resolveDistDir(baseDir);
-  const htmlFiles = walkHtml(distDir);
+  // A/B variant pages (dist/ab/…) are never served under their own URL — the
+  // Worker serves them in place of the page under test — so auditing them
+  // would only report them as duplicates of that page.
+  const htmlFiles = walkHtml(distDir).filter(
+    (file) => relative(distDir, file).split(sep)[0] !== "ab",
+  );
   const pageData: PageSeoData[] = [];
   const indexedPagePaths: string[] = [];
 

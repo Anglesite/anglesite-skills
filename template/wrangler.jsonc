@@ -10,7 +10,27 @@
   "main": "worker/site-entry.js",
   "assets": {
     "binding": "ASSETS",
-    "directory": "dist"
+    "directory": "dist",
+    // Run worker/site-entry.js in front of every page. Without this, Workers
+    // Static Assets serves any path that matches a built file directly and the
+    // Worker only sees requests that match nothing — so the membership gate,
+    // A/B variant routing, and consent geo injection would never run.
+    //
+    // The "!" entries are served straight from the asset store and never
+    // invoke the Worker: build output, images, fonts, the search index, and
+    // static file types. That matters on the free plan — every Worker
+    // invocation counts toward the daily request limit, and past it these
+    // routes answer 429 instead of falling back to the file. With the
+    // exclusions a page view costs one invocation, not one per image.
+    // Keep any path the Worker must see (pages, /auth, /micropub, /media,
+    // /webmention, /ab/event) out of the "!" list.
+    "run_worker_first": [
+      "/*",
+      "!/_astro/*", "!/images/*", "!/fonts/*", "!/pagefind/*",
+      "!/*.css", "!/*.js",
+      "!/*.png", "!/*.jpg", "!/*.jpeg", "!/*.gif", "!/*.webp", "!/*.avif", "!/*.svg", "!/*.ico",
+      "!/*.woff", "!/*.woff2"
+    ]
   },
   "observability": {
     "enabled": true
@@ -23,6 +43,20 @@
   "vars": {
     "SITE_URL": ""
   },
+
+  // A/B experiment bindings — switched on by /anglesite:experiment, which
+  // creates the KV namespace, then uncomments both blocks and fills in the id.
+  // They ship commented out because Wrangler rejects a placeholder KV `id`.
+  // EXPERIMENTS holds the active experiment config (key `active-experiments`,
+  // published from experiments.json); ANALYTICS receives impressions and
+  // conversions in the shared `anglesite_events` dataset, which Cloudflare
+  // creates on first write.
+  // "kv_namespaces": [
+  //   { "binding": "EXPERIMENTS", "id": "REPLACE_WITH_EXPERIMENTS_KV_ID" }
+  // ],
+  // "analytics_engine_datasets": [
+  //   { "binding": "ANALYTICS", "dataset": "anglesite_events" }
+  // ],
 
   // IndieWeb bindings — provisioned by /anglesite:indieweb.
   // The D1, R2, and Queue blocks below ship commented out: Wrangler rejects an

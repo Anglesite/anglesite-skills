@@ -114,19 +114,118 @@ export function serializeVariantCookie(
 }
 
 // ---------------------------------------------------------------------------
-// Variant path resolution
+// Variant pages
+// ---------------------------------------------------------------------------
+
+/** Experiment ids and variant names: lowercase letters, digits, hyphens. */
+export const NAME_PATTERN = /^[a-z0-9-]+$/;
+
+/**
+ * The URL path a variant page is built to. Mirrors `resolveVariantPath` in
+ * `worker/site-entry.js`, which serves it in place of the control.
+ * @param experimentId - The experiment ID
+ * @param variant - The variant name (not "control" — the control is the page itself)
+ * @returns e.g. `/ab/homepage-hero/variant-a/`
+ */
+export function resolveVariantPath(experimentId: string, variant: string): string {
+  return `/ab/${experimentId}/${variant}/`;
+}
+
+/**
+ * The source file a variant page lives in, relative to the project root.
+ * @returns e.g. `src/pages/ab/homepage-hero/variant-a.astro`
+ */
+export function variantSourcePath(experimentId: string, variant: string): string {
+  return `${variantSourceDir(experimentId)}/${variant}.astro`;
+}
+
+/**
+ * The directory holding an experiment's variant pages, relative to the
+ * project root. `experimentId` must already match `NAME_PATTERN`.
+ * @returns e.g. `src/pages/ab/homepage-hero`
+ */
+export function variantSourceDir(experimentId: string): string {
+  return `src/pages/ab/${experimentId}`;
+}
+
+// ---------------------------------------------------------------------------
+// experiments.json validation
 // ---------------------------------------------------------------------------
 
 /**
- * Resolve the file path for a given variant.
- * Control serves the original path; other variants serve e.g. /index.variant-a.html.
- * @param pathname - The original request pathname
- * @param variant - The variant name
- * @returns The resolved path to fetch
+ * An entry in the project's `experiments.json` — the exact JSON array that is
+ * published to the `active-experiments` KV key. The Worker reads `id`, `page`,
+ * `variants`, `weights`, `metric`, and `active`; the rest is for people and
+ * for the history record.
  */
-export function resolveVariantPath(pathname: string, variant: string): string {
-  if (variant === "control") return pathname;
-  const normalized = pathname.replace(/\/+$/, "") || "";
-  const base = normalized === "" ? "/" : normalized + "/";
-  return `${base}index.${variant}.html`;
+export interface ExperimentDefinition extends Experiment {
+  name?: string;
+  hypothesis?: string;
+  controlCopy?: string;
+  variantCopy?: string;
+  startedAt?: string;
+}
+
+/**
+ * Validate the parsed contents of `experiments.json`.
+ * @returns The definitions (empty when the shape is unusable) and one
+ *   plain-language message per problem. No errors means safe to publish.
+ */
+export function validateExperiments(raw: unknown): {
+  experiments: ExperimentDefinition[];
+  errors: string[];
+} {
+  if (!Array.isArray(raw)) {
+    return { experiments: [], errors: ["experiments.json must be a JSON array of experiments"] };
+  }
+  const errors: string[] = [];
+  const seenIds = new Set<string>();
+  const activePages = new Set<string>();
+  raw.forEach((entry, i) => {
+    const exp = (entry ?? {}) as Partial<ExperimentDefinition>;
+    const label = typeof exp.id === "string" && exp.id ? `"${exp.id}"` : `#${i + 1}`;
+    const fail = (message: string) => errors.push(`Experiment ${label}: ${message}`);
+
+    if (typeof exp.id !== "string" || !NAME_PATTERN.test(exp.id)) {
+      fail("id must use only lowercase letters, digits, and hyphens");
+    } else if (seenIds.has(exp.id)) {
+      fail("id is used more than once");
+    } else {
+      seenIds.add(exp.id);
+    }
+    if (typeof exp.page !== "string" || !exp.page.startsWith("/")) {
+      fail('page must be a path starting with "/"');
+    } else if (exp.page !== "/" && exp.page.endsWith("/")) {
+      fail(`page must not end with "/" (use "${exp.page.replace(/\/+$/, "")}")`);
+    }
+    const variants = Array.isArray(exp.variants) ? exp.variants : [];
+    if (variants.length < 2 || variants[0] !== "control") {
+      fail('variants must list "control" first, then at least one variant');
+    }
+    if (variants.some((v) => typeof v !== "string" || !NAME_PATTERN.test(v))) {
+      fail("variant names must use only lowercase letters, digits, and hyphens");
+    }
+    if (new Set(variants).size !== variants.length) fail("variant names must be unique");
+    const weights = Array.isArray(exp.weights) ? exp.weights : [];
+    if (
+      weights.length !== variants.length ||
+      weights.some((w) => typeof w !== "number" || !(w > 0))
+    ) {
+      fail("weights must be one positive number per variant");
+    } else if (Math.abs(weights.reduce((sum, w) => sum + w, 0) - 1) > 0.001) {
+      fail("weights must add up to 1");
+    }
+    if (typeof exp.metric !== "string" || !/^[a-z0-9-]{1,64}$/.test(exp.metric)) {
+      fail("metric must be a short goal name using lowercase letters, digits, and hyphens");
+    }
+    if (exp.metric === "impression") {
+      fail('metric cannot be "impression" — that name is reserved for counting visitors');
+    }
+    if (typeof exp.active !== "boolean") fail("active must be true or false");
+    if (exp.active === true && typeof exp.page === "string") {
+      if (activePages.has(exp.page)) fail(`another active experiment already uses ${exp.page}`);
+      activePages.add(exp.page);
+    }
+  });
+  return { experiments: errors.length ? [] : (raw as ExperimentDefinition[]), errors };
 }

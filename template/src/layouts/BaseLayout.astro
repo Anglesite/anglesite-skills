@@ -7,10 +7,18 @@ interface Props {
   description: string;
   image?: string;
   jsonLd?: Record<string, unknown>;
+  /**
+   * The public path this page is served under, when that differs from where
+   * the file lives. A/B variant pages (src/pages/ab/…) set it to the page
+   * they stand in for, so canonical, og:url, and the OG image stay the
+   * control page's.
+   */
+  canonicalPath?: string;
 }
 
-const { title, description, image, jsonLd } = Astro.props;
-const canonicalURL = new URL(Astro.url.pathname, Astro.site);
+const { title, description, image, jsonLd, canonicalPath } = Astro.props;
+const pagePath = canonicalPath ?? Astro.url.pathname;
+const canonicalURL = new URL(pagePath, Astro.site);
 
 // Default JSON-LD: a basic WebPage built from the props the layout already
 // has. Pages that pass their own `jsonLd` (e.g. BlogPosting, Restaurant,
@@ -32,7 +40,7 @@ function resolveOgImage(pathname: string, customImage?: string): string {
   // Fall back to site-wide default from npm run ai-images
   return perPage;
 }
-const ogImagePath = resolveOgImage(Astro.url.pathname, image);
+const ogImagePath = resolveOgImage(pagePath, image);
 const ogImage = new URL(ogImagePath, Astro.site).toString();
 
 // Build generator string, e.g. "Anglesite 1.11.0 (Claude Opus 4.6, Astro v7.4.13)"
@@ -142,7 +150,7 @@ if (indieauthEnabled) {
       <a href="/" class="p-name u-url">{siteName}</a>
     </header>
 
-    <main id="main" data-pagefind-body>
+    <main id="main" {...(canonicalPath ? {} : { "data-pagefind-body": "" })}>
       <slot />
     </main>
 
