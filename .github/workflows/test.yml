@@ -73,3 +73,26 @@ jobs:
       - name: Verify template package-lock.json is in sync
         run: npm ci
         working-directory: template
+
+  scaffold-build:
+    # A freshly scaffolded site must build with no skill having run. vitest
+    # aliases the @dwk/* worker packages to stubs and never invokes Wrangler's
+    # config validation or the Worker bundler, so only a real `astro build`
+    # catches an invalid wrangler.jsonc binding or an unbundleable site-entry.js.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install zsh + rsync (for scaffold.sh)
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends zsh rsync
+
+      - name: Scaffold a site
+        run: zsh scripts/scaffold.sh --yes "$RUNNER_TEMP/site"
+
+      - name: Install and build the scaffolded site
+        run: npm ci && npm run build
+        working-directory: ${{ runner.temp }}/site

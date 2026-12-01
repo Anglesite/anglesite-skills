@@ -17,6 +17,7 @@ import { createPage, createPost, createTyped } from "./create-content.mjs";
 import { creatableContentTypeIds } from "./content-types.mjs";
 import { buildComponentModel, ComponentModelError } from "./component-model.mjs";
 import { buildPageModel, PageModelError } from "./page-model.mjs";
+import { readFileVersion, FileVersionError } from "./file-version.mjs";
 
 /**
  * The plugin version is the single source of truth (`bin/release.ts` keeps the
@@ -213,6 +214,33 @@ export function buildServer(projectRoot) {
         return {
           content: [
             { type: "text", text: JSON.stringify({ type: "anglesite:page-model-failed", reason, detail: String(err?.message ?? err) }) },
+          ],
+          isError: true,
+        };
+      }
+    },
+  );
+
+  // #443: files with no model tool of their own (global.css for setDesignToken) still need a
+  // `baseVersion`. Returns only the content hash — never file content — confined to projectRoot.
+  server.registerTool(
+    "get_file_version",
+    {
+      description:
+        "Return the content-hash version (sha256:...) of a project file, for use as apply_edit's component.baseVersion on files with no model tool — e.g. src/styles/global.css for setDesignToken. Read-only; returns {path, version}, never the file content.",
+      inputSchema: z.object({
+        path: z.string().describe("File path relative to the project root, e.g. src/styles/global.css"),
+      }),
+    },
+    ({ path }) => {
+      try {
+        const result = readFileVersion(projectRoot, path);
+        return { content: [{ type: "text", text: JSON.stringify({ type: "anglesite:file-version", ...result }) }] };
+      } catch (err) {
+        const reason = err instanceof FileVersionError ? err.reason : "internal-error";
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ type: "anglesite:file-version-failed", reason, detail: String(err?.message ?? err) }) },
           ],
           isError: true,
         };
