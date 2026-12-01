@@ -32,7 +32,7 @@
     "@types/semver": "^7.7.1",
     "html-validate": "^11.24.0",
     "jsdom": "^29.1.1",
-    "markdownlint-cli2": "^0.22.0",
+    "markdownlint-cli2": "^0.24.2",
     "microformats-parser": "^2.0.4",
     "robots-parser": "^3.0.1",
     "schema-dts": "^2.0.0",
