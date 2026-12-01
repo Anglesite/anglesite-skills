@@ -1,5 +1,7 @@
 # Anglesite
 
+[![skills.sh](https://skills.sh/b/anglesite/agent-skills)](https://skills.sh/anglesite/agent-skills)
+
 An AI webmaster for independent websites — a [Claude plugin](https://docs.anthropic.com/en/docs/claude-code/plugins) that scaffolds, designs, and deploys Astro sites on Cloudflare Workers.
 
 Anglesite works with [Claude Cowork](https://support.claude.com/en/articles/13345190-get-started-with-cowork) (for non-technical site owners) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (for developers). Both use the same plugin — the experience adapts to the environment.
