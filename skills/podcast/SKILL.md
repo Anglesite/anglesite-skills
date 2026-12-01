@@ -2,7 +2,7 @@
 name: podcast
 description: "Set up a podcast on the site — episodes, RSS feed with iTunes namespace, transcripts, audio player, and platform submission"
 when_to_use: "Use when the owner wants to publish a podcast, host episodes on the site, or submit a show to Apple Podcasts, Spotify, or other directories."
-allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(wc -c *), Bash(stat *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_bucket_get, mcp__cloudflare__r2_buckets_list, mcp__cloudflare__r2_bucket_delete, Read, Write, Edit, Glob, Grep
+allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(wc -c *), Bash(stat *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_bucket_get, mcp__cloudflare__r2_buckets_list, mcp__cloudflare__r2_bucket_delete, Read, Write, Edit, Glob, Grep, Bash(npx wrangler whoami), Bash(npx wrangler login)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -152,15 +152,7 @@ The owner uploads each episode to the host's dashboard and copies the host's MP3
 
 ## Step 3 — Activate the episodes collection
 
-The schema is already defined in `template/src/content.config.ts` and `template/keystatic.config.ts`, but only activates when `src/content/episodes/` contains at least one file. Create the directory with a `.gitkeep`:
-
-```sh
-mkdir -p src/content/episodes public/audio public/images/podcast
-```
-
-Use the Write tool to create `src/content/episodes/.gitkeep` (empty file).
-
-Then run `node scripts/build-keystatic-config.ts` if such a script exists, or simply rerun `npm run dev` — Astro picks up the new content directory automatically.
+The schema is already defined in `template/src/content.config.ts` and `template/keystatic.config.ts`, but only activates when `src/content/episodes/` contains at least one file. Use the Write tool to create `src/content/episodes/.gitkeep` (empty file) — Write creates the directory. `public/audio/` and `public/images/podcast/` are created the same way when the first file lands in them. Then restart `npm run dev`; Astro picks up the new content directory automatically.
 
 ## Step 4 — Create the first episode
 

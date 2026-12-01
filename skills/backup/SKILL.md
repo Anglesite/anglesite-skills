@@ -2,7 +2,7 @@
 name: backup
 description: "Back up site changes to GitHub, or restore an earlier snapshot"
 when_to_use: "Use when the owner asks to save or back up their work, see what changed, undo recent changes, or restore an earlier version of the site."
-allowed-tools: Bash(git status *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git log *), Bash(git diff *), Bash(git checkout *), Bash(git branch *), Bash(git tag *), Bash(git show *), Bash(git stash *), Bash(git fetch *), Bash(git rev-parse *), Bash(npx tsx *), Read
+allowed-tools: Bash(git status *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git log *), Bash(git diff *), Bash(git checkout *), Bash(git branch *), Bash(git tag *), Bash(git show *), Bash(git stash *), Bash(git fetch *), Bash(git rev-parse *), Bash(npx tsx *), Read, Bash(gh auth *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -30,13 +30,7 @@ If there are changes, continue to Step 1.
 
 ## Step 1 — Generate a summary
 
-Run the backup summary script to categorize changes:
-
-```sh
-npx tsx scripts/backup-summary.ts
-```
-
-This is not a standalone CLI — use it as a reference for what to tell the owner. Instead, read the `git status --porcelain` output yourself and categorize the changes:
+Read the `git status --porcelain` output and categorize the changes (`scripts/backup-summary.ts` holds the same rules as a library — it is not a CLI, so don't run it):
 
 - **Blog posts** — files in `src/content/posts/`
 - **Pages** — files in `src/pages/` (use the page name, not the file path)
@@ -49,6 +43,24 @@ This is not a standalone CLI — use it as a reference for what to tell the owne
 Tell the owner what changed in plain language before committing. For example: "You've made these changes since your last backup: 2 new blog posts, updated About page, and some style tweaks. I'll save all of this now."
 
 ## Step 2 — Commit
+
+**Never commit or push to `main`.** Check the branch before staging anything:
+
+```sh
+git rev-parse --abbrev-ref HEAD
+```
+
+If it prints `main`, tell the owner: "You're on the production branch. Let me switch to the draft branch first." Then switch (uncommitted changes come along):
+
+```sh
+git checkout draft
+```
+
+If `draft` doesn't exist yet:
+
+```sh
+git checkout -b draft
+```
 
 Stage all changes:
 
@@ -75,20 +87,6 @@ Push to the `draft` branch only:
 ```sh
 git push origin draft
 ```
-
-**Never push to `main`.** If the current branch is `main`, tell the owner: "You're on the production branch. Let me switch to the draft branch first." Then:
-
-```sh
-git checkout draft
-```
-
-If `draft` doesn't exist yet:
-
-```sh
-git checkout -b draft
-```
-
-Then retry the push.
 
 If the push fails (auth expired), tell the owner: "I couldn't connect to GitHub — let's fix that." Run `gh auth login --web` and retry.
 
@@ -135,14 +133,10 @@ If fetch fails (auth expired, no network), tell the owner what happened in plain
 Show the owner the most recent backups on `draft` plus any tags:
 
 ```sh
-git log --format="%H%h%aI%ar%s%D" -25 origin/draft
+git log --format="%h | %ar | %s | %D" -25 origin/draft
 ```
 
-Parse the output with the helper:
-
-```ts
-import { parseSnapshots, formatSnapshotList } from "./scripts/restore-snapshots.js";
-```
+Each line is short hash, relative date, subject, and any tags or branch names.
 
 Present the list to the owner with one line per snapshot: relative date, commit subject, and short hash. Example:
 
@@ -192,11 +186,7 @@ git add -A
 git commit -m "Pre-restore snapshot — YYYY-MM-DD"
 ```
 
-Create a recovery branch pointing at the current `draft` tip so the owner can return to "now" if the restore looks wrong. Use the helper to generate the branch name:
-
-```ts
-import { recoveryBranchName } from "./scripts/restore-snapshots.js";
-```
+Create a recovery branch pointing at the current `draft` tip so the owner can return to "now" if the restore looks wrong. Name it `recovery/YYYY-MM-DD-HHMM` from the current UTC time (e.g. `recovery/2026-05-06-1530`):
 
 ```sh
 git branch <recovery-branch> draft
@@ -209,7 +199,13 @@ Tell the owner the recovery branch name. They will need it if they want to undo.
 Replace `src/content/` and `public/` with the snapshot versions:
 
 ```sh
-git checkout <snapshot> -- src/content/ public/
+git checkout --no-overlay <snapshot> -- src/content/ public/
+```
+
+`--no-overlay` is required: without it, files added since the snapshot are left in place and the restore won't match what the owner confirmed. Verify before committing — this must print nothing:
+
+```sh
+git diff --stat <snapshot> -- src/content/ public/
 ```
 
 Stage and commit so the restore is itself a backup-able event:

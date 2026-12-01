@@ -2,7 +2,7 @@
 name: membership
 description: "Gate premium content with newsletter (free) or Stripe (paid) — signed-cookie unlocks at the edge"
 when_to_use: "Use when the owner wants members-only content, paywalled posts, or a free-signup gate on premium pages."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Bash(node *), Write, Read, Edit, Glob, mcp__cloudflare__kv_namespace_create, mcp__cloudflare__kv_namespace_get, mcp__cloudflare__kv_namespaces_list, mcp__cloudflare__accounts_list
+allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Bash(node *), Write, Read, Edit, Glob, mcp__cloudflare__kv_namespace_create, mcp__cloudflare__kv_namespace_get, mcp__cloudflare__kv_namespaces_list, mcp__cloudflare__accounts_list, Bash(npm run ai-premium-build), mcp__cloudflare__set_active_account
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -31,7 +31,7 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 - Owner wants to reward subscribers with bonus posts behind a free email gate
 - Owner mentions "paywall", "premium content", "members only", "subscribers only"
 
-If they only need a one-time purchase (an ebook, a download, a print), route to `/anglesite:buy-button` instead — membership is for recurring access to evolving content.
+If they only need a one-time purchase (an ebook, a download, a print), route to `/anglesite:add-store` instead — membership is for recurring access to evolving content.
 
 ## Step 0 — Check prerequisites
 

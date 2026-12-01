@@ -2,7 +2,7 @@
 name: start
 description: "First-time setup: discovery, design, tools, preview"
 when_to_use: "Use when someone wants to create a new website, or the current folder has no Anglesite site yet."
-allowed-tools: Bash(zsh *), Bash(npm install), Bash(npm run *), Bash(gh *), Bash(git remote *), Bash(git push *), Bash(git branch *), Bash(git add *), Bash(git commit *), WebFetch, Write, Read, Glob
+allowed-tools: Bash(zsh *), Bash(npm install), Bash(npm run *), Bash(gh *), Bash(git remote *), Bash(git push *), Bash(git branch *), Bash(git add *), Bash(git commit *), WebFetch, Write, Read, Glob, Edit
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -167,7 +167,7 @@ zsh ${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh --yes .
 
 This copies the website template (source code, docs, scripts, configuration) into the current directory. All subsequent steps work with these scaffolded files.
 
-Now save all answers from Step 0 to `.site-config` using the **Write tool** — not shell commands. Write the complete file in one operation:
+The scaffold has already created `.site-config` and stamped `ANGLESITE_VERSION` into it. Read the file, then add the answers from Step 0 with the **Edit tool** — not shell commands — keeping the existing `ANGLESITE_VERSION` line untouched:
 
 ```
 SITE_TYPE=business
@@ -180,7 +180,6 @@ SITE_PHONE=(555) 123-4567
 SITE_HOURS=Mon-Fri 9am-5pm
 EXISTING_TOOLS=vagaro,square
 EXPLAIN_STEPS=true
-ANGLESITE_VERSION=0.16.3
 ```
 
 Only include keys that have values. `SITE_NAME`, `SITE_TYPE`, `DEV_HOSTNAME`, `AI_MODEL`, and `EXPLAIN_STEPS` are always present. For `AI_MODEL`, write the model name and version you are running as (e.g. `Claude Opus 4.6`). `BUSINESS_TYPE` is present for business and organization sites. `EXISTING_TOOLS` is present if the owner mentioned tools (business) or social platforms (portfolio). The rest — including `OWNER_NAME` — depend on the conversation. **Do not write `OWNER_NAME` here.** It's PII and is only collected later, on-demand, by skills that genuinely need it (see "On-demand owner name" below). For multi-mode businesses, comma-separate `BUSINESS_TYPE` (primary first).
@@ -209,7 +208,7 @@ Post-design tasks (run for any of the three paths):
 
 - Create `public/favicon.svg` to match the identity (the template no longer ships a placeholder — write a brand-aligned SVG here so the `<link rel="icon">` tag in `BaseLayout.astro` activates)
 - Update `public/manifest.webmanifest` with brand colors (`theme_color` from `--color-primary`, `background_color` from `--color-bg`)
-- Run `npm run ai-images` to regenerate `apple-touch-icon.png` and `og-image.png`
+- After `npm install` in Step 3 (dependencies aren't installed yet), run `npm run ai-images` to regenerate `apple-touch-icon.png` and `og-image.png`. For the same reason, skip any `npm run build` verification the design skills ask for — Step 3 covers it.
 - Add JSON-LD structured data to the home page (`LocalBusiness` for physical businesses, `Organization` for online-only, `Person` for personal sites)
 - Build a styled home page that reflects the brand and site type
 - Add `rel="me"` links to social profiles
@@ -376,9 +375,10 @@ Tell the owner: "Let's see your website! Click the **Preview** button in the too
 
 The dev server is pre-configured in `.claude/launch.json`. Wait for them to confirm the preview is showing before continuing.
 
-Once they see it: "That's your website running securely on your computer — see the https:// and the padlock? Only you can see it right now — it's not on the internet yet."
+Once they see it, branch on `HTTPS_AVAILABLE` in `.site-config`:
 
-If they want to open it in a regular browser: "You can also visit https://DEV_HOSTNAME in Safari or Chrome." (Replace `DEV_HOSTNAME` with the actual value from `.site-config`.)
+- `true`: "That's your website running securely on your computer — see the https:// and the padlock? Only you can see it right now — it's not on the internet yet." If they want a regular browser: "You can also visit https://DEV_HOSTNAME in your browser." (Replace `DEV_HOSTNAME` with the actual value from `.site-config`.)
+- `false`: "That's your website running on your computer. Only you can see it right now — it's not on the internet yet." If they want a regular browser: "You can also visit http://localhost:4321 in your browser."
 
 ## Step 7 — Iterate
 
