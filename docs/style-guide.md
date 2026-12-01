@@ -301,7 +301,7 @@ const posts = defineCollection({
   schema: z.object({
     title: z.string(),
     description: z.string(),
-    publishDate: z.string().transform((str) => new Date(str)),
+    publishDate: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "Invalid date").transform((s) => new Date(s)),
     tags: z.array(z.string()).default([]),
     draft: z.boolean().default(false),
   }),

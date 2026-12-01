@@ -57,6 +57,9 @@ const jsonLd = {
               {experiment.data.date.toLocaleDateString('en-US', {
                 year: 'numeric',
                 month: 'short',
+                // Dates parse as UTC midnight; format in UTC so "2026-12-01"
+                // isn't shown as "Nov 2026" when built west of Greenwich.
+                timeZone: 'UTC',
               })}
             </time>
           </div>

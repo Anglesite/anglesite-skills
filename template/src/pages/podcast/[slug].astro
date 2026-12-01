@@ -89,6 +89,7 @@ const episodeJsonLd = {
           datetime={episode.data.publishDate.toISOString()}
         >
           {episode.data.publishDate.toLocaleDateString("en-US", {
+            timeZone: "UTC",
             year: "numeric",
             month: "long",
             day: "numeric",

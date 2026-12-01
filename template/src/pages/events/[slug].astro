@@ -50,6 +50,7 @@ const eventJsonLd = {
       <p class="event__meta">
         <time class="dt-start" datetime={isoDate}>
           {event.data.date.toLocaleDateString("en-US", {
+            timeZone: "UTC",
             year: "numeric",
             month: "long",
             day: "numeric",
