@@ -5,6 +5,7 @@ Embed a scheduling widget so visitors can book appointments directly from your s
 ## What gets created
 
 - `src/components/BookingWidget.astro` — reusable booking component
+- `src/scripts/booking-widget.ts` — the small first-party script the component loads (the widget has no inline code, so it works under the site's strict Content-Security-Policy)
 - A `/book` page (if inline style) or injection into an existing page/layout
 - Schema.org `ReserveAction` structured data for search engines
 - Updated CSP headers to allow the provider's embed scripts

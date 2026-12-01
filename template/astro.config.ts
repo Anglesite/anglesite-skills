@@ -155,6 +155,18 @@ export default defineConfig({
   ],
   vite: {
     server: { https: getHttpsConfig() },
+    build: {
+      // Never inline JavaScript into the page. Astro inlines any bundled
+      // `<script>` smaller than `assetsInlineLimit` (4 kB by default) straight
+      // into the HTML, and the site's Content-Security-Policy has no
+      // `'unsafe-inline'`, hashes, or nonces (ADR-0008) — so an inlined script
+      // is silently blocked in production while working fine in `astro dev`.
+      // Returning `false` for scripts forces them out to `/_astro/*.js`, which
+      // `script-src 'self'` allows; `undefined` keeps Vite's default for
+      // everything else (CSS, images, fonts).
+      assetsInlineLimit: (filePath: string) =>
+        /\.[cm]?js$/.test(filePath) ? false : undefined,
+    },
     // DO NOT add @keystatic/core or @keystatic/astro to optimizeDeps.exclude.
     //
     // The /keystatic admin UI is a client-rendered React app whose dependency

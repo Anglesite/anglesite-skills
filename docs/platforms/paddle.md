@@ -30,9 +30,9 @@ Both the client-side token and price ID are public values — safe to include in
 
 ## Website integration
 
-- **Use the `PaddleCheckout` component.** The template includes `src/components/PaddleCheckout.astro`. It loads Paddle.js and opens a checkout overlay when the visitor clicks the button.
+- **Use the `PaddleCheckout` component.** The template includes `src/components/PaddleCheckout.astro`. It loads Paddle.js and opens a checkout overlay when the visitor clicks the button. It contains no inline script (the site CSP blocks them): props are rendered as `data-paddle-*` attributes and read by the bundled first-party loader `src/scripts/paddle-checkout.ts`, so the two files travel together.
 - **Sandbox and production auto-detected.** The component reads the token prefix (`test_` vs `live_`) and loads the corresponding Paddle.js URL and environment. Both sandbox and production domains are included in the CSP so testing works without config changes.
-- **CSP domains.** When `ECOMMERCE_PROVIDER=paddle` is set in `.site-config`, the CSP automatically includes `cdn.paddle.com` and `sandbox-cdn.paddle.com` (script-src), `checkout.paddle.com` and `sandbox-checkout.paddle.com` (frame-src), and `log.paddle.com` (connect-src).
+- **CSP domains.** When `ECOMMERCE_PROVIDER=paddle` is set in `.site-config`, the CSP automatically includes `cdn.paddle.com` and `sandbox-cdn.paddle.com` (script-src and style-src — Paddle.js injects its overlay stylesheet from the same host), `buy.paddle.com`, `sandbox-buy.paddle.com`, `checkout.paddle.com` and `sandbox-checkout.paddle.com` (frame-src), and `log.paddle.com` (connect-src).
 - **Multiple products.** Each product gets its own `PaddleCheckout` component with a different `priceId`. All share the same `clientToken`.
 
 ## Privacy note
