@@ -26,6 +26,15 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+// Never store error pages, cross-origin/opaque responses, or anything the
+// server marked private — members-only pages are served with
+// `Cache-Control: no-store` and must not outlive the visitor's session.
+function isCacheable(response) {
+  if (!response.ok || response.type !== "basic") return false;
+  const cacheControl = response.headers.get("Cache-Control") || "";
+  return !/\b(no-store|private)\b/i.test(cacheControl);
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
 
@@ -36,8 +45,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          if (isCacheable(response)) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
           return response;
         })
         .catch(() =>
@@ -53,7 +64,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       caches.match(request).then((cached) => {
         const network = fetch(request).then((response) => {
-          if (response.ok) {
+          if (isCacheable(response)) {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
@@ -72,7 +83,7 @@ self.addEventListener("fetch", (event) => {
         (cached) =>
           cached ||
           fetch(request).then((response) => {
-            if (response.ok) {
+            if (isCacheable(response)) {
               const clone = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
             }
