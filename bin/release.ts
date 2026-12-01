@@ -24,6 +24,13 @@ const MANIFEST_FILES = [
   "template/package.json",
 ];
 
+/**
+ * Lockfiles record their package's own version (top-level `version` and
+ * `packages[""].version`). Each must be bumped with its manifest, or the next
+ * `npm install` rewrites it and leaves the working tree dirty.
+ */
+const LOCKFILES = ["package-lock.json", "template/package-lock.json"];
+
 // ---------------------------------------------------------------------------
 // Helpers (exported for testing)
 // ---------------------------------------------------------------------------
@@ -60,6 +67,23 @@ export function updateClaudeMdVersion(filePath: string, version: string): void {
     throw new Error(`No **Version:** line found in ${filePath}`);
   }
   writeFileSync(filePath, content.replace(pattern, `$1${version}`));
+}
+
+/**
+ * Set a package-lock.json's own version — the top-level `version` and the
+ * root package entry `packages[""].version` — without touching any dependency.
+ * Editing the JSON directly keeps a release offline and deterministic;
+ * `npm install --package-lock-only` would also re-resolve the tree.
+ */
+export function updateLockfileVersion(filePath: string, version: string): void {
+  const lock = JSON.parse(readFileSync(filePath, "utf-8"));
+  const rootPackage = lock.packages?.[""];
+  if (typeof lock.version !== "string" || !rootPackage) {
+    throw new Error(`Not a package-lock.json with a root package entry: ${filePath}`);
+  }
+  lock.version = version;
+  rootPackage.version = version;
+  writeFileSync(filePath, JSON.stringify(lock, null, 2) + "\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -108,6 +132,12 @@ if (isDirectRun) {
     console.log(`  ${file}: ${old} → ${next}`);
   }
 
+  // Update each lockfile's own version to match its manifest
+  for (const file of LOCKFILES) {
+    updateLockfileVersion(join(root, file), next);
+    console.log(`  ${file}: → ${next}`);
+  }
+
   // Update .claude/CLAUDE.md
   const claudeMdPath = join(root, ".claude", "CLAUDE.md");
   updateClaudeMdVersion(claudeMdPath, next);
@@ -115,7 +145,7 @@ if (isDirectRun) {
 
   // Commit and tag
   const tag = `v${next}`;
-  run(`git add ${MANIFEST_FILES.join(" ")} .claude/CLAUDE.md`);
+  run(`git add ${[...MANIFEST_FILES, ...LOCKFILES].join(" ")} .claude/CLAUDE.md`);
   run(`git commit -m "chore: release ${tag}"`);
   // Annotated tag with a message: a lightweight `git tag <name>` fails with
   // "no tag message?" when the releaser has tag.gpgSign enabled.
