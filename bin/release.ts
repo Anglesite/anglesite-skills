@@ -117,7 +117,9 @@ if (isDirectRun) {
   const tag = `v${next}`;
   run(`git add ${MANIFEST_FILES.join(" ")} CLAUDE.md`);
   run(`git commit -m "chore: release ${tag}"`);
-  run(`git tag ${tag}`);
+  // Annotated tag with a message: a lightweight `git tag <name>` fails with
+  // "no tag message?" when the releaser has tag.gpgSign enabled.
+  run(`git tag -a -m "chore: release ${tag}" ${tag}`);
   console.log(`\nCommitted and tagged ${tag}`);
 
   // Push commit + tag — CI creates the release.
