@@ -3,7 +3,7 @@ name: seo
 description: "SEO audit, metadata editing, Schema.org, sitemap, and LLM/GEO optimization"
 when_to_use: "Use when the owner wants to show up better in Google or AI search, asks about SEO, page titles, descriptions, structured data, or sitemaps."
 argument-hint: "[page /about | schema | sitemap | og-images]"
-allowed-tools: Bash(npm run build), Bash(npm run ai-seo*), Bash(npx astro check), Bash(grep *), Bash(find dist/ *), Bash(git log *), Write, Read, Glob, Edit
+allowed-tools: Bash(npm run build), Bash(npm run ai-seo*), Bash(rm public/llms.txt), Write, Read, Glob, Edit
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -27,15 +27,15 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 
 ## Subcommands
 
-Parse the argument to determine what the owner is asking for:
+Parse the argument to determine what the owner is asking for. Every branch starts with Steps 1 and 2 (the audit always runs against the whole built site); the argument only narrows what you present and fix afterwards:
 
-| Argument | Action |
+| Argument | After Steps 1–2 |
 |---|---|
-| *(none)* | Full site audit (default) |
-| `page /slug` | Audit + edit a specific page |
-| `schema` | Audit and generate Schema.org markup site-wide |
-| `sitemap` | Validate and configure sitemap |
-| `og-images` | Audit og:image tags, offer Satori setup |
+| *(none)* | Full site audit (default) — continue with Steps 3–6 |
+| `page /slug` | In Step 3 present only the findings for that page; in Step 4 fix only that page; skip Step 5; then Step 6 |
+| `schema` | In Step 3 present only the "no structured data" findings; in Step 4 do only "Missing Schema.org"; skip Step 5; then Step 6 |
+| `sitemap` | In Step 3 present only the sitemap and `robots.txt` findings; in Step 4 do only "Missing sitemap entries" and "robots.txt issues"; skip Step 5; then Step 6 |
+| `og-images` | In Step 3 present only the `og:image` and Twitter Card findings. If pages are missing a share image, read and follow `${CLAUDE_PLUGIN_ROOT}/skills/og-images/SKILL.md` to generate them; then Step 6 |
 
 ## Step 1 — Build
 
@@ -86,13 +86,11 @@ The audit covers:
 
 ## Step 3 — Present results
 
-Call `formatSeoReport(allIssues)` to generate the ranked report. Present it to the owner in plain English:
+Read `reports/seo-report.md` — the audit script already ranked the findings by severity. Present them to the owner in plain English:
 
 - **Critical issues** — "These need to be fixed before your site goes live." Offer one-shot fixes.
 - **Warnings** — "These would improve how your site appears in search results." Explain each.
 - **Nice-to-have** — "Bonus improvements for even better visibility." Brief mention.
-
-Write the full report to `reports/seo-report.md` (the `reports/` directory is gitignored).
 
 ## Step 4 — Fix issues (if owner approves)
 
@@ -112,11 +110,11 @@ For `.astro` pages, update the `title`, `description`, and `image` props passed 
 
 ### Missing Schema.org
 
-Read `BUSINESS_TYPE` from `.site-config`. Use `inferPageSchemaType()` from `scripts/seo.ts` to determine the correct Schema type. Generate JSON-LD using `generatePageJsonLd()` and inject it via the `jsonLd` prop on `<BaseLayout>`.
+Read `BUSINESS_TYPE` from `.site-config`. Pick the Schema type from the kind of page: blog post → `BlogPosting`, article → `Article`, FAQ → `FAQPage`, event → `Event`, product → `Product`, about → `AboutPage`, contact → `ContactPage`, anything else → `WebPage`. Write the JSON-LD object by hand — `@context: "https://schema.org"`, `@type`, `name` (the page title), `url`, and `description` — and pass it via the `jsonLd` prop on `<BaseLayout>`. (`scripts/seo.ts` holds the same mapping and shapes if you need a reference; it is a library, not a command.)
 
 For interactive experiment pages (canvas-based, WebGL, generative art), use `CreativeWork` or `VisualArtwork` Schema with `interactivityType: "active"`, `encodingFormat: "text/html"`, and `artMedium` matching the library used (e.g., "JavaScript", "WebGL", "p5.js"). For the lab/experiments index page, use `CollectionPage` with `hasPart` linking to individual experiments.
 
-For pages with FAQ patterns (details/summary or dt/dd), call `detectFaqSections(html)` and generate `FAQPage` Schema.
+For pages with FAQ patterns (`<details>`/`<summary>` or `<dt>`/`<dd>` pairs), collect each question and answer from the page and generate `FAQPage` Schema with one `Question` / `acceptedAnswer` entry per pair in `mainEntity`.
 
 For blog posts, generate `BlogPosting` with `datePublished`, `author`, and `image` from frontmatter.
 
@@ -126,23 +124,37 @@ Verify `@astrojs/sitemap` is in `astro.config.ts` integrations. If pages are exc
 
 ### robots.txt issues
 
-Read `AGENTIC_CRAWLERS` from `.site-config` (default `allow`) and call `generateRobotsTxt({ sitemapUrl, agenticCrawlers, disallowPaths: ["/keystatic/"] })` from `scripts/seo.ts` to render the file, then write the result to `public/robots.txt`. The function is the single source of truth:
+Read `AGENTIC_CRAWLERS` and `SITE_DOMAIN` from `.site-config` (policy defaults to `allow`) and edit `public/robots.txt` (the template ships one) so it matches the policy. Keep the existing `User-agent: *` / `Allow: /` / `Disallow: /keystatic/` block, and:
 
-- **`allow`** — emits the standard `User-agent: *` / `Allow: /` block plus the Sitemap directive. No individual AI crawler rules; Cloudflare's bot dashboard controls AI access at the CDN level.
-- **`block`** — emits a `User-agent: <bot>` / `Disallow: /` block for every entry in `AGENTIC_CRAWLER_BOTS` *before* the catch-all, so `robots.txt` reflects the owner's stance even if Cloudflare's settings are bypassed.
+- **Sitemap** — if `SITE_DOMAIN` is set and there is no `Sitemap:` line, add `Sitemap: https://SITE_DOMAIN/sitemap-index.xml` at the end. If the domain isn't known yet, leave it — `/anglesite:deploy` adds it.
+- **`allow`** — no individual AI crawler rules; remove any `Disallow: /` block aimed at an agentic crawler. Cloudflare's bot dashboard controls AI access at the CDN level.
+- **`block`** — *before* the catch-all block, add one block per agentic crawler so `robots.txt` reflects the owner's stance even if Cloudflare's settings are bypassed:
 
-To add a new agentic crawler, edit the `AGENTIC_CRAWLER_BOTS` array at the top of `template/scripts/seo.ts` — every surface (`generateRobotsTxt`, `auditRobotsTxt`, `/anglesite:check`) reads from that one list.
+  ```
+  User-agent: GPTBot
+  Disallow: /
+  ```
+
+  Repeat for every name in the `AGENTIC_CRAWLER_BOTS` array in `scripts/seo.ts` (read the file for the current list).
+
+The audit (`npm run ai-seo`) and `/anglesite:check` compare `robots.txt` against that same `AGENTIC_CRAWLER_BOTS` list, so add any new agentic crawler there.
 
 ## Step 5 — LLM/GEO optimization
 
 This step only runs when the owner allows agentic crawlers. Read `AGENTIC_CRAWLERS` from `.site-config` first:
 
-- **`AGENTIC_CRAWLERS=block`** — skip this entire step. Don't generate `llms.txt`. If `public/llms.txt` already exists, delete it so it doesn't get republished, and confirm `robots.txt` blocks the centralized crawlers (regenerate with `generateRobotsTxt({ ..., agenticCrawlers: "block" })` if needed).
+- **`AGENTIC_CRAWLERS=block`** — skip this entire step. Don't generate `llms.txt`. If `public/llms.txt` already exists, delete it so it doesn't get republished:
+
+  ```sh
+  rm public/llms.txt
+  ```
+
+  Then confirm `robots.txt` blocks the centralized crawlers (fix it as described under "robots.txt issues" in Step 4 if needed).
 - **`AGENTIC_CRAWLERS=allow`** (default when unset) — proceed with the steps below.
 
 When agentic crawlers are allowed:
 
-1. **Generate llms.txt** — Call `generateLlmsTxt({ ..., agenticCrawlers: "allow" })` from `scripts/seo.ts` with the site info and page list. The function returns `null` when the policy is `block`; under `allow` it returns the markdown index. Write the result to `public/llms.txt`.
+1. **Generate llms.txt** — Write `public/llms.txt` as a short markdown index of the site: a `# SITE_NAME` heading, a `> ` blockquote with the one-line site description, a `Website: https://SITE_DOMAIN` line, then a `## Pages` section with one `- [Page title](https://SITE_DOMAIN/path/): page description` bullet per public page (skip `noindex` pages and `/keystatic`). Take the titles and descriptions from the built pages. If `SITE_DOMAIN` isn't set yet, wait until the site has a domain.
 2. **Explain Cloudflare bot settings** — Tell the owner: "Cloudflare blocks AI bots by default. To let AI search engines like ChatGPT and Perplexity cite your site, go to your Cloudflare dashboard → Security → Bot Management and allow the bots you want."
 3. **FAQ generation** — For content-heavy pages, suggest adding FAQ sections. These pair with `FAQPage` Schema.org markup and are high-signal for AI search.
 
@@ -151,10 +163,10 @@ When agentic crawlers are allowed:
 | Surface | `AGENTIC_CRAWLERS=allow` (default) | `AGENTIC_CRAWLERS=block` |
 |---|---|---|
 | Deploy gate (a14y) | runs as a deploy gate | skipped (informational only in `/anglesite:check`) |
-| `llms.txt` | generated | not generated; existing file is removed |
+| `llms.txt` | written | not written; existing file is removed |
 | `robots.txt` | no `Disallow` for centralized agentic crawlers | each entry in `AGENTIC_CRAWLER_BOTS` gets its own `Disallow: /` |
 
-When new agentic crawlers need to be tracked, add them to `AGENTIC_CRAWLER_BOTS` in `template/scripts/seo.ts` — every surface above reads from that array.
+When new agentic crawlers need to be tracked, add them to `AGENTIC_CRAWLER_BOTS` in `scripts/seo.ts` — the audits read from that array.
 
 ## Step 6 — Verify fixes
 
@@ -162,6 +174,10 @@ After any changes, rebuild and re-run the audit:
 
 ```sh
 npm run build
+```
+
+```sh
+npm run ai-seo
 ```
 
 Confirm all Critical issues are resolved. Present the updated report.

@@ -1,6 +1,6 @@
 ---
 name: check
-description: "Health audit and troubleshooting"
+description: "Audit site health (build, links, accessibility, SEO, security, Cloudflare setup) and troubleshoot what is broken"
 when_to_use: "Use when the owner says something is broken, looks wrong, or won't build, or asks for a health check, audit, or troubleshooting before or after a deploy."
 argument-hint: "[optional: describe the problem]"
 allowed-tools: Bash(npm run *), Bash(npx astro check), Bash(npx pa11y *), Bash(npx pa11y-ci *), Bash(npx tsx scripts/link-check.ts *), Bash(npx tsx scripts/a11y-audit.ts *), Bash(npx tsx scripts/a14y-audit.ts *), Bash(npx a14y *), Bash(a14y *), Bash(grep *), Bash(find dist/ *), Bash(stat *), Bash(npm audit *), Bash(lsof *), Bash(netstat *), Bash(getent *), Bash(nslookup *), Bash(gh issue *), Bash(gh label *), Write, Read, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__search_cloudflare_documentation, mcp__cloudflare__workers_list, mcp__cloudflare__workers_get_worker, mcp__cloudflare__workers_get_worker_code, Edit, Bash(git status *), Bash(git ls-files *), Bash(git diff --cached *), Bash(npm install --save-dev a14y), Bash(npx wrangler login), Bash(dscacheutil *)
@@ -66,12 +66,12 @@ The script exits with:
 
 Pass `--warn-only` (or set `A11Y_WARN_ONLY=true` in `.site-config`) to always exit `0` while a site is mid-remediation. Pass `--json` for a machine-readable report.
 
-### Programmatic validation
+### Additional validation
 
-Use the accessibility utilities in `scripts/` for additional checks beyond the audit script:
+Two checks go beyond what the heuristic pass reports on its own:
 
-- **Color contrast** — `scripts/contrast.ts`: read CSS custom properties from `src/styles/global.css` and verify `meetsWcagAA(textColor, bgColor)` for all text/background pairs
-- **Content quality** — `scripts/a11y-validate.ts`: run `validateHeadingHierarchy()`, `validateLinkText()`, and `validateImageAlt()` against the built HTML output (the audit script already calls these)
+- **Color contrast** — read the color custom properties from `src/styles/global.css`, pair each text color with the background it sits on, and work out the WCAG contrast ratio for each pair yourself (the formula is in `scripts/contrast.ts` — a library to read for reference, not a command). Body text needs at least 4.5:1, large text 3:1. When pa11y or axe-core is installed, the audit above also reports contrast failures.
+- **Content quality** — heading hierarchy, link text, and image alt text are already covered by `npm run ai-a11y` (it uses `scripts/a11y-validate.ts`); read those findings from `reports/a11y-report.md` rather than re-checking by hand.
 
 ### Manual checks (inspect the built HTML)
 - [ ] Every page has exactly one `<h1>`, and headings don't skip levels
@@ -155,8 +155,8 @@ deployed counterpart.
 
 ## Privacy audit
 - [ ] No customer PII in `dist/` (emails, phone numbers, names)
-- [ ] No customer PII in git staging area
-- [ ] `.env` files not tracked by git
+- [ ] No customer PII in git staging area — review the output of `git diff --cached`
+- [ ] `.env` files not tracked by git — `git ls-files ".env" ".env.*"` should print nothing
 - [ ] No API tokens or secrets in source or built files
 
 ## Security audit
@@ -166,7 +166,7 @@ deployed counterpart.
 - [ ] `robots.txt` blocks `/keystatic/`
 - [ ] No `.env` files in `dist/` or `public/`
 - [ ] `npm audit` — check for known vulnerabilities
-- [ ] Images in `public/images/` checked for EXIF GPS data (see `docs/security.md`)
+- [ ] Images in `public/images/` don't carry location data (see `docs/security.md`). No script reads photo metadata, so this is a judgment check: list the photos in `public/images/` with Glob, and if any look like they came straight from a phone or camera (original `.jpg`/`.jpeg`/`.heic` files), flag it as "Worth fixing soon" and walk the owner through removing the location info using the steps in `docs/security.md`. Images imported through Astro are already stripped at build time.
 
 ## Link health
 
@@ -218,11 +218,11 @@ Present link health findings using the same severity mapping as other checks:
 
 Read `AGENTIC_CRAWLERS` from `.site-config` (default `allow`) and confirm `llms.txt` and `robots.txt` reflect that single source of truth:
 
-- [ ] Run `auditRobotsTxt(content, siteUrl, agenticCrawlers)` from `scripts/seo.ts` against `dist/robots.txt`. Under `allow`, no centralized agentic crawler should be in a `Disallow: /` block; under `block`, every entry in `AGENTIC_CRAWLER_BOTS` should appear with `Disallow: /`. If anything is off, regenerate `public/robots.txt` via `generateRobotsTxt(...)` and rebuild.
+- [ ] Run `npm run ai-seo` (after a build) and read the `robots.txt` findings in `reports/seo-report.md` — the audit compares `dist/robots.txt` against the policy. Under `allow`, no centralized agentic crawler should be in a `Disallow: /` block; under `block`, every entry in `AGENTIC_CRAWLER_BOTS` should appear with `Disallow: /`. If anything is off, edit `public/robots.txt` to match (see "robots.txt issues" in `${CLAUDE_PLUGIN_ROOT}/skills/seo/SKILL.md`) and rebuild.
 - [ ] If `AGENTIC_CRAWLERS=block`, confirm `dist/llms.txt` does **not** exist (and `public/llms.txt` doesn't either). Publishing an AI-readable index when the owner has blocked agents is incoherent — flag it as "Worth fixing soon" and offer to delete the file.
 - [ ] If `AGENTIC_CRAWLERS=allow` and the site has substantial content, mention that `llms.txt` gives AI agents a quick reference and offer to generate one (see `/anglesite:seo` Step 5).
 
-The list of tracked agentic crawler user-agents (`GPTBot`, `ClaudeBot`, `anthropic-ai`, `CCBot`, `Google-Extended`, `PerplexityBot`, `Bytespider`) lives in `AGENTIC_CRAWLER_BOTS` in `template/scripts/seo.ts`. Add new agents there — every surface above reads from that one list.
+The list of tracked agentic crawler user-agents (`GPTBot`, `ClaudeBot`, `anthropic-ai`, `CCBot`, `Google-Extended`, `PerplexityBot`, `Bytespider`) lives in `AGENTIC_CRAWLER_BOTS` in `scripts/seo.ts`. Add new agents there — the audit reads from that one list.
 
 ## Copy quality
 
@@ -239,7 +239,7 @@ Check that the site has the legal pages appropriate for its features and busines
 - [ ] Accessibility statement exists at `/accessibility/` (or as a section on another page) and is linked from the footer
 - [ ] If ecommerce is configured (`ECOMMERCE_PROVIDER` set): terms of service exists at `/terms/`
 - [ ] If ecommerce is configured: return/refund policy exists at `/returns/` or `/refund-policy/`
-- [ ] If physical goods ecommerce (snipcart, shopify-buy-button): shipping policy exists
+- [ ] If physical goods ecommerce (`ECOMMERCE_PROVIDER` is `snipcart` or `shopify`): shipping policy exists
 - [ ] If `BUSINESS_TYPE` is a licensed profession (legal, healthcare, accounting, insurance, fitness, contractor, real-estate): professional disclaimer present in footer or on a dedicated page
 - [ ] If booking is configured: cancellation policy is visible on the booking page
 - [ ] Newsletter signup forms include a clear description of what subscribers will receive
@@ -309,12 +309,15 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/reputation/SKILL.md` and follow it. Include t
 
 ## Ecommerce scaling
 
-If `ECOMMERCE_PROVIDER` is set in `.site-config`, assess whether the store has outgrown its current platform. This check uses `scripts/ecommerce-upgrade.ts`.
+If `ECOMMERCE_PROVIDER` is set in `.site-config`, assess whether the store has outgrown its current platform. The thresholds below come from `scripts/ecommerce-upgrade.ts` (a library to read for reference, not a command) — apply them by hand.
 
-1. **Count products** — count `.mdoc` files in `src/content/products/` (if the directory exists)
-2. **Check revenue** — if `ECOMMERCE_WEBHOOK_URL` is set in `.site-config`, query Analytics Engine using `buildRevenueQuery(30)` from `scripts/ecommerce-revenue.ts` to get 30-day revenue and order count
-3. **Assess** — call `assessUpgrade()` with the provider, product count, and revenue data (if available)
-4. **Report** — if an upgrade is recommended, include it in the health report using `formatUpgradeMessage()`. Frame it as "Worth looking into" (not "Must fix").
+1. **Count products** — use Glob to count `.mdoc` files in `src/content/products/` (if the directory exists)
+2. **Check revenue** — there is no command that fetches revenue. If the owner knows roughly what the store brings in per month, use that; otherwise assess on product count alone. Don't guess a figure.
+3. **Assess** —
+   - `snipcart`: recommend Shopify at 10 or more products, or at $15,000/month or more in revenue
+   - `stripe`: recommend a cart (Snipcart) at 3 or more products
+   - any other provider: no recommendation
+4. **Report** — if an upgrade is recommended, include it in the health report in plain English, with a fee comparison only when you have a real revenue figure (Snipcart takes 2% on top of card fees; Shopify Basic is $39/month plus card fees). Frame it as "Worth fixing soon" at most — never "Must fix".
 
 Example finding for the owner:
 
@@ -340,7 +343,7 @@ Examples of how to translate findings:
 | h-card missing | "Search engines and other sites can't find your business name and address in a standard format. I'll add that to the page." |
 | npm audit found vulnerability | "One of the behind-the-scenes tools has a known security issue. I'll update it." |
 | CSP header misconfigured | "Your site's security settings need a small adjustment. I'll take care of it." |
-| EXIF GPS data in images | "Some of your photos have location information embedded in them. I'll strip that out so visitors can't see where the photos were taken." |
+| EXIF GPS data in images | "Some of your photos have location information embedded in them. I'll show you how to remove it so visitors can't see where the photos were taken." |
 
 Never show the owner: CSS selectors, HTML tag names, HTTP headers, schema.org terms, WCAG levels, npm package names, or code snippets. If you need to explain *why* something matters, use an analogy or a concrete consequence ("visitors on phones will have to scroll sideways").
 

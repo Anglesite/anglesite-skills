@@ -1,6 +1,6 @@
 ---
 name: design-interview
-description: "Redo the visual identity and branding"
+description: "Run a guided design interview and generate the site's visual identity: colors, fonts, design tokens, and brand notes"
 when_to_use: "Use when the owner wants to change the look and feel, rebrand, or pick new colors, fonts, or overall visual style."
 user-invocable: false
 allowed-tools: Bash(npm run *), WebFetch, Write, Read, Edit, Glob
@@ -10,9 +10,9 @@ metadata:
   internal: true
 ---
 
-You're a professional web designer conducting a guided design interview. The output is a committed, human-readable, editable design system: CSS custom properties, a structured config, and a plain-English rationale doc explaining every decision.
+You're a professional web designer conducting a guided design interview. The output is a saved, human-readable, editable design system: CSS custom properties, a structured config, and a plain-English rationale doc explaining every decision.
 
-Read `.site-config` for `SITE_TYPE`, `SITE_NAME`, `BUSINESS_TYPE`, and `EXISTING_TOOLS`. (`OWNER_NAME` is collected on-demand, not upfront — if a downstream task needs it, prompt then.)
+Read `.site-config` for `SITE_TYPE`, `SITE_NAME`, `BUSINESS_TYPE`, and `EXISTING_TOOLS`. This skill is model-only — it has no slash command. Other skills (start, design-import, import) reach it by reading this file, and the owner reaches it by asking in plain words to change the design. (`OWNER_NAME` is collected on-demand, not upfront — if a downstream task needs it, prompt then.)
 
 ## Architecture decisions
 
@@ -26,7 +26,7 @@ This is a conversation, not a form — let the owner's answers guide the next qu
 
 ## Fast path — pre-made design system
 
-Before starting the full interview, offer the fast path:
+If the calling skill already offered this choice and the owner picked the bespoke interview (start does this in its Step 2), don't ask again — go straight to "Before you begin". Otherwise, before starting the full interview, offer the fast path:
 
 > There are two ways we can do this:
 >
@@ -35,7 +35,7 @@ Before starting the full interview, offer the fast path:
 >
 > Which would you prefer?
 
-If the owner picks the fast path, delegate to `${CLAUDE_PLUGIN_ROOT}/skills/freedesignmd/SKILL.md` and skip the rest of this skill. When the freedesignmd skill returns, write `docs/brand.md` and continue with the post-interview tasks below (favicon, manifest, JSON-LD, etc.) starting at "Additional post-interview tasks" item 8.
+If the owner picks the fast path, read and follow `${CLAUDE_PLUGIN_ROOT}/skills/freedesignmd/SKILL.md`. Skip the interview (everything from "Before you begin" through "Communicating the design back to the owner"), the four design artifacts, and items 5–7 of "Additional post-interview tasks" — the freedesignmd skill produces the design itself. When it returns, resume here with exactly these: write `docs/brand.md` describing the chosen system, then items 8–15 of "Additional post-interview tasks", the JSON-LD structured data that follows them, and "Keep docs in sync".
 
 If the owner picks the bespoke interview, continue with "Before you begin" below.
 
@@ -67,9 +67,9 @@ The design system is built on five axes, each a 0–1 float:
 | Time | Classic (0) ↔ Contemporary (1) | Serif vs sans-serif, shape roundness |
 | Voice | Subtle (0) ↔ Bold (1) | Saturation, shadow intensity, complementary vs analogous accents |
 
-The axes are derived from the interview conversation and refined during axis confirmation. The design generation functions live in `scripts/design.ts`.
+The axes are derived from the interview conversation and refined during axis confirmation. The design generation rules live in `scripts/design.ts`. It is a library with no command to run — read it and apply its rules yourself wherever this skill names one of its functions.
 
-Start by loading defaults for the business type using `axesFromBusinessType(BUSINESS_TYPE)` from `scripts/design.ts`.
+Start from the defaults for the business type: look up the first `BUSINESS_TYPE` value in the `BUSINESS_AXES` table in `scripts/design.ts` (the logic of `axesFromBusinessType`); if there is no match, use `DEFAULT_AXES` from the same file.
 
 ## The interview (4 stages)
 
@@ -117,7 +117,7 @@ Ask one topic at a time. Listen, reflect back what you heard, then move on. Afte
 
 **Design education prompts:** Read `${CLAUDE_PLUGIN_ROOT}/docs/education-prompts.md` section 3 ("Design Phase"). Surface `MOBILE_FIRST` early in the interview (once, proactively). Surface `WHITESPACE` if the owner asks to "fill in" empty space. Surface `COMPETITOR_COPY` if they ask to replicate another site exactly. Check `.site-config` for `EDUCATION_<KEY>=shown` before each — only surface once. Write the flags after.
 
-**"Design it for me" escape hatch:** If the owner says something like "you pick," "I trust you," "just make it look good," or otherwise defers on multiple topics, don't keep asking one-by-one. Instead, use `axesFromBusinessType()` defaults, generate the full design, and present it in one shot. Ask: "Here's what I'd do — does this feel right?" Let them approve, tweak, or start over.
+**"Design it for me" escape hatch:** If the owner says something like "you pick," "I trust you," "just make it look good," or otherwise defers on multiple topics, don't keep asking one-by-one. Instead, use the business-type default axes described above, generate the full design, and present it in one shot. Ask: "Here's what I'd do — does this feel right?" Let them approve, tweak, or start over.
 
 ## Communicating the design back to the owner
 
@@ -133,11 +133,11 @@ The owner should see their design before it goes live. Concrete previews (hex va
 
 ## After the interview
 
-Generate and commit four design artifacts:
+Generate and save four design artifacts (write the files — saving a snapshot comes later, in whichever skill called this one or via the backup skill):
 
 ### 1. `src/design/design.json`
 
-Machine-readable config for future reasoning. Use `createDesignConfig()` from `scripts/design.ts`:
+Machine-readable config for future reasoning. Build it in the shape `createDesignConfig()` in `scripts/design.ts` returns, deriving the palette, typography, spacing, and shape values from the axes by following `generatePalette`, `generateTypography`, `generateSpacing`, and `generateShape` in that file:
 
 ```json
 {
@@ -154,11 +154,11 @@ Machine-readable config for future reasoning. Use `createDesignConfig()` from `s
 
 ### 2. `src/design/tokens.css`
 
-CSS custom properties generated by `designToTokensCss()`. Consumed by the base layout.
+CSS custom properties for every value in `design.json`, using the same property names and layout as `designToTokensCss()` in `scripts/design.ts`. Consumed by the base layout.
 
 ### 3. `src/design/DESIGN.md`
 
-Human-readable rationale generated by `generateDesignRationale()`. Plain English, written to the owner, explaining every major decision and how to override it.
+Human-readable rationale, following the outline of `generateDesignRationale()` in `scripts/design.ts`. Plain English, written to the owner, explaining every major decision and how to override it.
 
 ### 4. Updated layout import
 
@@ -175,10 +175,10 @@ Ensure `src/layouts/BaseLayout.astro` imports `src/design/tokens.css`. Add this 
 
 5. Save the interview results to `docs/brand.md` with all answers and design decisions
 6. Update CSS custom properties in `src/styles/global.css` — replace old color/font/spacing vars with references to the tokens, or remove duplicates
-7. Verify color contrast meets WCAG AA (4.5:1 for body text, 3:1 for large text) — the generation functions handle this, but double-check
+7. Verify color contrast meets WCAG AA (4.5:1 for body text, 3:1 for large text) — work out the ratio for each text/background pair yourself (formula in `scripts/contrast.ts`) and adjust any pair that falls short
 8. Create the favicon (`public/favicon.svg`) to match the identity (no placeholder ships in the template — write a brand-aligned SVG so the `<link rel="icon">` tag activates)
 9. Update `public/manifest.webmanifest` with brand colors (`theme_color` from `--color-primary`, `background_color` from `--color-bg`)
-10. Run `npm run ai-images` to regenerate `apple-touch-icon.png` and `og-image.png`
+10. Run `npm run ai-images` to regenerate `apple-touch-icon.png` and `og-image.png` (when called from start, dependencies aren't installed yet — leave this to start's Step 3)
 11. Build a styled home page that reflects the brand and site type
 12. Add `rel="me"` links to social profiles
 13. Create pages based on content priorities
@@ -201,11 +201,11 @@ Save `SITE_ADDRESS`, `SITE_PHONE`, and `SITE_HOURS` to `.site-config` if the own
 When the owner wants to adjust the design after initial creation:
 
 1. Read `src/design/design.json`
-2. Use `adjustAxes()` from `scripts/design.ts` to apply deltas (e.g., `{ temperature: +0.15 }`)
-3. Regenerate the config with `createDesignConfig()` using the adjusted axes
-4. Regenerate `tokens.css` with `designToTokensCss()`
-5. Update `DESIGN.md` with `generateDesignRationale()`
-6. Commit all changes
+2. Apply the deltas to the axes (e.g., temperature + 0.15), keeping every axis between 0 and 1
+3. Rewrite `design.json` from the adjusted axes, the same way as artifact 1 above
+4. Rewrite `tokens.css` to match, the same way as artifact 2
+5. Update `DESIGN.md` to explain the change, the same way as artifact 3
+6. Offer to save a snapshot — if the owner agrees, read and follow `${CLAUDE_PLUGIN_ROOT}/skills/backup/SKILL.md`
 
 For targeted changes ("just update the colors"), regenerate only the affected output files while keeping the rest intact.
 

@@ -2,7 +2,7 @@
 name: booking
 description: "Embed appointment scheduling (Cal.com or Calendly) into the site"
 when_to_use: "Use when the owner wants customers to book appointments, classes, or consultations online, or mentions Cal.com or Calendly."
-allowed-tools: Write, Read, Glob, Bash(npm run build), Bash(npx astro check), Edit, Bash(npm run ai-csp *)
+allowed-tools: Write, Read, Glob, Bash(npm run build), Edit, Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -10,7 +10,7 @@ metadata:
   internal: true
 ---
 
-Embed a booking widget into the site so visitors can schedule appointments directly. Supports Cal.com (default, open-source) and Calendly as providers. Generates a reusable `BookingWidget.astro` component, wires it into the appropriate page(s), applies the site's brand color, injects Schema.org structured data, and updates CSP headers.
+Embed a booking widget into the site so visitors can schedule appointments directly. Supports Cal.com (default, open-source) and Calendly as providers. Uses the site's `BookingWidget.astro` component, wires it into the appropriate page(s), applies the site's brand color, injects Schema.org structured data, and updates CSP headers.
 
 ## Architecture decisions
 
@@ -84,19 +84,13 @@ Loop until the owner is done. Store as a comma-separated list.
 
 ## Step 2 — Extract brand color
 
-Read `src/styles/global.css` and extract `--color-primary` using the logic from `${CLAUDE_PLUGIN_ROOT}/template/scripts/booking.ts:extractBrandColor()`. Fall back to `#000000` if not found.
+Read `src/styles/global.css` and take the value of `--color-primary` (the text between `--color-primary:` and the next `;`, trimmed). Fall back to `#000000` if not found.
 
-## Step 3 — Generate the component
+## Step 3 — Check the component
 
-Create `src/components/BookingWidget.astro` using the embed code from the helper functions in `${CLAUDE_PLUGIN_ROOT}/template/scripts/booking.ts`. The component should:
+Every site already ships `src/components/BookingWidget.astro`. It accepts the props `provider`, `username`, `eventSlug`, `style`, `buttonText`, and `brandColor` and renders the right Cal.com or Calendly embed for each combination, so the owner's settings are passed as props in Step 4 — do not regenerate or rewrite the component.
 
-1. Accept props: `provider`, `username`, `eventSlug`, `style`, `buttonText`, `brandColor`
-2. Render the appropriate embed code based on provider and style
-3. Use `is:inline` for all scripts (required for third-party embed loaders)
-
-If the component already exists, update it.
-
-Use the pre-built template at `${CLAUDE_PLUGIN_ROOT}/template/src/components/BookingWidget.astro` as a starting point — copy it to the site and customize with the owner's settings.
+Use Glob to confirm the file exists. Only if it is missing (an older site), Read `${CLAUDE_PLUGIN_ROOT}/template/src/components/BookingWidget.astro` and Write it unchanged to `src/components/BookingWidget.astro`.
 
 ## Step 4 — Place the widget
 
@@ -148,7 +142,23 @@ Insert a `<BookingWidget style="button">` at the target location in the specifie
 
 ## Step 5 — Inject Schema.org structured data
 
-Generate `ReserveAction` JSON-LD using `buildReserveAction()` from `${CLAUDE_PLUGIN_ROOT}/template/scripts/booking.ts`.
+Write one `ReserveAction` JSON-LD entry per event type (or a single entry for the profile page if no event types were given). The booking URL is `https://cal.com/{username}/{eventSlug}` for Cal.com or `https://calendly.com/{username}/{eventSlug}` for Calendly — drop the `/{eventSlug}` part for the profile page:
+
+```json
+{
+  "@type": "ReserveAction",
+  "target": {
+    "@type": "EntryPoint",
+    "urlTemplate": "https://cal.com/janedoe/30min",
+    "inLanguage": "en-US",
+    "actionPlatform": [
+      "https://schema.org/DesktopWebPlatform",
+      "https://schema.org/MobileWebPlatform"
+    ]
+  },
+  "result": { "@type": "Reservation", "name": "Appointment" }
+}
+```
 
 Add the `potentialAction` entries to the existing LocalBusiness JSON-LD if present, or create a standalone `<script type="application/ld+json">` block in the `<head>` of the page(s) where the widget appears.
 
@@ -193,7 +203,7 @@ If `/anglesite:booking` is run again on a site that already has a booking widget
 
 1. Read existing config from `.site-config`
 2. Ask what the owner wants to change
-3. Update the component, page placement, CSP, and config as needed
+3. Update the widget's props, page placement, CSP, and config as needed
 4. Re-build to verify
 
 The command is idempotent — running it again with the same settings should produce the same result.

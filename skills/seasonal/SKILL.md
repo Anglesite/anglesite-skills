@@ -10,13 +10,7 @@ metadata:
   internal: true
 ---
 
-Surface timely content suggestions from the seasonal marketing calendar. Called during session start, after blog post creation, or by the check skill — not invoked directly by the owner.
-
-## When to invoke this skill
-
-- At the start of a session (if `BUSINESS_TYPE` is set in `.site-config`)
-- When the owner asks "what should I post?" or "any content ideas?"
-- After `/anglesite:check` as a "while you're here" suggestion
+Surface timely content suggestions from the seasonal marketing calendar. Not invoked directly by the owner.
 
 Present suggestions gently — they're ideas, not tasks. The owner should feel inspired, not pressured.
 
@@ -87,13 +81,7 @@ Format each suggestion conversationally:
 
 If the owner has recently published a post on a topic that matches an upcoming hook, acknowledge it: "You already posted about spring cleaning — nice timing!"
 
-To check recent posts:
-
-```sh
-date +%Y-%m-%d
-```
-
-Then look at files in `src/content/posts/` and read their frontmatter for `publishDate` and `title`.
+To check recent posts, look at files in `src/content/posts/` and read their frontmatter for `publishDate` and `title`, comparing against the date from Step 1.
 
 ## Frequency
 

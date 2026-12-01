@@ -56,6 +56,6 @@ If they decline, tell the owner:
 
 > "No problem! We have two other options:
 > 1. Export your Canva design as a PDF and I can extract the colors and fonts from that
-> 2. We can build the design together from scratch — just say `/anglesite:design-interview`"
+> 2. We can build the design together from scratch — just say "let's design it together""
 
 Stop and wait.

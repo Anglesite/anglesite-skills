@@ -3,26 +3,19 @@ name: social-media
 description: "Proactive social media strategy, content calendars, and profile optimization"
 when_to_use: "Use when the owner asks what to post on social media, wants a content calendar, or wants their profiles to point people to the site."
 user-invocable: false
-allowed-tools: Write, Read, Glob
+allowed-tools: Write, Read, Edit, Glob
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
   internal: true
 ---
 
-Provide proactive social media strategy, content planning, and profile optimization for small business owners. Called during `/anglesite:start` (initial setup), `/anglesite:check` (periodic review), by the `seasonal` skill, or when the owner asks about social media. Complements the `repurpose` skill, which generates reactive blog-to-social post copy — this skill covers the full social media presence.
+Provide proactive social media strategy, content planning, and profile optimization for small business owners. Called when the owner asks about social media — not invoked directly. Complements the `repurpose` skill, which generates reactive blog-to-social post copy — this skill covers the full social media presence.
 
 ## Architecture decisions
 
 - [ADR-0006 IndieWeb POSSE](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0006-indieweb-posse.md) — the website is the canonical source; social profiles funnel back to it
 - [ADR-0011 Owner ownership](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0011-owner-controls-everything.md) — strategy is collaborative; never post on the owner's behalf
-
-## When to invoke this skill
-
-- During `/anglesite:start` — after the site is live, offer an initial social strategy
-- During `/anglesite:check` — include a brief "Social presence" section in the health report
-- When the `seasonal` skill surfaces content hooks — feed them into the content calendar
-- When the owner asks "what should I post?", "help with social media", "set up my Instagram", or similar
 
 Present strategy as guidance, not directives. The owner decides which platforms to use and how often to post.
 
@@ -44,7 +37,7 @@ If `BUSINESS_TYPE` is set, read `${CLAUDE_PLUGIN_ROOT}/docs/smb/<BUSINESS_TYPE>.
 
 Check for `docs/brand-voice.md` in the project. If it exists, read it to align all social content with the established brand tone, audience, and vocabulary. This file is shared with the `copy-edit` and `repurpose` skills.
 
-If `docs/brand-voice.md` does not exist and this is a conversational invocation (not from `check`), mention it: "If you'd like your social content to have a consistent voice, I can help you define one — just ask me to review your copy and we'll start there." Do not run the brand voice interview yourself — that belongs to the `copy-edit` skill.
+If `docs/brand-voice.md` does not exist and this is a full conversational run (not the brief summary below), mention it: "If you'd like your social content to have a consistent voice, I can help you define one — just ask me to review your copy and we'll start there." Do not run the brand voice interview yourself — that belongs to the `copy-edit` skill.
 
 ## Step 2 — Platform selection and profile setup
 
@@ -184,9 +177,9 @@ Don't delete negative comments — respond professionally and take it offline. "
 ### Batch content creation
 Suggest the owner batch-create content: shoot several photos in one session, write a week's captions in one sitting. This makes posting feel sustainable rather than a daily burden.
 
-## Non-interactive context (from `/anglesite:check`)
+## Brief summary
 
-When invoked from the check skill, provide a brief "Social presence" section — not the full strategy. Focus on:
+When only a short "Social presence" summary is wanted (for example as one section of a larger site report), skip the full strategy. Focus on:
 - Whether social profiles link back to the website
 - Whether the owner has posted recently (ask, don't check — you can't access their social accounts)
 - One actionable suggestion for the next week
@@ -206,8 +199,6 @@ Example:
 | `seasonal` | Surfaces seasonal content hooks; `social-media` incorporates them into the calendar. |
 | `reputation` | Covers review monitoring and response in depth; `social-media` touches engagement broadly. Defer to reputation for review-specific coaching. |
 | `copy-edit` | Shares `docs/brand-voice.md` for consistent tone. Copy-edit owns the brand voice interview; social-media reads the result. |
-| `start` | Invokes social-media after the site is live for initial strategy. |
-| `check` | Invokes social-media for the "Social presence" health report section. |
 
 ## Keep docs in sync
 

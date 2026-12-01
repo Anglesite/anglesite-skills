@@ -1,6 +1,6 @@
 ---
 name: tracking
-description: "Embed Meta Pixel, Google Ads / GA4, LinkedIn, TikTok, Pinterest, or X conversion pixels via @astrojs/partytown (off the main thread), plus Microsoft Clarity analytics (heatmaps + session recording) on the main thread. All gated behind cookie consent."
+description: "Install ad conversion pixels (Meta, Google Ads / GA4, LinkedIn, TikTok, Pinterest, X) and Microsoft Clarity, gated behind cookie consent"
 when_to_use: "Use when the owner runs ads and needs a Meta, Google, LinkedIn, TikTok, Pinterest, or X conversion pixel, or wants Microsoft Clarity heatmaps."
 allowed-tools: Bash(npm install *), Bash(npm run build), Bash(npx astro check), Bash(grep *), Write, Read, Edit, Glob, Bash(npm run ai-csp *)
 disable-model-invocation: true

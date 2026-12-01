@@ -8,10 +8,10 @@ Invoked via `/anglesite:<name>` (31 skills):
 
 | Skill | Purpose |
 |---|---|
-| `add-store` | Add ecommerce to your site — sells physical goods, digital downloads, services, or software |
+| `add-store` | Add ecommerce to the site — picks and sets up a provider for physical goods, digital downloads, services, or software |
 | `backup` | Back up site changes to GitHub, or restore an earlier snapshot |
 | `booking` | Embed appointment scheduling (Cal.com or Calendly) into the site |
-| `check` | Health audit and troubleshooting |
+| `check` | Audit site health (build, links, accessibility, SEO, security, Cloudflare setup) and troubleshoot what is broken |
 | `consent` | Add a category-based GDPR/CCPA cookie consent banner that gates third-party loads |
 | `contact` | Set up a contact form with Cloudflare Workers and Turnstile |
 | `convert` | Convert an existing static site generator project (Hugo, Jekyll, Next.js, Gatsby, Nuxt, Docusaurus, VuePress, MkDocs, Eleventy, Hexo) to Anglesite/Astro |
@@ -22,12 +22,12 @@ Invoked via `/anglesite:<name>` (31 skills):
 | `export` | Produce a portable export of the site (built HTML, content, media, MIGRATING.md) so the owner can self-host or move to any other platform |
 | `forms` | Build custom forms (RSVP, lead capture, survey, callback) with Keystatic-defined fields, Turnstile, and per-form rate limiting |
 | `giscus` | Add blog comments via Giscus (uses GitHub Discussions as the storage backend) |
-| `import` | Import content from a website URL (WordPress, Squarespace, Wix, Webflow, GoDaddy, Ghost, Medium, Substack, Blogger, Shopify, Weebly, Tumblr, Micro.blog, WriteFreely, Carrd) or static site generator project |
+| `import` | Import content from a website URL (WordPress, Squarespace, Wix, Webflow, GoDaddy, Ghost, Medium, Substack, Blogger, Shopify, Weebly, Tumblr, Micro.blog, WriteFreely, Carrd) |
 | `inbox` | Browse, triage, and export form submissions from Keystatic instead of digging through email |
-| `indieweb` | Deploy self-owned IndieAuth, Webmention, and Micropub endpoints on your domain |
+| `indieweb` | Deploy self-owned IndieAuth, Webmention, and Micropub endpoints on the site's domain |
 | `membership` | Gate premium content with newsletter (free) or Stripe (paid) — signed-cookie unlocks at the edge |
 | `menu` | Create, import, or edit a restaurant menu from PDF, photo, or scratch |
-| `newsletter` | Set up email newsletter with Buttondown, subscribe form, and auto-syndication |
+| `newsletter` | Set up an email newsletter (Buttondown or Mailchimp) with a subscribe form, and prepare blog posts to send to subscribers |
 | `photography` | Generate a prioritized, site-type-specific shot list with phone photography tips |
 | `podcast` | Set up a podcast on the site — episodes, RSS feed with iTunes namespace, transcripts, audio player, and platform submission |
 | `pwa` | Make the site installable as a Progressive Web App with offline support |
@@ -35,9 +35,9 @@ Invoked via `/anglesite:<name>` (31 skills):
 | `search` | Add on-site search so visitors can find content quickly |
 | `seo` | SEO audit, metadata editing, Schema.org, sitemap, and LLM/GEO optimization |
 | `share` | Add native sharing to pages and blog posts via the Web Share API |
-| `start` | First-time setup: discovery, design, tools, preview |
-| `stats` | Show site analytics in plain language |
-| `tracking` | Embed Meta Pixel, Google Ads / GA4, LinkedIn, TikTok, Pinterest, or X conversion pixels via @astrojs/partytown (off the main thread), plus Microsoft Clarity analytics (heatmaps + session recording) on the main thread. All gated behind cookie consent. |
+| `start` | First-time setup of a new website: discovery interview, scaffolding, design, tool installation, and local preview |
+| `stats` | Report site traffic, top pages, referrers, and form or signup conversions from Cloudflare analytics in plain language |
+| `tracking` | Install ad conversion pixels (Meta, Google Ads / GA4, LinkedIn, TikTok, Pinterest, X) and Microsoft Clarity, gated behind cookie consent |
 | `update` | Update site dependencies and template files to the latest version |
 
 ## Model-only
@@ -51,7 +51,7 @@ Called programmatically by other skills (25 skills):
 | `buy-button` | Add a buy button to sell a product, service, or digital good (Stripe or Polar) |
 | `copy-edit` | Audit and coach website copy for clarity, tone, and brand voice |
 | `creative-canvas` | Add interactive visual effects and creative coding to any page |
-| `design-interview` | Redo the visual identity and branding |
+| `design-interview` | Run a guided design interview and generate the site's visual identity: colors, fonts, design tokens, and brand notes |
 | `email` | Set up business email: Apple-first provider recommendation, DNS pre-fill, tier routing |
 | `experiment` | Propose, run, and analyze A/B tests to improve conversions |
 | `freedesignmd` | Browse, fetch, and apply a design system from freedesignmd.com to the project |

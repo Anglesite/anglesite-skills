@@ -1,8 +1,8 @@
 ---
 name: newsletter
-description: "Set up email newsletter with Buttondown, subscribe form, and auto-syndication"
+description: "Set up an email newsletter (Buttondown or Mailchimp) with a subscribe form, and prepare blog posts to send to subscribers"
 when_to_use: "Use when the owner wants to collect email subscribers, send a newsletter, or email new blog posts to followers."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(curl *), Bash(grep *), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run build), Bash(npx wrangler *), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -10,7 +10,7 @@ metadata:
   internal: true
 ---
 
-Connect the site to a newsletter service (Buttondown recommended, Mailchimp supported). Sets up a subscribe form, optional auto-syndication of blog posts, and subscriber count reporting.
+Connect the site to a newsletter service (Buttondown recommended, Mailchimp supported). Sets up a subscribe form and helps the owner email blog posts to subscribers.
 
 ## Architecture decisions
 
@@ -59,99 +59,45 @@ Save `MAILCHIMP_LIST_ID` to `.site-config` if using Mailchimp.
 
 Tell the owner: "I'm setting up a subscribe form that protects your API key — subscribers' emails go through your Cloudflare account, not directly to the newsletter service."
 
-Store secrets:
-
-```sh
-npx wrangler secret put NEWSLETTER_API_KEY --name newsletter-subscribe
-```
-
-Tell the owner to paste their API key when prompted.
-
-```sh
-npx wrangler secret put NEWSLETTER_PLATFORM --name newsletter-subscribe
-```
-
-Paste the platform name (buttondown or mailchimp).
-
-If Mailchimp:
-
-```sh
-npx wrangler secret put MAILCHIMP_LIST_ID --name newsletter-subscribe
-```
-
-Deploy:
+`worker/subscribe-wrangler.toml` ships with the template. Deploy the Worker first — secrets attach to an existing Worker:
 
 ```sh
 npx wrangler deploy --config worker/subscribe-wrangler.toml
 ```
 
-After deployment, save the Worker URL to `.site-config` as `SUBSCRIBE_WORKER_URL`.
+Save the printed Worker URL to `.site-config` as `SUBSCRIBE_WORKER_URL`.
 
-Create `worker/subscribe-wrangler.toml` if it doesn't exist:
+Then set its secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` with `--config worker/subscribe-wrangler.toml` (`wrangler secret put` prompts for input the shell can't supply):
 
-```toml
-name = "newsletter-subscribe"
-main = "subscribe-worker.js"
-compatibility_date = "2024-01-01"
+| Secret | Value | When |
+|---|---|---|
+| `NEWSLETTER_API_KEY` | the API key the owner copied in Step 1 — ask them to share it | always |
+| `NEWSLETTER_PLATFORM` | `NEWSLETTER_PLATFORM` from `.site-config` (`buttondown` or `mailchimp`) | always |
+| `MAILCHIMP_LIST_ID` | `MAILCHIMP_LIST_ID` from `.site-config` | Mailchimp only |
 
-[observability]
-enabled = true
-head_sampling_rate = 1.0
-```
+The API key lives only in the Worker's secret store. It is not kept in the project, so nothing here can read it back later.
 
 ## Step 3 — Add the subscribe page
 
-The template includes `src/pages/subscribe.astro`. Update it with the Worker URL from `.site-config`.
+The template ships `src/pages/subscribe.astro` and the confirmation page `src/pages/subscribe/thanks.astro`. The subscribe page reads `SUBSCRIBE_WORKER_URL` from `.site-config` at build time, so there is nothing to edit in either file — only recreate one from `${CLAUDE_PLUGIN_ROOT}/template/src/pages/` if it is missing.
 
-Create `src/pages/subscribe/thanks.astro` for the confirmation page.
+Edit `public/_headers` so the CSP's `form-action` includes the Worker URL (`form-action 'self' <SUBSCRIBE_WORKER_URL>`), keeping any Worker URLs already listed there. Without it the browser blocks the form submission.
 
-Update `public/_headers` CSP `form-action` to include the Worker URL.
+## Step 4 — Sending a post as a newsletter
 
-## Step 4 — Auto-syndication setup
+Sending is a deliberate, owner-approved action — nothing is emailed automatically on deploy.
 
-Tell the owner: "When you write a blog post, you can mark it to be sent as a newsletter. I'll send it to your subscribers when you deploy."
+Tell the owner: "When you write a blog post you'd like to email, tick **Send as newsletter** on the post (`sendNewsletter: true`). Then ask me to send it and I'll prepare the email for you."
 
-Explain: "In your blog post frontmatter, set `sendNewsletter: true` to send it to subscribers on the next deploy. Posts without this flag won't be emailed."
+When the owner asks to send a post (or a deploy has just published a post with `sendNewsletter: true` — ask first: "This post is marked for newsletter — want to send it to your subscribers now?"):
 
-The deploy skill should check for posts with `sendNewsletter: true` that haven't been syndicated yet (no newsletter URL in `syndication`). For each:
-
-1. Read the post content
-2. Format it for email (description + read-more link)
-3. Send via the newsletter API:
-
-For Buttondown:
-
-```sh
-curl -s -X POST "https://api.buttondown.email/v1/emails" \
-  -H "Authorization: Token NEWSLETTER_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"subject": "POST_TITLE", "body": "MARKDOWN_CONTENT", "status": "about_to_send"}'
-```
-
-4. Update the post's `syndication` field with the newsletter URL
-5. Set `sendNewsletter: false` to prevent re-sending
-
-**Important:** Always ask the owner before sending. "This post is marked for newsletter — want me to send it to your subscribers now?"
+1. Read the post and draft the email following `docs/newsletter-sending.md` → "Content preparation": a subject line (usually the post title), a short intro, and a read-more link to the published post.
+2. Show the owner the draft and have them send it from the platform's own composer — Buttondown: **Emails → New email**; Mailchimp: **Create → Email**. The site does not hold the API key, so the send happens in the owner's account, where they can preview it and choose the audience.
+3. Once they confirm it went out, ask for the web-archive link of the sent email (if the platform shows one), add it to the post's `syndication` field, and set `sendNewsletter: false` so the post isn't offered again.
 
 ## Step 5 — Subscriber count
 
-Read subscriber count for reporting in `/anglesite:stats`:
-
-For Buttondown:
-
-```sh
-curl -s "https://api.buttondown.email/v1/subscribers?type=regular" \
-  -H "Authorization: Token NEWSLETTER_API_KEY" | jq '.count'
-```
-
-For Mailchimp:
-
-```sh
-curl -s "https://DATACENTER.api.mailchimp.com/3.0/lists/LIST_ID?fields=stats.member_count" \
-  -H "Authorization: Bearer MAILCHIMP_API_KEY"
-```
-
-Report: "Newsletter: 42 subscribers."
+The live subscriber count is on the platform's dashboard (Buttondown: **Subscribers**; Mailchimp: **Audience**). New signups that come through the site's form also appear in `/anglesite:stats` under conversions (the `subscribe` Worker row), week over week.
 
 ## Step 6 — Verify
 
@@ -163,7 +109,7 @@ npm run build
 
 Tell the owner: "Your newsletter is set up! Here's what we have:"
 - A `/subscribe` page where visitors can sign up
-- Blog posts with `sendNewsletter: true` will be emailed on deploy
-- Subscriber count shows up in `/anglesite:stats`
+- Posts you tick **Send as newsletter** are ones I'll help you email — just ask me to send one
+- New signups show up in `/anglesite:stats`
 
 Suggest adding a subscribe link to the site navigation.

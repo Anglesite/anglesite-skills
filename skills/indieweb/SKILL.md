@@ -1,8 +1,8 @@
 ---
 name: indieweb
-description: "Deploy self-owned IndieAuth, Webmention, and Micropub endpoints on your domain"
+description: "Deploy self-owned IndieAuth, Webmention, and Micropub endpoints on the site's domain"
 when_to_use: "Use when the owner wants to own their identity and interactions on the open web — sign in with their domain, send or receive Webmentions, or post via Micropub."
-allowed-tools: Bash(npm run build), Bash(npm install *), Bash(npm ls *), Bash(npx wrangler *), Bash(openssl *), Bash(grep *), Bash(gh *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__d1_database_create, mcp__cloudflare__d1_databases_list, mcp__cloudflare__d1_database_get, mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_buckets_list
+allowed-tools: Bash(npm run build), Bash(npm install *), Bash(npm ls *), Bash(npx wrangler *), Bash(openssl *), Bash(gh secret list *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__d1_database_create, mcp__cloudflare__d1_databases_list, mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_buckets_list
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -34,7 +34,7 @@ Read `.site-config` and verify all three prerequisites:
 
 If any check fails, stop. Do not proceed to Step 1.
 
-If `INDIEWEB_ENABLED=true` is already set in `.site-config`, the endpoints are already configured. Ask the owner if they want to reconfigure (e.g. enable an endpoint they skipped) or if they need help with something else.
+If `INDIEWEB_ENABLED=true` is already set in `.site-config`, the endpoints are already configured. Ask the owner if they want to reconfigure (e.g. enable an endpoint they skipped), reset owner auth (they lost every passkey and backup code and can't sign in), or if they need help with something else. For a reset, skip straight to "Reset owner auth" at the end of Step 5b — nothing else needs to change.
 
 ## Step 1 — Check package availability
 
@@ -103,7 +103,7 @@ Each endpoint stores data in its own D1 database. Create only the databases for 
 **Preferred — Cloudflare MCP (no copy-paste):**
 
 1. Call `mcp__cloudflare__accounts_list` if the active account hasn't been resolved yet, then `mcp__cloudflare__set_active_account` with the matching `account_id`.
-2. For each selected endpoint, call `mcp__cloudflare__d1_database_create` with the database name from the table above. Read the `uuid` from the response.
+2. Call `mcp__cloudflare__d1_databases_list`. For each selected endpoint, if a database with the name from the table above already exists (an earlier run), reuse its `uuid`; otherwise call `mcp__cloudflare__d1_database_create` with that name and read the `uuid` from the response.
 3. Save each database ID to `.site-config` using the Write tool (e.g. `INDIEWEB_AUTH_DB_ID=<uuid>`).
 
 **Fallback — wrangler CLI** (use only if the Cloudflare MCP server isn't connected):
@@ -120,7 +120,7 @@ If Micropub is selected, create an R2 bucket for the media endpoint:
 
 **Preferred — MCP:**
 
-Call `mcp__cloudflare__r2_bucket_create` with `bucket_name: "micropub-media"`. Save the result to `.site-config` as `INDIEWEB_MEDIA_BUCKET=micropub-media`.
+Call `mcp__cloudflare__r2_buckets_list`; if `micropub-media` isn't there yet, call `mcp__cloudflare__r2_bucket_create` with `bucket_name: "micropub-media"`. Save the result to `.site-config` as `INDIEWEB_MEDIA_BUCKET=micropub-media`.
 
 **Fallback:**
 
@@ -159,7 +159,7 @@ For each selected endpoint's D1 database, the `d1_databases` entry looks like:
 ]
 ```
 
-If an active `"d1_databases"` array already exists (e.g. from `/anglesite:inbox`), append to it rather than creating a duplicate key.
+If an active `"d1_databases"` array already exists (e.g. from an earlier run of this skill), append to it rather than creating a duplicate key.
 
 If **any** endpoint is selected, set the `SITE_URL` var to the site's own origin. `@dwk/webmention` needs it as its `baseUrl` at construction (the queue consumer runs off-request, with no request URL to derive an origin from), and `site-entry.js` derives the IndieAuth `baseUrl`, the WebAuthn `origin`/`rpId`, and Micropub's `baseUrl`/`me` from it as well — without it those endpoints throw on the first request. Edit the `"vars"` block in `wrangler.jsonc`:
 
@@ -180,22 +180,15 @@ For the R2 bucket (Micropub):
 ]
 ```
 
-For the Queue (Webmention):
+For the Queue (Webmention) — the shipped block, uncommented as-is:
 
 ```jsonc
 "queues": {
-  "producers": [
-    {
-      "binding": "WEBMENTION_QUEUE",
-      "queue": "webmention-queue"
-    }
-  ],
   "consumers": [
-    {
-      "queue": "webmention-queue",
-      "max_batch_size": 10,
-      "max_batch_timeout": 30
-    }
+    { "queue": "webmention-queue", "max_batch_size": 10, "max_retries": 3 }
+  ],
+  "producers": [
+    { "binding": "WEBMENTION_QUEUE", "queue": "webmention-queue" }
   ]
 }
 ```
@@ -216,6 +209,8 @@ npm install @dwk/indieauth @dwk/micropub @dwk/webmention @dwk/webauthn microform
 
 ## Step 5 — Store secrets
 
+Every secret in this step goes on the main site Worker. Gather the values from 5a–5c for the selected endpoints, then set them all in one pass by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` — omit `--config` (this is the root `wrangler.jsonc` Worker), and skip that doc's "deploy the Worker first" step: Step 0 already confirmed the site Worker exists, and the new bindings shouldn't go live before Step 7's build check. `wrangler secret put` cannot be used: it prompts for input the shell can't supply.
+
 ### 5a — IndieAuth signing key (if IndieAuth or Micropub selected)
 
 Generate a signing key:
@@ -224,49 +219,34 @@ Generate a signing key:
 openssl rand -hex 32
 ```
 
-Store it as a wrangler secret on the site Worker (use the `name` value from `wrangler.jsonc`):
+Add it to the secrets file as `TOKEN_SIGNING_KEY`.
 
-```sh
-npx wrangler secret put TOKEN_SIGNING_KEY --name <CF_PROJECT_NAME>
-```
+The binding **must** be named `TOKEN_SIGNING_KEY`: `@dwk/indieauth` signs access tokens with it and `@dwk/micropub` verifies them with the same secret, so both endpoints share this one key. Provision it whenever IndieAuth **or** Micropub is selected (they're a token issuer/consumer pair). The key never appears in source code or `.site-config` — it lives only in Cloudflare's secret store.
 
-The binding **must** be named `TOKEN_SIGNING_KEY`: `@dwk/indieauth` signs access tokens with it and `@dwk/micropub` verifies them with the same secret, so both endpoints share this one key. Provision it whenever IndieAuth **or** Micropub is selected (they're a token issuer/consumer pair). Tell the owner to paste the generated key when prompted. The key never appears in source code or `.site-config` — it lives only in Cloudflare's secret store.
+> **Upgrading an existing IndieAuth/Micropub site?** Earlier plugin versions stored this secret as `INDIEAUTH_SIGNING_KEY`, but the `@dwk/*` packages read `TOKEN_SIGNING_KEY` — so on the next deploy the endpoints would 500 with *"missing required secret binding `TOKEN_SIGNING_KEY`"* until you re-provision it. If the owner still has the original value, set it as `TOKEN_SIGNING_KEY` the same way (worker-secrets.md) so already-issued tokens stay valid; Cloudflare doesn't show a stored secret's value again, so if it's gone, generate a new key as above — apps the owner signed in to will simply ask them to sign in again. Once `TOKEN_SIGNING_KEY` is confirmed working, delete the old `INDIEAUTH_SIGNING_KEY` secret. Also confirm the `SITE_URL` var is filled in `wrangler.jsonc` (Step 4) — IndieAuth, WebAuthn, and Micropub all derive their origin from it.
 
-> **Upgrading an existing IndieAuth/Micropub site?** Earlier plugin versions stored this secret as `INDIEAUTH_SIGNING_KEY`, but the `@dwk/*` packages read `TOKEN_SIGNING_KEY` — so on the next deploy the endpoints would 500 with *"missing required secret binding `TOKEN_SIGNING_KEY`"* until you re-provision it. Retrieve the current value from the Cloudflare dashboard (**Workers → your project → Settings → Variables & Secrets**) and store it under the new name:
->
-> ```sh
-> npx wrangler secret put TOKEN_SIGNING_KEY --name <CF_PROJECT_NAME>
-> ```
->
-> Reuse the **same** value so already-issued tokens stay valid. Once `TOKEN_SIGNING_KEY` is confirmed working, delete the old `INDIEAUTH_SIGNING_KEY` secret. Also confirm a `SITE_URL` var exists in `wrangler.jsonc` (see below) — IndieAuth, WebAuthn, and Micropub all derive their origin from it.
-
-### 5c — Passkey owner authentication (if IndieAuth selected)
+### 5b — Passkey owner authentication (if IndieAuth selected)
 
 IndieAuth signs the owner in to other sites with their domain, so the owner must
 prove they are the owner before a token is minted. Anglesite uses **passkeys**
 (`@dwk/webauthn`, served from the `WEBAUTHN` Durable Object — already declared in
 `wrangler.jsonc`, no resource to create) plus printable backup codes.
 
-1. **Session + registration secrets.** Generate and store both:
+1. **Session + registration secrets.** Generate both and add them to the
+   secrets file — the first as `INDIEAUTH_SESSION_KEY`:
 
    ```sh
    openssl rand -hex 32
    ```
 
-   ```sh
-   npx wrangler secret put INDIEAUTH_SESSION_KEY --name <CF_PROJECT_NAME>
-   ```
+   and the second as `INDIEWEB_REG_TOKEN`:
 
    ```sh
    openssl rand -hex 24
    ```
 
-   ```sh
-   npx wrangler secret put INDIEWEB_REG_TOKEN --name <CF_PROJECT_NAME>
-   ```
-
    `INDIEAUTH_SESSION_KEY` signs the owner-session cookie; `INDIEWEB_REG_TOKEN`
-   is the one-time gate for the first passkey enrolment. Both live only in the
+   is the gate for the first passkey enrolment. Both live only in the
    secret store — the deploy scan fails the build if either is committed.
 
 2. **Enrol the first passkey.** After the next deploy, give the owner the
@@ -286,11 +266,27 @@ prove they are the owner before a token is minted. Anglesite uses **passkeys**
 
 4. **Recovery.** Three layers: multiple passkeys, the backup codes, and — as the
    ultimate root — redeploy access. If the owner loses everything, re-run
-   `/anglesite:indieweb` and choose "reset owner auth", which rotates
+   `/anglesite:indieweb` and choose "reset owner auth" (below), which rotates
    `INDIEWEB_REG_TOKEN` and re-opens registration (only someone who controls the
    Cloudflare account can do this).
 
-### 5b — GitHub token (if Micropub selected)
+**Reset owner auth** (reached from Step 0 when the owner is locked out):
+
+1. Generate a new registration token:
+
+   ```sh
+   openssl rand -hex 24
+   ```
+
+2. Set it as `INDIEWEB_REG_TOKEN` on the site Worker by following
+   `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` (omit `--config`; skip its
+   deploy step). It takes effect immediately and the old link stops working.
+3. Give the owner the new link,
+   `https://<SITE_DOMAIN>/auth/register?token=<new INDIEWEB_REG_TOKEN>`, and
+   have them register two passkeys and generate fresh backup codes as in items
+   2–3 above. Passkeys registered earlier are not removed.
+
+### 5c — GitHub token (if Micropub selected)
 
 The Micropub→Git bridge needs a fine-grained GitHub Personal Access Token to commit new posts to the site repo.
 
@@ -303,23 +299,15 @@ Guide the owner:
 5. Permissions: **Contents** → Read and write (nothing else)
 6. Click "Generate token" and copy it
 
-Store it as a wrangler secret:
+Ask the owner to paste the token here in chat and add it to the secrets file as `GITHUB_TOKEN`. The Worker is the only consumer of this token — do not also set it as a GitHub repo secret (GitHub rejects secret names starting with `GITHUB_`, and the deploy workflow doesn't read it).
+
+The Actions deploy workflow needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets. Check whether they are already set:
 
 ```sh
-npx wrangler secret put GITHUB_TOKEN --name <CF_PROJECT_NAME>
+gh secret list --repo <GITHUB_REPO>
 ```
 
-Tell the owner to paste the token when prompted. The Worker is the only consumer of this token — do not also set it as a GitHub repo secret (GitHub rejects secret names starting with `GITHUB_`, and the deploy workflow doesn't read it).
-
-If `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets are not already set (check with `gh secret list --repo <GITHUB_REPO>`), guide the owner through setting those too — the Actions deploy workflow needs them:
-
-```sh
-gh secret set CLOUDFLARE_API_TOKEN --repo <GITHUB_REPO>
-```
-
-```sh
-gh secret set CLOUDFLARE_ACCOUNT_ID --repo <GITHUB_REPO>
-```
+If either is missing, have the owner add it themselves (`gh secret set` prompts for input the shell can't supply): open `https://github.com/<GITHUB_REPO>/settings/secrets/actions`, click **New repository secret**, enter the name exactly as written above, and paste the value.
 
 The owner can find their Cloudflare API token at `https://dash.cloudflare.com/profile/api-tokens` (use the "Edit Cloudflare Workers" template) and their account ID in the Cloudflare dashboard sidebar.
 

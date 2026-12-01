@@ -2,7 +2,7 @@
 name: podcast
 description: "Set up a podcast on the site — episodes, RSS feed with iTunes namespace, transcripts, audio player, and platform submission"
 when_to_use: "Use when the owner wants to publish a podcast, host episodes on the site, or submit a show to Apple Podcasts, Spotify, or other directories."
-allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(wc -c *), Bash(stat *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_bucket_get, mcp__cloudflare__r2_buckets_list, mcp__cloudflare__r2_bucket_delete, Read, Write, Edit, Glob, Grep, Bash(npx wrangler whoami), Bash(npx wrangler login), Bash(npm run ai-csp *)
+allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(node *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_buckets_list, Read, Write, Edit, Glob, Grep, Bash(npx wrangler whoami), Bash(npx wrangler login), Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -87,7 +87,7 @@ PUBLIC_PODCAST_LANGUAGE=en-us
 PUBLIC_PODCAST_EXPLICIT=false
 ```
 
-`.env` is gitignored. For Cloudflare Workers, mirror these as Worker environment variables in `wrangler.jsonc` (or via `wrangler secret put` for sensitive values) so production builds can read them.
+`.env` is gitignored. For Cloudflare Workers, mirror these as Worker environment variables in `wrangler.jsonc` so production builds can read them.
 
 ## Step 2 — Audio hosting
 
@@ -106,7 +106,7 @@ Ask the owner which they want. Save to `.site-config` as `PODCAST_HOST=r2` (or `
 
 ### 2a. If the owner picked R2
 
-Anglesite can provision an R2 bucket with the Cloudflare MCP tools and upload episodes through `wrangler`. The owner does not need to touch the Cloudflare dashboard.
+Anglesite can provision an R2 bucket with the Cloudflare MCP tools and upload episodes through `wrangler`. The owner's only visit to the Cloudflare dashboard is the one-time public-address setup in item 5 below.
 
 **Cost expectations for the owner** (prices as of writing — re-check before quoting):
 
@@ -140,7 +140,7 @@ Then provision:
 
    The episode's audio URL will be `${PODCAST_R2_PUBLIC_BASE}/<slug>.mp3`.
 
-7. **Auto-fill the Keystatic episode entry** in Step 4: when the host is R2 and the owner gives a local file path, run `wc -c <path>` for `lengthBytes`, set `audioUrl` to `${PODCAST_R2_PUBLIC_BASE}/<slug>.mp3`, and (if `wrangler` is configured) run the `wrangler r2 object put` command on their behalf — only after confirming the bucket and the file path with the owner.
+7. **Auto-fill the Keystatic episode entry** in Step 4: when the host is R2 and the owner gives a local file path, get the file size in bytes for `lengthBytes` (the `node -e` command in Step 4), set `audioUrl` to `${PODCAST_R2_PUBLIC_BASE}/<slug>.mp3`, and (if `wrangler` is configured) run the `wrangler r2 object put` command on their behalf — only after confirming the bucket and the file path with the owner.
 
 8. **Off-ramp.** R2 isn't a podcast host in the Buzzsprout sense. If the owner later wants per-episode analytics or transcription, they can move to a real podcast host without changing their RSS feed URL: re-host the audio elsewhere, update each episode's `audioUrl`, redeploy. Mention this when offering R2 so the owner doesn't feel locked in.
 
@@ -148,7 +148,7 @@ Then provision:
 
 The owner uploads each episode to the host's dashboard and copies the host's MP3 URL into the Keystatic episode entry. Anglesite does not store audio files on R2 or in `public/audio/` in this case.
 
-**Do not drop audio files in `public/audio/` for production.** Cloudflare's static assets bind has a 25 MB per-file limit, but more importantly, large binaries in git slow every clone, push, and deploy. The legacy `public/audio/` path is preserved only as a last-resort fallback for very small files (e.g., a single 5 MB trailer); the deploy skill warns when files there exceed 10 MB.
+**Do not drop audio files in `public/audio/` for production.** Cloudflare's static assets bind has a 25 MB per-file limit, but more importantly, large binaries in git slow every clone, push, and deploy. The legacy `public/audio/` path is preserved only as a last-resort fallback for very small files (e.g., a single 5 MB trailer). Nothing checks this automatically — check the file size yourself (the `node -e` command in Step 4) and steer the owner to a host if it is over 10 MB.
 
 ## Step 3 — Activate the episodes collection
 
@@ -165,7 +165,7 @@ Walk the owner through filling in the first episode. Frame the questions plainly
   - **R2**: ask for the local MP3 path. Upload via `npx wrangler r2 object put $PODCAST_R2_BUCKET/<slug>.mp3 --file=<path> --content-type=audio/mpeg` and set `audioUrl = $PODCAST_R2_PUBLIC_BASE/<slug>.mp3`.
   - **Hosted (Buzzsprout, Transistor, etc.)**: paste the host's RSS-ready MP3 URL (Buzzsprout labels it "MP3 URL"; Transistor calls it the "audio file URL").
   - **Legacy `public/audio/`**: only for trailers under 10 MB; set `audioUrl = /audio/<slug>.mp3`.
-- **Audio file size** — bytes. Auto-fill when possible: for R2 or `public/audio/` runs, `wc -c <local-path>` before/after upload and write the result to the episode's `lengthBytes`. For hosted platforms, the host shows the size in the episode dashboard. Apple's directory listing requires this.
+- **Audio file size** — bytes. Auto-fill when possible: for R2 or `public/audio/`, run `node -e "console.log(require('fs').statSync(process.argv[1]).size)" <local-path>` (works on macOS, Linux, and Windows) and write the number it prints to the episode's `lengthBytes`. For hosted platforms, the host shows the size in the episode dashboard. Apple's directory listing requires this.
 - **Duration** — `MM:SS` or `HH:MM:SS`
 - **Episode number, season** — sequential numbering (optional but recommended; Apple uses these for sorting)
 - **Episode type** — `full`, `trailer`, or `bonus`
@@ -249,13 +249,7 @@ Open the episode page in `npm run dev` and verify:
 - Clicking a `[12:34](#t-12-34)` link in show notes seeks the player
 - The page shows duration, season/episode numbers, and guest names
 
-Validate the RSS feed:
-
-```sh
-npx podcast-validator dist/podcast/rss.xml
-```
-
-If `podcast-validator` is not installed, point the owner at the [Cast Feed Validator](https://castfeedvalidator.com/) and the [Podbase iTunes validator](https://podba.se/validate/) with the deployed feed URL.
+Validate the RSS feed: Read `dist/podcast/rss.xml` and confirm the show title, owner email, artwork URL, and each `<enclosure>` (URL, `length`, `type`) are filled in. After the first deploy, point the owner at the [Cast Feed Validator](https://castfeedvalidator.com/) and the [Podbase iTunes validator](https://podba.se/validate/) with the deployed feed URL — both need a public URL, so they can't check the local build.
 
 ## Step 7 — Submit to directories
 
@@ -291,10 +285,10 @@ After any change, run `npm run build` and verify the RSS feed still validates.
 ## Cross-skill notes
 
 - **Newsletter integration** (`/anglesite:newsletter`) — when an episode is published, the newsletter skill can syndicate it. The episode body is markdown, so it works the same as a blog post. Suggest this once the show has a few episodes.
-- **QR codes** (`/anglesite:qr`) — offer a QR code for each episode page (e.g., for a sticker, a flyer at a live show, or a guest's social bio).
+- **QR codes** — read and follow `${CLAUDE_PLUGIN_ROOT}/skills/qr/SKILL.md` (it is not a slash command) to offer a QR code for each episode page (e.g., for a sticker, a flyer at a live show, or a guest's social bio).
 - **Photography** (`/anglesite:photography`) — show artwork and guest portraits matter more for podcasts than most verticals. The photography shot list for podcasters covers this.
 - **SEO** (`/anglesite:seo`) — the podcast pages get the standard SEO pass. The transcript is the biggest single SEO contribution; remind the owner not to skip it.
-- **Backup** (`/anglesite:backup`) — episode `.mdoc` files commit normally. Audio files do not belong in git: hosted shows have audio at the host, R2-hosted shows have audio in the bucket, and the legacy `public/audio/` fallback should only hold tiny clips. The backup skill skips `public/audio/` files larger than 10 MB.
+- **Backup** (`/anglesite:backup`) — episode `.mdoc` files commit normally. Audio files do not belong in git: hosted shows have audio at the host, R2-hosted shows have audio in the bucket, and the legacy `public/audio/` fallback should only hold tiny clips. The backup skill does not filter by size — anything left in `public/audio/` is committed, so keep large files out of it.
 - **Stats** (`/anglesite:stats`) — Cloudflare reports website visits to episode pages. Audio download counts come from the podcast host (Buzzsprout, Transistor, etc.) — the website cannot see them.
 
 ## Re-running the command
