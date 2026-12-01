@@ -3,16 +3,18 @@
  *
  * Reads site identity from `.site-config` (written by `/anglesite:start`).
  * In dev mode, enables local HTTPS via mkcert and the Anglesite annotations
- * toolbar; in both dev and production, builds static HTML with no client
- * JavaScript. The Cloudflare adapter is wired only for production builds —
- * its dev-mode behavior conflicts with Astro 6.3.x's SSR routing (see the
- * `adapter` block below for the full justification).
+ * toolbar; in both dev and production, prerenders every page to static HTML
+ * with no client JavaScript. The Cloudflare adapter is wired only for
+ * production builds, where it bundles `worker/site-entry.js` (the `main` in
+ * `wrangler.jsonc`) as the site Worker (see the `output` and `adapter` blocks
+ * below for the full justification).
  *
  * @see https://docs.astro.build/en/reference/configuration-reference/
  * @module
  */
 
 import { defineConfig } from "astro/config";
+import type { AstroIntegration } from "astro";
 import react from "@astrojs/react";
 import markdoc from "@astrojs/markdoc";
 import keystatic from "@keystatic/astro";
@@ -127,6 +129,39 @@ function makeLastmodSerializer() {
   };
 }
 
+/**
+ * Prerender every route that doesn't declare `export const prerender` itself.
+ *
+ * Paired with `output: "server"` for production builds. Astro 7's Cloudflare
+ * adapter (14.x) treats an `output: "static"` build as assets-only: it drops
+ * the Worker `main` from the generated deploy config, so `worker/site-entry.js`
+ * (membership gate, A/B routing, consent geo, IndieWeb endpoints, the
+ * WebAuthn Durable Object) would never be deployed. A `"server"` build keeps
+ * the custom Worker, and this hook keeps every page prerendered — the same
+ * output Astro 6's `output: "static"` + adapter produced.
+ */
+const EXPLICIT_ON_DEMAND = /^\s*export\s+const\s+prerender\s*=\s*false\b/m;
+
+function prerenderByDefault(): AstroIntegration {
+  return {
+    name: "anglesite:prerender-by-default",
+    hooks: {
+      "astro:route:setup": ({ route }) => {
+        // Under `output: "server"` Astro has already defaulted
+        // `route.prerender` to false, so read the source to honor an explicit
+        // `export const prerender = false` and prerender everything else.
+        let source = "";
+        try {
+          source = readFileSync(resolve(process.cwd(), route.component), "utf-8");
+        } catch {
+          // Injected route outside the project — prerender it.
+        }
+        route.prerender = !EXPLICIT_ON_DEMAND.test(source);
+      },
+    },
+  };
+}
+
 const siteDomain = readConfig("SITE_DOMAIN");
 const devHostname = readConfig("DEV_HOSTNAME") ?? "localhost";
 const siteUrl = siteDomain
@@ -138,16 +173,25 @@ const siteUrl = siteDomain
 export default defineConfig({
   site: siteUrl,
   devToolbar: { enabled: isDev },
-  // Was: `isDev ? "server" : "static"`. The server-mode dev option requires
-  // the Cloudflare adapter to be loaded too, but @astrojs/cloudflare 13.5.0
-  // + Astro 6.3.1 intercepts dev-mode routing through the workerd shim and
-  // 404s every SSR request. Static + hot-reload gives a working preview
-  // without the adapter. The Keystatic `/keystatic` admin UI still works in
-  // dev: the keystatic() integration (added to `integrations` above only when
-  // isDev) injects its own route that Astro's dev server renders on demand,
-  // independent of this build-time `output` mode.
-  output: "static",
+  // Astro 7 changed the default to "jsx", which strips whitespace between
+  // adjacent inline elements (`<a>Call</a> <a>Email</a>` → "CallEmail").
+  // Keep Astro 6's HTML-aware compression so owner-edited copy renders as
+  // written.
+  compressHTML: true,
+  // Dev: "static" without the adapter. Server-mode dev needs the Cloudflare
+  // adapter loaded, and the adapter intercepts dev-mode routing through the
+  // workerd shim and 404s every SSR request. Static + hot-reload gives a
+  // working preview without the adapter. The Keystatic `/keystatic` admin UI
+  // still works in dev: the keystatic() integration (added to `integrations`
+  // below only when isDev) injects its own route that Astro's dev server
+  // renders on demand, independent of this `output` mode.
+  //
+  // Build: "server", so the adapter emits the custom Worker instead of an
+  // assets-only deploy. prerenderByDefault() keeps every page static — see
+  // its doc comment above.
+  output: isDev ? "static" : "server",
   integrations: [
+    ...(isDev ? [] : [prerenderByDefault()]),
     react(),
     markdoc(),
     ...(isDev ? [keystatic(), anglesiteToolbar()] : []),
@@ -177,8 +221,8 @@ export default defineConfig({
   // adapter doesn't spin up a workerd-based preview server that conflicts
   // with the custom worker entry in worker/site-entry.js.
   //
-  // Skipped in dev — @astrojs/cloudflare 13.5.0 + Astro 6.3.1 intercepts SSR
-  // routing during `astro dev` and 404s every request. The adapter is only
+  // Skipped in dev — the adapter intercepts SSR routing during `astro dev`
+  // and 404s every request. The adapter is only
   // needed at build/deploy time. Pair this with `output: "static"` in dev
   // (set above) since `output: "server"` requires an adapter.
   adapter: isDev ? undefined : cloudflare({ prerenderEnvironment: "node" }),
