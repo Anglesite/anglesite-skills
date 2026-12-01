@@ -88,15 +88,15 @@ Read `src/styles/global.css` and extract `--color-primary` using the logic from 
 
 ## Step 3 — Generate the component
 
-Create `src/components/BookingWidget.astro` using the embed code from the helper functions in `${CLAUDE_PLUGIN_ROOT}/template/scripts/booking.ts`. The component should:
+Use the pre-built component at `${CLAUDE_PLUGIN_ROOT}/template/src/components/BookingWidget.astro` together with its loader `${CLAUDE_PLUGIN_ROOT}/template/src/scripts/booking-widget.ts` — copy **both** to the site (`src/components/` and `src/scripts/`) if they are missing or out of date. The component:
 
-1. Accept props: `provider`, `username`, `eventSlug`, `style`, `buttonText`, `brandColor`
-2. Render the appropriate embed code based on provider and style
-3. Use `is:inline` for all scripts (required for third-party embed loaders)
+1. Accepts props: `provider`, `username`, `eventSlug`, `style`, `buttonText`, `brandColor`
+2. Renders an element whose `data-booking` attribute names the variant (`cal-inline`, `cal-floating`, `cal-button`, `calendly-floating`, `calendly-button`) and whose other `data-*` attributes carry the settings — the same markup the `buildCalEmbed()` / `buildCalendlyEmbed()` helpers in `${CLAUDE_PLUGIN_ROOT}/template/scripts/booking.ts` produce
+3. Loads the bundled first-party loader with a plain `<script>` that imports `initBookingWidgets` from `../scripts/booking-widget`
 
-If the component already exists, update it.
+**No inline scripts.** The site's CSP has no `'unsafe-inline'` (ADR-0008), so Cal.com's and Calendly's copy-paste snippets — and any `<script is:inline>` / `define:vars` body or `onclick=` attribute — are blocked on the deployed site even though they work in `npm run dev`. Never paste a provider snippet into a page, and never "fix" a blocked widget by adding `'unsafe-inline'` to the CSP. The only `is:inline` script in the component is Calendly's external `widget.js` (`<script is:inline src=… async>`), which has no body.
 
-Use the pre-built template at `${CLAUDE_PLUGIN_ROOT}/template/src/components/BookingWidget.astro` as a starting point — copy it to the site and customize with the owner's settings.
+Make sure the site's `astro.config.ts` has the `vite.build.assetsInlineLimit` setting from `${CLAUDE_PLUGIN_ROOT}/template/astro.config.ts` — without it Astro inlines small bundled scripts into the page and the CSP blocks them.
 
 ## Step 4 — Place the widget
 
@@ -162,7 +162,7 @@ Read `public/_headers` and update the CSP to allow the provider's domains. Use `
 
 **Cal.com:** Add `app.cal.com` to `script-src`, `style-src`, and `frame-src`.
 
-**Calendly:** Add `assets.calendly.com` to `script-src` and `style-src`. Add `calendly.com` to `frame-src`.
+**Calendly:** Add `assets.calendly.com` to `script-src`, `style-src`, and `img-src` (the popup's close icon). Add `calendly.com` to `frame-src`.
 
 ### Pre-deploy scan
 

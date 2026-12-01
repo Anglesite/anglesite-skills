@@ -105,19 +105,19 @@ describe("ShopifyBuyButton component", () => {
     expect(src).toContain("productId");
   });
 
-  it("loads the Shopify Buy Button SDK from sdks.shopifycdn.com", () => {
+  it("passes its props to the loader as data-* attributes", () => {
     const src = readFileSync(componentPath, "utf-8");
-    expect(src).toContain("sdks.shopifycdn.com/buy-button");
+    expect(src).toContain("data-shopify-domain={domain}");
+    expect(src).toContain("data-shopify-token={storefrontAccessToken}");
+    expect(src).toContain("data-shopify-product={productId}");
+    expect(src).toContain("data-shopify-label={buttonLabel}");
   });
 
-  it("calls ShopifyBuy.buildClient with domain and token", () => {
+  it("loads the bundled first-party loader instead of an inline script", () => {
     const src = readFileSync(componentPath, "utf-8");
-    expect(src).toContain("ShopifyBuy.buildClient");
-  });
-
-  it("calls createComponent with the product ID", () => {
-    const src = readFileSync(componentPath, "utf-8");
-    expect(src).toContain("createComponent");
+    expect(src).toContain('from "../scripts/shopify-buy-button"');
+    expect(src).not.toContain("is:inline");
+    expect(src).not.toContain("define:vars");
   });
 
   it("does not import a layout (it is embedded in pages)", () => {

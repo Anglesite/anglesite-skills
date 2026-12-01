@@ -14,8 +14,13 @@ describe('search.astro', () => {
     expect(searchPage).not.toContain('astro-pagefind/components');
   });
 
-  it('uses is:inline script to avoid Vite resolution of post-build assets', () => {
-    expect(searchPage).toMatch(/<script\s[^>]*is:inline[^>]*>/);
+  it('uses a bundled script, not is:inline — the site CSP blocks inline scripts', () => {
+    expect(searchPage).not.toMatch(/<script\s[^>]*is:inline[^>]*>/);
+  });
+
+  it('keeps Vite from resolving the post-build pagefind asset', () => {
+    expect(searchPage).toMatch(/import\(\s*\/\* @vite-ignore \*\/\s*pagefindUrl\s*\)/);
+    expect(searchPage).toContain('"/pagefind/pagefind-ui.js"');
   });
 
   it('dynamically imports pagefind UI at runtime', () => {

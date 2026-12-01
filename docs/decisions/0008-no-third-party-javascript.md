@@ -23,7 +23,7 @@ Third-party JavaScript (analytics, social embeds, chat widgets, ad networks) is 
 
 ## Considered Options
 
-* No third-party JavaScript (with seven exceptions)
+* No third-party JavaScript (with eight exceptions)
 * Selective third-party scripts with owner approval
 * Standard analytics and social stacks (Google Analytics, social embeds, chat widgets)
 
@@ -36,11 +36,23 @@ Chosen option: "No third-party JavaScript", with eight exceptions:
 3. **Polar checkout overlay** (`cdn.polar.sh`) — open-source, indie-web-aligned checkout overlay for digital product sales. Acts as Merchant of Record (handles global VAT/sales tax). Only loaded on pages with a `PolarCheckout` component. No cookies or visitor tracking beyond the checkout transaction.
 4. **Snipcart** (`cdn.snipcart.com`) — shopping cart for small physical product catalogs. No monthly fee (2% per transaction + Stripe fees). Only loaded on pages with product components and the Snipcart container. No visitor tracking beyond the checkout transaction.
 5. **Shopify Buy Button** (`cdn.shopify.com`, `sdks.shopifycdn.com`) — embeddable product cards and checkout for full product catalogs managed in Shopify's admin dashboard. Starting at $5/month. Only loaded on pages with a `ShopifyBuyButton` component.
-6. **Paddle** (`cdn.paddle.com`, `sandbox-cdn.paddle.com`) — checkout overlay for software licensing, SaaS subscriptions, and metered billing. Acts as Merchant of Record (handles global tax compliance). Only loaded on pages with a `PaddleCheckout` component. No visitor tracking beyond the checkout transaction.
+6. **Paddle** (`cdn.paddle.com`, `sandbox-cdn.paddle.com`; checkout frames on `buy.paddle.com`, `sandbox-buy.paddle.com`) — checkout overlay for software licensing, SaaS subscriptions, and metered billing. Acts as Merchant of Record (handles global tax compliance). Only loaded on pages with a `PaddleCheckout` component. No visitor tracking beyond the checkout transaction.
 7. **Lemon Squeezy** (`assets.lemonsqueezy.com`) — checkout overlay for digital product sales (downloads, courses, memberships). Acts as Merchant of Record (handles global VAT/sales tax). Alternative to Polar — owner preference determines which is used. Only loaded on pages with a `LemonSqueezyCheckout` component. No visitor tracking beyond the checkout transaction.
 8. **Giscus** (`giscus.app`) — open-source comments widget that stores threads as GitHub Discussions on a public repo the owner controls. Loader script and iframe both load from `giscus.app`. Only loaded on blog post pages, and only when `COMMENTS_PROVIDER=giscus` is set in `.site-config`. No cookies on the parent site; GitHub identity flow happens inside the iframe. Per-post opt-out via `comments: false` in post frontmatter.
 
 All other external scripts are blocked by default, enforced by the Content Security Policy and pre-deploy scans.
+
+### No inline scripts
+
+The exceptions above allowlist **hosts**, never inline code. The CSP's `script-src` carries no `'unsafe-inline'`, no hashes, and no nonces, so every script the site runs must be a file: either first-party under `'self'` or from an allowlisted host. An inline `<script>` body (or an `onclick=`-style attribute) is blocked on the deployed site — and only there, because `astro dev` sends no CSP, which makes the failure easy to miss.
+
+This shapes how the template is written:
+
+* **Embed components carry no inline bootstrap.** Providers' copy-paste snippets (Paddle, Shopify Buy Button, Cal.com, Calendly) are inline scripts. `PaddleCheckout.astro`, `ShopifyBuyButton.astro`, and `BookingWidget.astro` instead render their props as `data-*` attributes and load a bundled first-party module from `src/scripts/` (`paddle-checkout.ts`, `shopify-buy-button.ts`, `booking-widget.ts`) that reads them and then loads the provider's SDK from its allowlisted host.
+* **No `<script is:inline>` with a body, and no `define:vars` on scripts.** Both leave code inline in the HTML. Use a plain `<script>` (bundled by Astro) and pass values through `data-*` attributes. `is:inline` remains fine for a script with a `src` and no body (the analytics beacon, Calendly's `widget.js`) and for `type="application/ld+json"` data blocks, which are not executed.
+* **Bundled scripts are never inlined.** Astro inlines any processed `<script>` smaller than Vite's `assetsInlineLimit` (4 kB) into the page. `astro.config.ts` sets `vite.build.assetsInlineLimit` to return `false` for JavaScript so every script is emitted to `/_astro/*.js`.
+
+`tests/template-no-inline-scripts.test.ts` enforces all three for the template. Adding `'unsafe-inline'` (or hashes for provider snippets) was rejected: it would re-open the XSS surface this ADR exists to close, to save a few `data-*` attributes.
 
 ### Creative coding libraries (not third-party)
 
@@ -51,7 +63,7 @@ Anglesite site template ships `@astroanimate/core` (exact-pinned) as a default
 dependency: its components are CSS-first, rendered at build time, and served
 first-party under `script-src 'self'`. One constraint applies: the library's
 `enhance` prop emits inline `<script>` tags, which the template CSP blocks
-(no `'unsafe-inline'`, no hashes) — so only CSS-only usage (`enhance` unset or
+(see "No inline scripts" above) — so only CSS-only usage (`enhance` unset or
 `false`) is supported. The curated list lives in the site's
 `integrations/docs/animations.md`.
 

@@ -115,27 +115,35 @@ export function extractBrandColor(css: string, fallback = "#000000"): string {
 // Embed snippet generators
 // ---------------------------------------------------------------------------
 
-/** Escape a string for safe inclusion in a JavaScript string literal */
-function escapeJS(value: string): string {
+/** Escape a string for safe inclusion in a double-quoted HTML attribute or text node */
+function escapeHtml(value: string): string {
   return value
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"')
-    .replace(/'/g, "\\'")
-    .replace(/</g, "\\x3c")
-    .replace(/>/g, "\\x3e")
-    .replace(/\n/g, "\\n");
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
-const CAL_LOADER = `(function(C,A,L){let p=function(a,ar){a.q.push(ar)};let d=C.document;C.Cal=C.Cal||function(){let cal=C.Cal;let ar=arguments;if(!cal.loaded){cal.ns={};cal.q=cal.q||[];d.head.appendChild(d.createElement("script")).src=A;cal.loaded=true}if(ar[0]===L){const api=function(){p(api,arguments)};const namespace=ar[1];api.q=api.q||[];typeof namespace==="string"?(cal.ns[namespace]=api)&&p(api,ar):p(cal,ar);return}p(cal,ar)}})(window,"https://app.cal.com/embed/embed.js","init");Cal("init",{origin:"https://cal.com"});`;
+/*
+ * The generators below emit markup only — no inline `<script>` and no `on*`
+ * handlers. The site's Content-Security-Policy has no `'unsafe-inline'`
+ * (ADR-0008), so the providers' copy-paste snippets are blocked in production.
+ * Settings travel as `data-*` attributes instead and are read by the bundled
+ * first-party module `src/scripts/booking-widget.ts`: the component loads it
+ * with a plain (bundled) `<script>` that calls its `initBookingWidgets()`
+ * export — see `src/components/BookingWidget.astro`.
+ */
 
 /**
- * Generate Cal.com embed HTML for a given style.
+ * Generate Cal.com embed markup for a given style.
  * @param username - Cal.com username
  * @param eventSlug - Optional event slug
  * @param style - "inline" | "floating" | "button"
  * @param brandColor - Hex color for theming
  * @param buttonText - Button label (default: "Book Now")
- * @returns HTML string to embed in an Astro component
+ * @returns HTML string to embed in an Astro component (pair it with the
+ *   `initBookingWidgets()` script — see the note above)
  */
 export function buildCalEmbed(
   username: string,
@@ -144,30 +152,34 @@ export function buildCalEmbed(
   brandColor: string,
   buttonText = "Book Now",
 ): string {
-  const calLink = escapeJS(eventSlug ? `${username.trim()}/${eventSlug.trim()}` : username.trim());
-  const color = escapeJS(brandColor.replace(/^#/, ""));
-  const safeButtonText = escapeJS(buttonText);
+  const rawColor = brandColor.replace(/^#/, "");
+  const calLink = escapeHtml(eventSlug ? `${username.trim()}/${eventSlug.trim()}` : username.trim());
+  const color = escapeHtml(rawColor);
+  const safeButtonText = escapeHtml(buttonText);
 
   if (style === "inline") {
-    return `<div id="booking-cal"></div>\n<script is:inline>\n${CAL_LOADER}\nCal("inline",{elementOrSelector:"#booking-cal",calLink:"${calLink}",config:{theme:"auto",brandColor:"${color}"}});\n</script>`;
+    return `<div id="booking-cal" data-booking="cal-inline" data-cal-link="${calLink}" data-brand-color="${color}"></div>`;
   }
 
   if (style === "floating") {
-    return `<script is:inline>\n${CAL_LOADER}\nCal("floatingButton",{calLink:"${calLink}",buttonText:"${safeButtonText}",config:{theme:"auto",brandColor:"${color}"}});\n</script>`;
+    return `<div hidden data-booking="cal-floating" data-cal-link="${calLink}" data-brand-color="${color}" data-button-text="${safeButtonText}"></div>`;
   }
 
-  // button → popup
-  return `<button class="booking-button" data-cal-link="${calLink}">${safeButtonText}</button>\n<script is:inline>\n${CAL_LOADER}\nCal("pop",{calLink:"${calLink}",config:{theme:"auto",brandColor:"${color}"}});\n</script>`;
+  // button → popup. Cal's embed.js opens the popup for any clicked
+  // [data-cal-link] element and reads its settings from data-cal-config.
+  const calConfig = escapeHtml(JSON.stringify({ theme: "auto", brandColor: rawColor }));
+  return `<button class="booking-button" data-booking="cal-button" data-cal-link="${calLink}" data-cal-config="${calConfig}">${safeButtonText}</button>`;
 }
 
 /**
- * Generate Calendly embed HTML for a given style.
+ * Generate Calendly embed markup for a given style.
  * @param username - Calendly username
  * @param eventSlug - Optional event slug
  * @param style - "inline" | "floating" | "button"
  * @param brandColor - Hex color for theming
  * @param buttonText - Button label (default: "Book Now")
- * @returns HTML string to embed in an Astro component
+ * @returns HTML string to embed in an Astro component (floating and button
+ *   styles need the `initBookingWidgets()` script — see the note above)
  */
 export function buildCalendlyEmbed(
   username: string,
@@ -176,21 +188,21 @@ export function buildCalendlyEmbed(
   brandColor: string,
   buttonText = "Book Now",
 ): string {
-  const url = escapeJS(buildCalendlyUrl(username, eventSlug, brandColor));
-  const color = escapeJS(brandColor.replace(/^#/, ""));
-  const safeButtonText = escapeJS(buttonText);
+  const url = escapeHtml(buildCalendlyUrl(username, eventSlug, brandColor));
+  const color = escapeHtml(brandColor.replace(/^#/, ""));
+  const safeButtonText = escapeHtml(buttonText);
 
   const cssLink = `<link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet">`;
-  const jsScript = `<script src="https://assets.calendly.com/assets/external/widget.js" async></script>`;
+  const jsScript = `<script is:inline src="https://assets.calendly.com/assets/external/widget.js" async></script>`;
 
   if (style === "inline") {
     return `${cssLink}\n<div class="calendly-inline-widget" data-url="${url}" style="min-width:320px;height:700px;"></div>\n${jsScript}`;
   }
 
   if (style === "floating") {
-    return `${cssLink}\n<script is:inline>\nwindow.onload=function(){Calendly.initBadgeWidget({url:'${url}',text:'${safeButtonText}',color:'#${color}',textColor:'#ffffff'})};\n</script>\n${jsScript}`;
+    return `${cssLink}\n<div hidden data-booking="calendly-floating" data-url="${url}" data-brand-color="#${color}" data-button-text="${safeButtonText}"></div>\n${jsScript}`;
   }
 
   // button → popup
-  return `${cssLink}\n<button class="booking-button" onclick="Calendly.initPopupWidget({url:'${url}'});return false;">${safeButtonText}</button>\n${jsScript}`;
+  return `${cssLink}\n<button class="booking-button" data-booking="calendly-button" data-url="${url}">${safeButtonText}</button>\n${jsScript}`;
 }

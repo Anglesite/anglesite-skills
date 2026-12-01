@@ -28,7 +28,7 @@ Starting at $5/month (Starter plan). Transaction fees vary by plan: 5% on Starte
 
 ## Website integration
 
-- **Use the `ShopifyBuyButton` component.** The template includes `src/components/ShopifyBuyButton.astro`. It loads the Shopify Buy Button SDK and renders a product card with cart functionality.
+- **Use the `ShopifyBuyButton` component.** The template includes `src/components/ShopifyBuyButton.astro`. It loads the Shopify Buy Button SDK and renders a product card with cart functionality. It contains no inline script (the site CSP blocks them): props are rendered as `data-shopify-*` attributes and read by the bundled first-party loader `src/scripts/shopify-buy-button.ts`, so the two files travel together.
 - **Products are managed in Shopify.** Unlike Snipcart (content files), Shopify products live in Shopify's admin. The component fetches product data from Shopify's Storefront API at render time.
 - **Embed code parsing.** Use `parseShopifyEmbed()` from `scripts/shopify-buy-button.ts` to extract the domain, storefront access token, and product ID from Shopify's embed snippet.
 - **CSP domains.** When `ECOMMERCE_PROVIDER=shopify` is set in `.site-config`, the CSP automatically includes `cdn.shopify.com` and `sdks.shopifycdn.com` (script-src), `cdn.shopify.com` (style-src, img-src), `*.myshopify.com` and `monorail-edge.shopifysvc.com` (connect-src).
