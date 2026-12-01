@@ -91,13 +91,13 @@ describe("updateClaudeMdVersion", () => {
     );
   });
 
-  it("keeps CLAUDE.md in sync with manifests (real project)", () => {
+  it("keeps .claude/CLAUDE.md in sync with manifests (real project)", () => {
     // Validates the actual project state — this is the regression test
     const root = join(import.meta.dirname, "..");
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
-    const claudeMd = readFileSync(join(root, "CLAUDE.md"), "utf-8");
+    const claudeMd = readFileSync(join(root, ".claude", "CLAUDE.md"), "utf-8");
     const match = claudeMd.match(/\*\*Version:\*\*\s+([\d.][-\w.]*)/);
-    expect(match, "CLAUDE.md should contain a **Version:** line").not.toBeNull();
+    expect(match, ".claude/CLAUDE.md should contain a **Version:** line").not.toBeNull();
     expect(match![1]).toBe(pkg.version);
   });
 });

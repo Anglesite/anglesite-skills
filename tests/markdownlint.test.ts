@@ -45,7 +45,7 @@ describe("template markdown passes markdownlint", () => {
         configPath,
         "template/**/*.md",
         // Exclude template/node_modules — present locally after manual smoke-tests
-        // (see "Testing changes manually" in CLAUDE.md), absent in CI.
+        // (see "Testing changes manually" in .claude/CLAUDE.md), absent in CI.
         "!template/node_modules/**",
       ],
       {
