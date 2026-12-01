@@ -96,20 +96,26 @@ export function pickPath(value: unknown, path: string): unknown {
   }, value);
 }
 
-/** Identifier-like values only: no newlines, quotes, spaces, or `$`. */
-const SAFE_VALUE = /^[\w.\-:@]+$/;
+const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+// C0 controls, DEL, C1 controls, and the Unicode line/paragraph separators —
+// anything that could end the line early or smuggle in another `.env` entry.
+const CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
 /**
  * Set `KEY=value` in env-file content, replacing an existing line or appending.
- * @throws Error when the value could break out of its line in the env file.
+ * @throws Error when `key` is not an env var name or `value` contains a
+ *   control character (which could inject extra `.env` lines).
  */
 export function upsertEnvLine(content: string, key: string, value: string): string {
-  if (!SAFE_VALUE.test(value)) {
-    throw new Error(`Refusing to save ${key}: the value contains unsafe characters`);
+  if (!ENV_NAME_PATTERN.test(key)) {
+    throw new Error(`${JSON.stringify(key)} is not a valid env var name`);
+  }
+  if (CONTROL_PATTERN.test(value)) {
+    throw new Error(`Refusing to save ${key}: the value contains a control character`);
   }
   const line = `${key}=${value}`;
   const existing = new RegExp(`^${key}=.*$`, "m");
-  // Function replacer: a string replacement would expand `$&`-style patterns.
+  // Function replacer, so `$&`, `$1`, `$$` in the value are written literally.
   if (existing.test(content)) return content.replace(existing, () => line);
   const separator = content === "" || content.endsWith("\n") ? "" : "\n";
   return `${content}${separator}${line}\n`;
@@ -197,12 +203,14 @@ async function main(): Promise<number> {
       console.error(`Nothing to save: ${args.save.path} is not in the response`);
       return 1;
     }
+    let updated: string;
     try {
-      writeFileSync(envPath, upsertEnvLine(env, args.save.key, String(value)));
+      updated = upsertEnvLine(env, args.save.key, String(value));
     } catch (error) {
       console.error((error as Error).message);
-      return 1;
+      return 2;
     }
+    writeFileSync(envPath, updated);
     console.error(`Saved ${args.save.key} to .env`);
   }
   return 0;

@@ -95,10 +95,24 @@ describe("upsertEnvLine", () => {
     expect(upsertEnvLine("", "B", "2")).toBe("B=2\n");
   });
 
-  it("refuses values that could inject lines or expand replacement patterns", () => {
-    for (const value of ["abc\nCF_API_TOKEN=evil", "abc\rX=1", "a b", "$&", "a'b", ""]) {
-      expect(() => upsertEnvLine("CF_ZONE_ID=old\n", "CF_ZONE_ID", value)).toThrow(/unsafe/);
+  it("writes $-patterns in the value literally", () => {
+    expect(upsertEnvLine("A=old\n", "A", "x$&y$1$$z$`$'")).toBe("A=x$&y$1$$z$`$'\n");
+  });
+
+  it("rejects values containing newlines or other control characters", () => {
+    for (const value of ["a\nB=evil", "a\rB=evil", "a\r\nB=evil", "a\0b", "a b", "a\x7fb"]) {
+      expect(() => upsertEnvLine("A=1\n", "CF_ZONE_ID", value)).toThrow(/control character/);
     }
+  });
+
+  it("rejects keys that are not env var names", () => {
+    for (const key of ["", "1A", "A-B", "A.*", "A=B", "A\nB"]) {
+      expect(() => upsertEnvLine("A=1\n", key, "v")).toThrow(/env var name/);
+    }
+  });
+
+  it("does not treat the key as a regex", () => {
+    expect(upsertEnvLine("AXB=1\n", "A_B", "2")).toBe("AXB=1\nA_B=2\n");
   });
 });
 
