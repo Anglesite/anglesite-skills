@@ -184,7 +184,7 @@ EXPLAIN_STEPS=true
 
 Only include keys that have values. `SITE_NAME`, `SITE_TYPE`, `DEV_HOSTNAME`, `AI_MODEL`, and `EXPLAIN_STEPS` are always present. For `AI_MODEL`, write the model name and version you are running as (e.g. `Claude Opus 4.6`). `BUSINESS_TYPE` is present for business and organization sites. `EXISTING_TOOLS` is present if the owner mentioned tools (business) or social platforms (portfolio). The rest — including `OWNER_NAME` — depend on the conversation. **Do not write `OWNER_NAME` here.** It's PII and is only collected later, on-demand, by skills that genuinely need it (see "On-demand owner name" above). For multi-mode businesses, comma-separate `BUSINESS_TYPE` (primary first).
 
-All content collections are registered unconditionally in `content.config.ts` and `keystatic.config.ts`. The Astro 5 Content Layer `glob` loader is happy with empty or missing directories, so the template ships no pre-created content folders — Keystatic creates them on demand the first time the owner adds an entry. If the design interview (Step 2) adds collections or singletons not already present, regenerate `anglesite.config.json` to match.
+All content collections are registered unconditionally in `content.config.ts` and `keystatic.config.ts`. The Astro Content Layer `glob` loader is happy with empty or missing directories, so the template ships no pre-created content folders — Keystatic creates them on demand the first time the owner adds an entry. If the design interview (Step 2) adds collections or singletons not already present, regenerate `anglesite.config.json` to match.
 
 ## Step 2 — Design
 

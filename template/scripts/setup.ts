@@ -264,14 +264,40 @@ function addFnmToPath(): void {
   }
 }
 
-/** Install Node.js LTS via fnm if missing. */
-async function installNode(): Promise<void> {
+/** Oldest Node.js the site's toolchain runs on (Astro 7's `engines.node`). */
+const MIN_NODE_VERSION = [22, 23, 4] as const;
+
+/**
+ * True when a `node --version` string (e.g. `v22.12.0`, `v24.0.0-nightly…`)
+ * is at least MIN_NODE_VERSION. parseInt ignores pre-release suffixes.
+ */
+function meetsMinNode(version: string): boolean {
+  const parts = version.trim().replace(/^v/, "").split(".").map((p) => parseInt(p, 10));
+  for (let i = 0; i < MIN_NODE_VERSION.length; i++) {
+    const have = Number.isNaN(parts[i]) ? 0 : (parts[i] ?? 0);
+    if (have !== MIN_NODE_VERSION[i]) return have > MIN_NODE_VERSION[i];
+  }
+  return true;
+}
+
+/**
+ * Install Node.js LTS via fnm if missing or older than MIN_NODE_VERSION.
+ * Returns a message explaining what the owner must do when this process
+ * still can't run a supported Node, or `null` when Node is ready.
+ */
+async function installNode(): Promise<string | null> {
   addFnmToPath();
 
   if (await commandExists("node")) {
     const { stdout } = await execaCommand("node --version");
-    log(`Node.js ${stdout.trim()} ready.`);
-    return;
+    if (meetsMinNode(stdout)) {
+      log(`Node.js ${stdout.trim()} ready.`);
+      return null;
+    }
+    log(`Node.js ${stdout.trim()} is too old for this site (needs ${MIN_NODE_VERSION.join(".")} or newer).`);
+    if (!(await commandExists("fnm"))) {
+      return `Node.js ${stdout.trim()} is older than ${MIN_NODE_VERSION.join(".")}. Install the current LTS from https://nodejs.org, then run \`npm run ai-setup\` again.`;
+    }
   }
 
   log("Installing Node.js (LTS)…");
@@ -279,7 +305,13 @@ async function installNode(): Promise<void> {
   await run("fnm default lts-latest");
 
   const { stdout } = await execaCommand("node --version");
+  if (!DRY_RUN && !meetsMinNode(stdout)) {
+    // An older system Node still wins on this shell's PATH; a new terminal
+    // picks up fnm's default once ensureShellProfile() has run.
+    return "Node.js was upgraded. Open a new terminal, then run `npm run ai-setup` again.";
+  }
   log(`Node.js ${stdout.trim()} ready.`);
+  return null;
 }
 
 /** Add fnm initialization to the user's shell profile if not already present. */
@@ -688,8 +720,10 @@ async function main(): Promise<void> {
 
   await installXcodeTools();
   await installFnm();
-  await installNode();
+  const nodeProblem = await installNode();
   await ensureShellProfile();
+  // Stop before installing packages on a Node the site can't run on.
+  if (nodeProblem) throw new Error(nodeProblem);
   await installDependencies();
   await installGhCli();
 
