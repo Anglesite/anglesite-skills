@@ -32,6 +32,27 @@ describe("hasPrerenderExport", () => {
   ])("ignores %j", (source) => {
     expect(hasPrerenderExport(source)).toBe(false);
   });
+
+  it.each([
+    ["index.astro", "---\nexport const prerender = false;\n---\n<h1>x</h1>"],
+    ["index.astro", "\n---\nconst p = false;\nexport { p as prerender };\n---\n"],
+    ["post.mdx", "import X from './x';\nexport const prerender = false;\n\n# Hi"],
+  ])("detects a real export in %s: %j", (file, source) => {
+    expect(hasPrerenderExport(source, file)).toBe(true);
+  });
+
+  it.each([
+    ["docs.astro", "---\nconst t = 1;\n---\n<pre><code>\nexport const prerender = false;\n</code></pre>"],
+    ["docs.astro", "<p>no frontmatter</p>\n<pre>\nexport { prerender };\n</pre>"],
+    ["post.md", "# Opt out\n\n```js\nexport const prerender = false;\n```\n"],
+    ["post.mdoc", "```ts\nexport { prerender };\n```"],
+    ["page.html", "<pre>\nexport const prerender = false;\n</pre>"],
+    ["post.mdx", "# Opt out\n\n```js\nexport const prerender = false;\n```\n"],
+    ["post.mdx", "~~~~\nexport { prerender }\n~~~~"],
+    ["post.mdx", "Write `export { prerender }` in your page."],
+  ])("ignores a code sample in %s: %j", (file, source) => {
+    expect(hasPrerenderExport(source, file)).toBe(false);
+  });
 });
 
 describe("isProjectPage", () => {
@@ -64,7 +85,7 @@ describe("prerenderByDefault integration", () => {
       hooks["astro:route:setup"]({ route });
       return route.prerender;
     };
-    return { routeSetup };
+    return { routeSetup, root };
   }
 
   it("prerenders pages without a prerender export", () => {
@@ -73,6 +94,15 @@ describe("prerenderByDefault integration", () => {
 
   it("leaves pages with their own prerender export to Astro", () => {
     expect(setup().routeSetup("src/pages/api.ts", false)).toBe(false);
+  });
+
+  it("prerenders a page whose only prerender export is a code sample", () => {
+    const { routeSetup, root } = setup();
+    writeFileSync(
+      join(root, "src/pages/guide.md"),
+      "# Guide\n\n```astro\n---\nexport const prerender = false;\n---\n```\n",
+    );
+    expect(routeSetup("src/pages/guide.md", false)).toBe(true);
   });
 
   it("leaves injected routes as Astro set them", () => {
