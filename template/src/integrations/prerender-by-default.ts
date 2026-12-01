@@ -17,6 +17,10 @@
  * - A page that exports `prerender` in any form (`export const prerender =
  *   false`, a typed or `let` declaration, an env-driven value, or
  *   `export { prerender }`) is left alone, so Astro's own evaluation wins.
+ *   Only the page's code is searched: an `.astro` page's frontmatter, an
+ *   `.mdx` page outside fenced code blocks, and the whole of a `.js`/`.ts`
+ *   endpoint. Markdown (`.md`, `.mdoc`) and `.html` pages can't export, so a
+ *   code sample in their body never opts the page out of prerendering.
  * - A page whose source can't be read fails the build instead of being
  *   silently prerendered.
  *
@@ -31,11 +35,38 @@ import type { AstroIntegration } from "astro";
 /** `export const|let|var prerender …` (any type annotation or initializer). */
 const DECLARED_EXPORT = /^\s*export\s+(?:const|let|var)\s+prerender\b/m;
 /** `export { prerender }` / `export { x as prerender }`, possibly multi-line. */
-const LIST_EXPORT = /\bexport\s*\{[^}]*\bprerender\b[^}]*\}/;
+const LIST_EXPORT = /^\s*export\s*\{[^}]*\bprerender\b[^}]*\}/m;
+/** A fenced code block in Markdown/MDX (``` or ~~~, closed by the same fence). */
+const CODE_FENCE = /^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\1[ \t]*$/gm;
+/** Page types whose body is prose, not module code, so they can't export. */
+const NO_EXPORTS = /\.(?:md|markdown|mdown|mkdn|mkd|mdwn|mdoc|html?)$/i;
 
-/** True when page source declares its own `prerender` export in any form. */
-export function hasPrerenderExport(source: string): boolean {
-  return DECLARED_EXPORT.test(source) || LIST_EXPORT.test(source);
+/** The `---` frontmatter of an `.astro` page, or "" when it has none. */
+function astroFrontmatter(source: string): string {
+  const lines = source.split(/\r?\n/);
+  let start = 0;
+  while (start < lines.length && lines[start].trim() === "") start++;
+  if (lines[start]?.trim() !== "---") return "";
+  const end = lines.findIndex((line, i) => i > start && line.trim() === "---");
+  return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
+}
+
+/** The part of a page's source that can hold module exports. */
+function exportScope(source: string, file: string): string {
+  if (/\.astro$/i.test(file)) return astroFrontmatter(source);
+  if (/\.mdx$/i.test(file)) return source.replace(CODE_FENCE, "");
+  if (NO_EXPORTS.test(file)) return "";
+  return source;
+}
+
+/**
+ * True when a page declares its own `prerender` export in any form.
+ * `file` picks which part of `source` is code (see {@link exportScope});
+ * it defaults to a script, where the whole source is searched.
+ */
+export function hasPrerenderExport(source: string, file = "page.ts"): boolean {
+  const code = exportScope(source, file);
+  return DECLARED_EXPORT.test(code) || LIST_EXPORT.test(code);
 }
 
 /** True for route components that are the project's own pages. */
@@ -63,7 +94,7 @@ export default function prerenderByDefault(): AstroIntegration {
             { cause: err },
           );
         }
-        if (!hasPrerenderExport(source)) route.prerender = true;
+        if (!hasPrerenderExport(source, file)) route.prerender = true;
       },
     },
   };
