@@ -61,5 +61,8 @@
     "fsevents@2.3.2": true,
     "fsevents@2.3.3": true,
     "sharp@0.35.6": true
+  },
+  "overrides": {
+    "katex": "^0.19.1"
   }
 }
