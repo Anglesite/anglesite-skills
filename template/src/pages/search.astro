@@ -37,10 +37,13 @@ const siteName = config.match(/^SITE_NAME=(.+)$/m)?.[1]?.trim() ?? "this site";
     }
   </style>
 
-  <script is:inline>
+  {/* Bundled (not is:inline): the site CSP blocks inline scripts (ADR-0008).
+      /pagefind/ only exists after a build, so Vite must not resolve it. */}
+  <script>
     async function initSearch() {
       try {
-        const pagefind = await import("/pagefind/pagefind-ui.js");
+        const pagefindUrl = "/pagefind/pagefind-ui.js";
+        const pagefind = await import(/* @vite-ignore */ pagefindUrl);
         new pagefind.PagefindUI({ element: "#search", showSubResults: true });
       } catch { /* pagefind not yet indexed — runs after first build */ }
     }

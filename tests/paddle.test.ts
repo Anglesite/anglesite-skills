@@ -64,19 +64,18 @@ describe("PaddleCheckout component", () => {
     expect(src).toContain("priceId");
   });
 
-  it("includes Paddle.js from cdn.paddle.com", () => {
+  it("passes its props to the loader as data-* attributes", () => {
     const src = readFileSync(componentPath, "utf-8");
-    expect(src).toContain("cdn.paddle.com");
+    expect(src).toContain("data-paddle-token={clientToken}");
+    expect(src).toContain("data-paddle-price={priceId}");
+    expect(src).toContain("data-paddle-sandbox=");
   });
 
-  it("initializes Paddle with the client token", () => {
+  it("loads the bundled first-party loader instead of an inline script", () => {
     const src = readFileSync(componentPath, "utf-8");
-    expect(src).toContain("Paddle.Initialize");
-  });
-
-  it("opens checkout with the price ID", () => {
-    const src = readFileSync(componentPath, "utf-8");
-    expect(src).toContain("Paddle.Checkout.open");
+    expect(src).toContain('from "../scripts/paddle-checkout"');
+    expect(src).not.toContain("is:inline");
+    expect(src).not.toContain("define:vars");
   });
 
   it("supports a label prop with a default", () => {
