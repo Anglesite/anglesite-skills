@@ -29,6 +29,7 @@ const notes = allNotes.sort(
               datetime={note.data.publishDate.toISOString()}
             >
               {note.data.publishDate.toLocaleDateString("en-US", {
+                timeZone: "UTC",
                 year: "numeric",
                 month: "long",
                 day: "numeric",

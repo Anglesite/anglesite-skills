@@ -42,6 +42,7 @@ const hasOlderPosts = allPosts.some(
               datetime={post.data.publishDate.toISOString()}
             >
               {post.data.publishDate.toLocaleDateString("en-US", {
+                timeZone: "UTC",
                 year: "numeric",
                 month: "long",
                 day: "numeric",
