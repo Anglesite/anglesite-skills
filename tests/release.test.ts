@@ -2,7 +2,12 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { bump, isValidSemver, updateClaudeMdVersion } from "../bin/release.js";
+import {
+  bump,
+  isValidSemver,
+  updateClaudeMdVersion,
+  updateLockfileVersion,
+} from "../bin/release.js";
 
 // ---------------------------------------------------------------------------
 // bump
@@ -100,4 +105,69 @@ describe("updateClaudeMdVersion", () => {
     expect(match, ".claude/CLAUDE.md should contain a **Version:** line").not.toBeNull();
     expect(match![1]).toBe(pkg.version);
   });
+});
+
+// ---------------------------------------------------------------------------
+// updateLockfileVersion
+// ---------------------------------------------------------------------------
+
+describe("updateLockfileVersion", () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), "anglesite-release-test-"));
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const lockfile = () => ({
+    name: "anglesite",
+    version: "1.11.0",
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      "": { name: "anglesite", version: "1.11.0", dependencies: { semver: "^7.0.0" } },
+      "node_modules/semver": { version: "7.6.0", resolved: "https://example.test/semver.tgz" },
+    },
+  });
+
+  it("bumps the top-level version and the root package entry", () => {
+    const path = join(tmpDir, "package-lock.json");
+    writeFileSync(path, JSON.stringify(lockfile(), null, 2) + "\n");
+    updateLockfileVersion(path, "1.12.0");
+    const result = JSON.parse(readFileSync(path, "utf-8"));
+    expect(result.version).toBe("1.12.0");
+    expect(result.packages[""].version).toBe("1.12.0");
+  });
+
+  it("changes nothing else — dependencies, key order, and formatting survive", () => {
+    const path = join(tmpDir, "package-lock.json");
+    const before = JSON.stringify(lockfile(), null, 2) + "\n";
+    writeFileSync(path, before);
+    updateLockfileVersion(path, "1.12.0");
+    expect(readFileSync(path, "utf-8")).toBe(before.replaceAll('"1.11.0"', '"1.12.0"'));
+  });
+
+  it("throws on a file that is not a lockfile with a root package entry", () => {
+    const path = join(tmpDir, "package-lock.json");
+    writeFileSync(path, JSON.stringify({ name: "x", version: "1.0.0" }));
+    expect(() => updateLockfileVersion(path, "1.0.1")).toThrow(/root package entry/);
+  });
+
+  it.each(["package-lock.json", "template/package-lock.json"])(
+    "keeps %s in sync with its package.json (real project)",
+    (lockPath) => {
+      // Regression test: a release that bumps package.json but not its
+      // lockfile leaves every later `npm install` with a dirty working tree.
+      const root = join(import.meta.dirname, "..");
+      const pkg = JSON.parse(
+        readFileSync(join(root, lockPath.replace("package-lock.json", "package.json")), "utf-8"),
+      );
+      const lock = JSON.parse(readFileSync(join(root, lockPath), "utf-8"));
+      expect(lock.version).toBe(pkg.version);
+      expect(lock.packages[""].version).toBe(pkg.version);
+    },
+  );
 });
