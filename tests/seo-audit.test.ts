@@ -128,6 +128,23 @@ describe("runAudit with a client subdirectory", () => {
     expect(report.pagesAudited).toBe(1);
   });
 
+  it("skips A/B variant pages, which duplicate the page they stand in for", () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "seo-audit-"));
+    const clientDir = join(tmpDir, "client");
+    const head = "<html><head><title>Home</title><meta name=\"description\" content=\"Home page\"></head></html>";
+    mkdirSync(join(clientDir, "ab", "homepage-hero", "variant-a"), { recursive: true });
+    mkdirSync(join(clientDir, "shop", "ab"), { recursive: true });
+    writeFileSync(join(clientDir, "index.html"), head);
+    writeFileSync(join(clientDir, "ab", "homepage-hero", "variant-a", "index.html"), head);
+    writeFileSync(join(clientDir, "shop", "ab", "index.html"), head.replace("Home", "AB shop"));
+
+    const report = runAudit({ distDir: tmpDir, siteUrl: "https://example.com" });
+
+    // The variant is not audited; a real page that merely has an "ab" segment is.
+    expect(report.pagesAudited).toBe(2);
+    expect(report.issues.some((i) => i.code === "duplicate-title")).toBe(false);
+  });
+
   it("computes page paths relative to dist/client, without a leading client/ segment", () => {
     tmpDir = mkdtempSync(join(tmpdir(), "seo-audit-"));
     const aboutDir = join(tmpDir, "client", "about");

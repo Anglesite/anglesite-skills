@@ -1,116 +1,78 @@
 import { describe, it, expect } from "vitest";
 import {
-  OUTCOMES_SCHEMA,
-  buildInsertOutcomeSQL,
-  buildQueryHistorySQL,
+  parseHistory,
+  addOutcome,
+  serializeHistory,
   type ExperimentOutcome,
 } from "../template/scripts/ab-outcomes.js";
 
-// ---------------------------------------------------------------------------
-// OUTCOMES_SCHEMA
-// ---------------------------------------------------------------------------
-
-describe("OUTCOMES_SCHEMA", () => {
-  it("creates a table named experiment_outcomes", () => {
-    expect(OUTCOMES_SCHEMA).toContain("CREATE TABLE");
-    expect(OUTCOMES_SCHEMA).toContain("experiment_outcomes");
-  });
-
-  it("includes all required columns", () => {
-    const columns = [
-      "id",
-      "experiment_id",
-      "page",
-      "hypothesis",
-      "control_copy",
-      "variant_copy",
-      "winner",
-      "lift_pct",
-      "confidence",
-      "impressions",
-      "conversions",
-      "started_at",
-      "concluded_at",
-      "notes",
-    ];
-    for (const col of columns) {
-      expect(OUTCOMES_SCHEMA).toContain(col);
-    }
-  });
-});
-
-// ---------------------------------------------------------------------------
-// buildInsertOutcomeSQL
-// ---------------------------------------------------------------------------
-
-describe("buildInsertOutcomeSQL", () => {
-  const outcome: ExperimentOutcome = {
-    id: "abc-123",
+function outcome(overrides: Partial<ExperimentOutcome> = {}): ExperimentOutcome {
+  return {
     experimentId: "homepage-hero",
+    name: "Homepage headline",
     page: "/",
-    hypothesis: "Urgency CTA will convert better",
-    controlCopy: "Learn More",
-    variantCopy: "Get Your Free Estimate",
+    metric: "contact-form-submit",
+    hypothesis: "A specific headline converts better",
+    controlCopy: "Welcome",
+    variantCopy: "Fresh eggs, every week",
     winner: "variant-a",
-    liftPct: 22.5,
-    confidence: 0.97,
-    impressions: 2000,
-    conversions: 150,
-    startedAt: "2025-04-01",
-    concludedAt: "2025-04-15",
-    notes: "Urgency messaging works for this audience.",
+    results: [
+      { name: "control", impressions: 400, conversions: 12 },
+      { name: "variant-a", impressions: 410, conversions: 27 },
+    ],
+    startedAt: "2026-03-01",
+    concludedAt: "2026-03-21",
+    notes: "",
+    ...overrides,
   };
+}
 
-  it("produces an INSERT statement", () => {
-    const sql = buildInsertOutcomeSQL(outcome);
-    expect(sql).toContain("INSERT INTO experiment_outcomes");
+describe("parseHistory", () => {
+  it("treats a missing or empty file as no history", () => {
+    expect(parseHistory("")).toEqual([]);
+    expect(parseHistory("  \n")).toEqual([]);
   });
 
-  it("includes all values", () => {
-    const sql = buildInsertOutcomeSQL(outcome);
-    expect(sql).toContain("abc-123");
-    expect(sql).toContain("homepage-hero");
-    expect(sql).toContain("variant-a");
-    expect(sql).toContain("22.5");
-    expect(sql).toContain("0.97");
+  it("parses a stored history", () => {
+    expect(parseHistory(JSON.stringify([outcome()]))).toEqual([outcome()]);
   });
 
-  it("escapes single quotes in text fields", () => {
-    const withQuotes: ExperimentOutcome = {
-      ...outcome,
-      hypothesis: "Owner's preferred headline",
-    };
-    const sql = buildInsertOutcomeSQL(withQuotes);
-    expect(sql).toContain("Owner''s preferred headline");
-    expect(sql).not.toMatch(/[^']Owner's/);
+  it("rejects a file that is not a JSON array", () => {
+    expect(() => parseHistory("{}")).toThrow(/JSON array/);
+    expect(() => parseHistory("not json")).toThrow();
   });
 });
 
-// ---------------------------------------------------------------------------
-// buildQueryHistorySQL
-// ---------------------------------------------------------------------------
-
-describe("buildQueryHistorySQL", () => {
-  it("queries by page", () => {
-    const sql = buildQueryHistorySQL({ page: "/" });
-    expect(sql).toContain("page = '/'");
-    expect(sql).toContain("ORDER BY");
+describe("addOutcome", () => {
+  it("puts the newest outcome first", () => {
+    const older = outcome({ experimentId: "pricing-cta", startedAt: "2026-01-05" });
+    const history = addOutcome([older], outcome());
+    expect(history.map((entry) => entry.experimentId)).toEqual(["homepage-hero", "pricing-cta"]);
   });
 
-  it("queries all outcomes when no filter", () => {
-    const sql = buildQueryHistorySQL();
-    expect(sql).toContain("SELECT");
-    expect(sql).not.toContain("WHERE");
+  it("replaces an earlier record of the same run instead of duplicating it", () => {
+    const history = addOutcome([outcome({ winner: "inconclusive" })], outcome());
+    expect(history).toHaveLength(1);
+    expect(history[0].winner).toBe("variant-a");
   });
 
-  it("limits results", () => {
-    const sql = buildQueryHistorySQL({ limit: 5 });
-    expect(sql).toContain("LIMIT 5");
+  it("keeps a re-run of the same experiment id as a separate record", () => {
+    const history = addOutcome([outcome()], outcome({ startedAt: "2026-06-01" }));
+    expect(history).toHaveLength(2);
   });
 
-  it("combines page filter and limit", () => {
-    const sql = buildQueryHistorySQL({ page: "/pricing", limit: 10 });
-    expect(sql).toContain("page = '/pricing'");
-    expect(sql).toContain("LIMIT 10");
+  it("does not mutate the history it was given", () => {
+    const original = [outcome({ experimentId: "pricing-cta" })];
+    addOutcome(original, outcome());
+    expect(original).toHaveLength(1);
+  });
+});
+
+describe("serializeHistory", () => {
+  it("round-trips through parseHistory, including quotes in owner copy", () => {
+    const history = [outcome({ variantCopy: `Sam's "best" eggs`, notes: "line\nbreak" })];
+    const text = serializeHistory(history);
+    expect(text.endsWith("\n")).toBe(true);
+    expect(parseHistory(text)).toEqual(history);
   });
 });

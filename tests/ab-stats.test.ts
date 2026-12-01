@@ -4,6 +4,7 @@ import {
   betaVariance,
   bayesianABTest,
   formatExperimentResult,
+  hasSampleRatioMismatch,
   type VariantStats,
   type ABTestResult,
 } from "../template/scripts/ab-stats.js";
@@ -151,6 +152,20 @@ describe("formatExperimentResult", () => {
     };
     const text = formatExperimentResult("Hero Test", result);
     expect(text).toContain("original");
+    // Confidence is in the stated winner (the original), not in the variant.
+    expect(text).toContain("97% confident");
+  });
+
+  it("never claims 100% confidence", () => {
+    const text = formatExperimentResult("Hero Test", {
+      winner: "variant-a",
+      probabilityBeatControl: 1,
+      liftPct: 120,
+      controlRate: 0.03,
+      variantRate: 0.07,
+    });
+    expect(text).toContain("more than 99% confident");
+    expect(text).not.toContain("100%");
   });
 
   it("includes conversion rates", () => {
@@ -164,5 +179,27 @@ describe("formatExperimentResult", () => {
     const text = formatExperimentResult("Test", result);
     expect(text).toMatch(/5\.0%/);
     expect(text).toMatch(/6\.5%/);
+  });
+});
+
+describe("hasSampleRatioMismatch", () => {
+  it("accepts a split close to the configured weights", () => {
+    expect(hasSampleRatioMismatch([503, 497], [0.5, 0.5])).toBe(false);
+    expect(hasSampleRatioMismatch([905, 95], [0.9, 0.1])).toBe(false);
+  });
+
+  it("flags a split that chance does not explain", () => {
+    expect(hasSampleRatioMismatch([600, 400], [0.5, 0.5])).toBe(true);
+    expect(hasSampleRatioMismatch([500, 500], [0.9, 0.1])).toBe(true);
+  });
+
+  it("does not flag small samples or missing data", () => {
+    expect(hasSampleRatioMismatch([6, 4], [0.5, 0.5])).toBe(false);
+    expect(hasSampleRatioMismatch([0, 0], [0.5, 0.5])).toBe(false);
+  });
+
+  it("handles three variants", () => {
+    expect(hasSampleRatioMismatch([334, 333, 333], [1 / 3, 1 / 3, 1 / 3])).toBe(false);
+    expect(hasSampleRatioMismatch([500, 250, 250], [1 / 3, 1 / 3, 1 / 3])).toBe(true);
   });
 });
