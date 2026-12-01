@@ -2,7 +2,7 @@
 name: indieweb
 description: "Deploy self-owned IndieAuth, Webmention, and Micropub endpoints on the site's domain"
 when_to_use: "Use when the owner wants to own their identity and interactions on the open web — sign in with their domain, send or receive Webmentions, or post via Micropub."
-allowed-tools: Bash(npm run build), Bash(npm install *), Bash(npm ls *), Bash(npx wrangler *), Bash(openssl *), Bash(gh secret list *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__d1_database_create, mcp__cloudflare__d1_databases_list, mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_buckets_list
+allowed-tools: Bash(npm run build), Bash(npm install *), Bash(npm ls *), Bash(npx wrangler *), Bash(openssl *), Bash(gh secret list *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -102,11 +102,11 @@ Each endpoint stores data in its own D1 database. Create only the databases for 
 
 **Preferred — Cloudflare MCP (no copy-paste):**
 
-1. Call `mcp__cloudflare__accounts_list` if the active account hasn't been resolved yet, then `mcp__cloudflare__set_active_account` with the matching `account_id`.
-2. Call `mcp__cloudflare__d1_databases_list`. For each selected endpoint, if a database with the name from the table above already exists (an earlier run), reuse its `uuid`; otherwise call `mcp__cloudflare__d1_database_create` with that name and read the `uuid` from the response.
+1. Find the Cloudflare tools by suffix and select the site's account as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`.
+2. Call `d1_databases_list`. For each selected endpoint, if a database with the name from the table above already exists (an earlier run), reuse its `uuid`; otherwise call `d1_database_create` with that name and read the `uuid` from the response.
 3. Save each database ID to `.site-config` using the Write tool (e.g. `INDIEWEB_AUTH_DB_ID=<uuid>`).
 
-**Fallback — wrangler CLI** (use only if the Cloudflare MCP server isn't connected):
+**Fallback — wrangler CLI** (use only if the D1 tools are not available):
 
 ```sh
 npx wrangler d1 create indieauth
@@ -120,7 +120,7 @@ If Micropub is selected, create an R2 bucket for the media endpoint:
 
 **Preferred — MCP:**
 
-Call `mcp__cloudflare__r2_buckets_list`; if `micropub-media` isn't there yet, call `mcp__cloudflare__r2_bucket_create` with `bucket_name: "micropub-media"`. Save the result to `.site-config` as `INDIEWEB_MEDIA_BUCKET=micropub-media`.
+Call `r2_buckets_list`; if `micropub-media` isn't there yet, call `r2_bucket_create` with `bucket_name: "micropub-media"`. Save the result to `.site-config` as `INDIEWEB_MEDIA_BUCKET=micropub-media`.
 
 **Fallback:**
 

@@ -2,7 +2,7 @@
 name: inbox
 description: "Browse, triage, and export form submissions from Keystatic instead of digging through email"
 when_to_use: "Use when the owner asks to see, sort, answer, or export messages and submissions that came in through site forms."
-allowed-tools: Bash(npm run *), Bash(npx wrangler *), Bash(node -p *), Write, Read, Edit, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__d1_database_create
+allowed-tools: Bash(npm run *), Bash(npx wrangler *), Bash(node -p *), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -37,11 +37,11 @@ Tell the owner: "I'm creating a Cloudflare D1 database to store your form submis
 
 **Preferred — Cloudflare MCP (no copy-paste):**
 
-1. Call `mcp__cloudflare__accounts_list` if the active account hasn't been resolved yet, then `mcp__cloudflare__set_active_account` with the matching `account_id`.
-2. Call `mcp__cloudflare__d1_database_create` with `name: "form_submissions"`. Read the `uuid` (database ID) from the response.
+1. Find the Cloudflare tools by suffix and select the site's account as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`.
+2. Call `d1_database_create` with `name: "form_submissions"`. Read the `uuid` (database ID) from the response.
 3. Save the database ID to `.site-config` as `INBOX_DB_ID=<uuid>` using the Edit tool.
 
-**Fallback — wrangler CLI** (use only if the Cloudflare MCP server isn't connected):
+**Fallback — wrangler CLI** (use only if no `d1_database_create` tool is available):
 
 ```sh
 npx wrangler d1 create form_submissions

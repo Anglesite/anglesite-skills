@@ -3,7 +3,7 @@ name: check
 description: "Audit site health (build, links, accessibility, SEO, security, Cloudflare setup) and troubleshoot what is broken"
 when_to_use: "Use when the owner says something is broken, looks wrong, or won't build, or asks for a health check, audit, or troubleshooting before or after a deploy."
 argument-hint: "[optional: describe the problem]"
-allowed-tools: Bash(npm run *), Bash(npx astro check), Bash(npx pa11y *), Bash(npx pa11y-ci *), Bash(npx tsx scripts/link-check.ts *), Bash(npx tsx scripts/a11y-audit.ts *), Bash(npx tsx scripts/a14y-audit.ts *), Bash(npx a14y *), Bash(a14y *), Bash(grep *), Bash(find dist/ *), Bash(stat *), Bash(npm audit *), Bash(lsof *), Bash(netstat *), Bash(getent *), Bash(nslookup *), Bash(gh issue *), Bash(gh label *), Write, Read, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__search_cloudflare_documentation, mcp__cloudflare__workers_list, mcp__cloudflare__workers_get_worker, mcp__cloudflare__workers_get_worker_code, Edit, Bash(git status *), Bash(git ls-files *), Bash(git diff --cached *), Bash(npm install --save-dev a14y), Bash(npx wrangler login), Bash(dscacheutil *)
+allowed-tools: Bash(npm run *), Bash(npx astro check), Bash(npx pa11y *), Bash(npx pa11y-ci *), Bash(npx tsx scripts/link-check.ts *), Bash(npx tsx scripts/a11y-audit.ts *), Bash(npx tsx scripts/a14y-audit.ts *), Bash(npx a14y *), Bash(a14y *), Bash(grep *), Bash(find dist/ *), Bash(stat *), Bash(npm audit *), Bash(lsof *), Bash(netstat *), Bash(getent *), Bash(nslookup *), Bash(gh issue *), Bash(gh label *), Write, Read, Glob, Edit, Bash(git status *), Bash(git ls-files *), Bash(git diff --cached *), Bash(npm install --save-dev a14y), Bash(npx wrangler login), Bash(npx wrangler whoami), Bash(dscacheutil *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -135,7 +135,7 @@ Check that the site works on small screens. Start the dev server if not already 
 
 ## Cloudflare account alignment
 
-Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config`. If set, call `mcp__cloudflare__accounts_list` and check which account is currently active.
+Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config`. Cloudflare MCP tools are named by suffix because the server prefix varies by install — read `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md` once. If the ID is set and an `accounts_list` tool is available, call it and check which account is currently active. If the tool is not available, run `npx wrangler whoami` and check the configured ID is among the accounts listed; a missing ID counts as "differ" below.
 
 - If the active account matches the configured one, mark this category as **All good**.
 - If they differ, flag it as **Worth fixing soon** with plain-language framing: "Your computer is currently signed into a different Cloudflare account than the one this site lives in. The next deploy would refuse to publish until you switch back. I can switch the active account for you, or you can run `/anglesite:deploy` and let it sort itself out."
@@ -388,7 +388,7 @@ If the owner reported a specific problem (or you found one during the audit), di
 
 ### Step 0 — Look up current Cloudflare docs first
 
-Cloudflare ships features quickly (Workers Static Assets, the Pages → Workers migration, bot management defaults, error code semantics). Before suggesting a fix for any Cloudflare-adjacent issue — DNS propagation, SPF/DKIM/DMARC, Workers limits, custom domain quirks, `wrangler` errors — call `mcp__cloudflare__search_cloudflare_documentation` with a query that names the symptom (e.g., "wrangler deploy 10021 error", "Workers static assets _headers precedence", "DMARC alignment p=quarantine"). Read the matching result before reasoning from training data. If the search returns nothing useful, say so to the owner rather than guessing.
+Cloudflare ships features quickly (Workers Static Assets, the Pages → Workers migration, bot management defaults, error code semantics). Before suggesting a fix for any Cloudflare-adjacent issue — DNS propagation, SPF/DKIM/DMARC, Workers limits, custom domain quirks, `wrangler` errors — call `search_cloudflare_documentation` (if that tool is available) with a query that names the symptom (e.g., "wrangler deploy 10021 error", "Workers static assets _headers precedence", "DMARC alignment p=quarantine"). Read the matching result before reasoning from training data. If the tool is not available or the search returns nothing useful, say so to the owner rather than guessing.
 
 This applies whenever the issue might involve Cloudflare behavior. Skip it for purely local issues (Node version, port conflicts, Astro build errors).
 

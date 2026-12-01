@@ -2,7 +2,7 @@
 name: podcast
 description: "Set up a podcast on the site — episodes, RSS feed with iTunes namespace, transcripts, audio player, and platform submission"
 when_to_use: "Use when the owner wants to publish a podcast, host episodes on the site, or submit a show to Apple Podcasts, Spotify, or other directories."
-allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(node *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_buckets_list, Read, Write, Edit, Glob, Grep, Bash(npx wrangler whoami), Bash(npx wrangler login), Bash(npm run ai-csp *)
+allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(node *), Read, Write, Edit, Glob, Grep, Bash(npx wrangler whoami), Bash(npx wrangler login), Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -124,7 +124,7 @@ Then provision:
 
 2. **Pick a bucket name.** Use `<site-slug>-podcast-audio` (e.g., `acmeshow-podcast-audio`). R2 bucket names are globally unique within an account, lowercase, hyphens allowed. Read `SITE_SLUG` from `.site-config`; if missing, derive from `PODCAST_TITLE` (lowercased, hyphenated).
 
-3. **Check whether the bucket already exists** with the Cloudflare MCP tool `mcp__cloudflare__r2_buckets_list`. If a bucket with the chosen name is present, reuse it; otherwise create it with `mcp__cloudflare__r2_bucket_create` (location: `auto` unless the owner has a strong reason to pin a region).
+3. **Check whether the bucket already exists** with the Cloudflare tool `r2_buckets_list` (tools are found by suffix and the account is selected as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`). If a bucket with the chosen name is present, reuse it; otherwise create it with `r2_bucket_create` (location: `auto` unless the owner has a strong reason to pin a region). If those tools are not available, use `npx wrangler r2 bucket list` and then `npx wrangler r2 bucket create <bucket>`.
 
 4. **Save the bucket name** to `.site-config` as `PODCAST_R2_BUCKET=<name>`.
 
