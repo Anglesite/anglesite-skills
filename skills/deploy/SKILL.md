@@ -2,7 +2,7 @@
 name: deploy
 description: "Build, security scan, and deploy to Cloudflare Workers"
 when_to_use: "Use when the owner asks to publish, launch, go live, deploy, or push changes to their live website."
-allowed-tools: Bash(npm run build), Bash(npm run deploy *), Bash(npm run preview *), Bash(npm run ai-linkcheck *), Bash(npm run ai-a11y *), Bash(npm run ai-a14y *), Bash(npm run ai-perf *), Bash(npm run ai-webmention-send *), Bash(npx wrangler *), Bash(grep *), Bash(find dist/ *), Bash(gh *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git checkout *), Bash(git merge *), Bash(git branch *), Bash(kill *), Write, Read, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__search_cloudflare_documentation, Bash(npm run predeploy *), Bash(npm run ai-seo *), Bash(npm install --save-dev a14y)
+allowed-tools: Bash(npm run build), Bash(npm run deploy *), Bash(npm run preview *), Bash(npm run ai-linkcheck *), Bash(npm run ai-a11y *), Bash(npm run ai-a14y *), Bash(npm run ai-perf *), Bash(npm run ai-webmention-send *), Bash(npx wrangler *), Bash(grep *), Bash(find dist/ *), Bash(gh *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git checkout *), Bash(git merge *), Bash(git branch *), Bash(kill *), Write, Read, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__search_cloudflare_documentation, Bash(npm run predeploy *), Bash(npm run ai-seo *), Bash(npm install --save-dev a14y), Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -49,6 +49,14 @@ Walk them through: click "Sign in with Apple", approve, done. Wait for confirmat
 Skip this step entirely on subsequent deploys.
 
 ## Step 1 — Build
+
+First make sure the Content-Security-Policy allows every provider configured in `.site-config` (checkout, booking, comments, tracking). A missing domain does not fail the build — it silently breaks that feature on the live site:
+
+```sh
+npm run ai-csp
+```
+
+It edits `public/_headers` in place and prints anything it added; "up to date" is the normal result. If it reports that `ai-csp` is not a script, the site predates it — run `/anglesite:update` after this deploy.
 
 Tell the owner: "I'm building your website — turning your posts and pages into the files that go online."
 

@@ -2,7 +2,7 @@
 name: podcast
 description: "Set up a podcast on the site — episodes, RSS feed with iTunes namespace, transcripts, audio player, and platform submission"
 when_to_use: "Use when the owner wants to publish a podcast, host episodes on the site, or submit a show to Apple Podcasts, Spotify, or other directories."
-allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(wc -c *), Bash(stat *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_bucket_get, mcp__cloudflare__r2_buckets_list, mcp__cloudflare__r2_bucket_delete, Read, Write, Edit, Glob, Grep, Bash(npx wrangler whoami), Bash(npx wrangler login)
+allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(wc -c *), Bash(stat *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_bucket_get, mcp__cloudflare__r2_buckets_list, mcp__cloudflare__r2_bucket_delete, Read, Write, Edit, Glob, Grep, Bash(npx wrangler whoami), Bash(npx wrangler login), Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -181,7 +181,7 @@ Ask the owner: "Do you also publish video versions of episodes — on YouTube, S
 
 If yes:
 
-1. Set `PODCAST_VIDEO=youtube` in `.site-config`. This adds `www.youtube-nocookie.com` to the site's `frame-src` CSP and updates `public/_headers` on the next build.
+1. Set `PODCAST_VIDEO=youtube` in `.site-config`. Then run `npm run ai-csp`, which adds `www.youtube-nocookie.com` to `frame-src` in `public/_headers` (nothing does this at build time).
 2. Paste the YouTube watch URL into each episode's `youtubeUrl` field. The skill embeds the player on the episode page automatically.
 3. Tell the owner about Spotify's video path: in Spotify for Podcasters, upload the MP4 file to the matching episode after RSS publication. Spotify joins the audio (from RSS) and the video (uploaded directly) on its side. Apple Podcasts supports video via RSS (`<enclosure type="video/mp4">`) but most owners use the YouTube + Spotify direct-upload combo instead — this skill ships the audio-first RSS path.
 

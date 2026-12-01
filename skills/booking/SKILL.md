@@ -2,7 +2,7 @@
 name: booking
 description: "Embed appointment scheduling (Cal.com or Calendly) into the site"
 when_to_use: "Use when the owner wants customers to book appointments, classes, or consultations online, or mentions Cal.com or Calendly."
-allowed-tools: Write, Read, Glob, Bash(npm run build), Bash(npx astro check), Edit
+allowed-tools: Write, Read, Glob, Bash(npm run build), Bash(npx astro check), Edit, Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -156,22 +156,15 @@ For floating style (site-wide), add the structured data to the root layout or ho
 
 ## Step 6 — Update CSP and pre-deploy scan
 
-### Content Security Policy
+Save `BOOKING_PROVIDER` to `.site-config` first (Step 7 lists the other keys) — both the CSP sync and the pre-deploy scan read it.
 
-Read `public/_headers` and update the CSP to allow the provider's domains. Use `buildBookingCSP()` from `${CLAUDE_PLUGIN_ROOT}/template/scripts/csp.ts` to get the required domains:
+The shipped `public/_headers` does not allow the booking provider's domains (Cal.com: `app.cal.com`; Calendly: `assets.calendly.com` and `calendly.com`); without this step the site builds fine and then breaks in production. Make sure `BOOKING_PROVIDER` is saved in `.site-config` (the sync reads it), then run:
 
-**Cal.com:** Add `app.cal.com` to `script-src`, `style-src`, and `frame-src`.
+```sh
+npm run ai-csp
+```
 
-**Calendly:** Add `assets.calendly.com` to `script-src` and `style-src`. Add `calendly.com` to `frame-src`.
-
-### Pre-deploy scan
-
-The pre-deploy scan blocks third-party scripts by default. Update `scripts/pre-deploy-check.ts` (or `.site-config`) to allowlist the provider's script domains:
-
-- Cal.com: `SCRIPT_ALLOW=app.cal.com`
-- Calendly: `SCRIPT_ALLOW=assets.calendly.com`
-
-Add to `.site-config` as a comma-separated allowlist if multiple providers are configured.
+It adds the provider's domains to the Content-Security-Policy in `public/_headers` in place — everything already there is kept — and prints each source it added (`+ script-src: …`). "up to date" means they were already present. The pre-deploy third-party script scan reads the same key, so no separate allowlist edit is needed.
 
 ## Step 7 — Save configuration
 

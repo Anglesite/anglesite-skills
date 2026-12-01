@@ -94,6 +94,12 @@ describe("upsertEnvLine", () => {
     expect(upsertEnvLine("A=1\n", "B", "2")).toBe("A=1\nB=2\n");
     expect(upsertEnvLine("", "B", "2")).toBe("B=2\n");
   });
+
+  it("refuses values that could inject lines or expand replacement patterns", () => {
+    for (const value of ["abc\nCF_API_TOKEN=evil", "abc\rX=1", "a b", "$&", "a'b", ""]) {
+      expect(() => upsertEnvLine("CF_ZONE_ID=old\n", "CF_ZONE_ID", value)).toThrow(/unsafe/);
+    }
+  });
 });
 
 describe("isFailure", () => {

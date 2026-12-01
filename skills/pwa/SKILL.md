@@ -129,148 +129,13 @@ Ask the owner for a logo or icon file. Do not generate a placeholder — a missi
 
 ## Step 4 — Create the offline page
 
-Create `src/pages/offline.astro`:
-
-```astro
----
-import BaseLayout from "../layouts/BaseLayout.astro";
-import { readFileSync, existsSync } from "node:fs";
-import { resolve } from "node:path";
-
-const configPath = resolve(process.cwd(), ".site-config");
-const config = existsSync(configPath) ? readFileSync(configPath, "utf-8") : "";
-const siteName = config.match(/^SITE_NAME=(.+)$/m)?.[1]?.trim() ?? "this site";
----
-
-<BaseLayout title="Offline" description="You are currently offline.">
-  <div class="offline-page">
-    <h1>You're offline</h1>
-    <p>It looks like your internet connection is unavailable. Pages you've visited before may still be accessible.</p>
-    <nav aria-label="Cached pages">
-      <a href="/">Home page</a>
-    </nav>
-  </div>
-
-  <style>
-    .offline-page {
-      text-align: center;
-      padding: var(--space-xl) var(--space-md);
-    }
-    .offline-page h1 {
-      margin-block-end: var(--space-md);
-    }
-    .offline-page p {
-      color: var(--color-muted);
-      max-width: 32rem;
-      margin-inline: auto;
-      margin-block-end: var(--space-lg);
-    }
-    .offline-page nav {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--space-sm);
-    }
-    .offline-page nav a {
-      color: var(--color-primary);
-    }
-  </style>
-</BaseLayout>
-```
+Copy `${CLAUDE_PLUGIN_ROOT}/skills/pwa/templates/offline.astro` to `src/pages/offline.astro` (Read it, then Write it).
 
 Add links to the offline page's `<nav>` for whichever pages the owner chose to cache in Step 1 (e.g., `/menu`, `/contact`, `/about`).
 
 ## Step 5 — Create the service worker
 
-Create `public/sw.js`:
-
-```javascript
-const CACHE_VERSION = 1;
-const CACHE_NAME = `site-v${CACHE_VERSION}`;
-const OFFLINE_URL = "/offline/";
-
-const PRECACHE_URLS = [
-  "/",
-  "/offline/",
-  // Add pages the owner chose in Step 1
-];
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((k) => k.startsWith("site-") && k !== CACHE_NAME).map((k) => caches.delete(k))
-      )
-    )
-  );
-  self.clients.claim();
-});
-
-self.addEventListener("fetch", (event) => {
-  const { request } = event;
-
-  if (request.method !== "GET") return;
-
-  // Navigation requests: network-first, fall back to cache, then offline page
-  if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          return response;
-        })
-        .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match(OFFLINE_URL))
-        )
-    );
-    return;
-  }
-
-  // CSS, JS, fonts: stale-while-revalidate
-  const dest = request.destination;
-  if (dest === "style" || dest === "script" || dest === "font") {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const network = fetch(request).then((response) => {
-          if (response.ok) {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          }
-          return response;
-        });
-        return cached || network;
-      })
-    );
-    return;
-  }
-
-  // Images: cache-first
-  if (dest === "image") {
-    event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((response) => {
-            if (response.ok) {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-            }
-            return response;
-          })
-      )
-    );
-    return;
-  }
-});
-```
+Copy `${CLAUDE_PLUGIN_ROOT}/skills/pwa/templates/sw.js` to `public/sw.js` (Read it, then Write it), then apply the customizations below.
 
 **Customization notes:**
 
@@ -281,147 +146,26 @@ self.addEventListener("fetch", (event) => {
 
 ## Step 6 — Register the service worker
 
-Read `src/layouts/BaseLayout.astro`. Add service worker registration just before `</body>`:
+The site's Content-Security-Policy blocks inline scripts and inline event handlers (`script-src` has no `'unsafe-inline'`), so the registration code must live in its own first-party file — never in a `<script is:inline>` body or an `onclick` attribute.
 
-```html
-<script is:inline>
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").then((reg) => {
-      reg.addEventListener("updatefound", () => {
-        const worker = reg.installing;
-        if (!worker) return;
-        worker.addEventListener("statechange", () => {
-          if (worker.state === "activated" && navigator.serviceWorker.controller) {
-            const banner = document.getElementById("sw-update");
-            if (banner) banner.hidden = false;
-          }
-        });
-      });
-    });
-  }
-</script>
-```
+Copy `${CLAUDE_PLUGIN_ROOT}/skills/pwa/templates/sw-register.js` to `public/sw-register.js`. It registers the service worker, reveals the update banner when a new version activates, and wires the Refresh button.
 
-Also add an update notification element in the `<body>`, before the closing `</body>`:
+Read `src/layouts/BaseLayout.astro`. Just before `</body>`, add the update notification and then the script tag (`is:inline` with a `src` tells Astro to leave the tag alone; `defer` runs it after the banner exists):
 
 ```html
 <div id="sw-update" hidden role="alert" style="position:fixed;bottom:0;left:0;right:0;padding:var(--space-sm) var(--space-md);background:var(--color-primary);color:#fff;text-align:center;z-index:1000;">
-  Site updated. <button onclick="location.reload()" style="color:#fff;text-decoration:underline;background:none;border:none;cursor:pointer;font:inherit;">Refresh</button>
+  Site updated. <button id="sw-update-refresh" type="button" style="color:#fff;text-decoration:underline;background:none;border:none;cursor:pointer;font:inherit;">Refresh</button>
 </div>
+<script is:inline defer src="/sw-register.js"></script>
 ```
 
 This tells returning visitors when new content is available without forcing a reload.
 
 ## Step 7 — Add install prompt (if requested)
 
-If the owner opted in during Step 1, create `src/components/InstallPrompt.astro`:
+If the owner opted in during Step 1, copy `${CLAUDE_PLUGIN_ROOT}/skills/pwa/templates/InstallPrompt.astro` to `src/components/InstallPrompt.astro`.
 
-```astro
----
-interface Props {
-  appName?: string;
-}
-const { appName = "this site" } = Astro.props;
----
-
-<div class="install-prompt" hidden>
-  <p>Add <strong>{appName}</strong> to your home screen for quick access.</p>
-  <div class="install-prompt-actions">
-    <button class="install-prompt-action" data-action="install" type="button">Install</button>
-    <button class="install-prompt-action" data-action="dismiss" type="button">Not now</button>
-  </div>
-</div>
-
-<style>
-  .install-prompt {
-    position: fixed;
-    bottom: var(--space-md);
-    left: var(--space-md);
-    right: var(--space-md);
-    max-width: 28rem;
-    margin-inline: auto;
-    padding: var(--space-md);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-md);
-    z-index: 900;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-sm);
-  }
-  .install-prompt p {
-    flex: 1 1 100%;
-    margin: 0;
-    font-size: var(--font-size-sm);
-  }
-  .install-prompt-actions {
-    display: flex;
-    gap: var(--space-sm);
-    margin-inline-start: auto;
-  }
-  .install-prompt-action[data-action="install"] {
-    background: var(--color-primary);
-    color: #fff;
-    border: none;
-    padding: var(--space-xs) var(--space-md);
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    font: inherit;
-    font-size: var(--font-size-sm);
-  }
-  .install-prompt-action[data-action="dismiss"] {
-    background: none;
-    border: none;
-    color: var(--color-muted);
-    cursor: pointer;
-    font: inherit;
-    font-size: var(--font-size-sm);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .install-prompt { animation: none; }
-  }
-</style>
-
-<script is:inline>
-  (function () {
-    var DISMISS_KEY = "pwa-install-dismissed";
-    var DISMISS_MS = 30 * 24 * 60 * 60 * 1000;
-    var banner = document.querySelector(".install-prompt");
-    if (!banner) return;
-
-    var dismissed = localStorage.getItem(DISMISS_KEY);
-    if (dismissed && Date.now() - parseInt(dismissed, 10) < DISMISS_MS) return;
-
-    var deferredPrompt = null;
-
-    window.addEventListener("beforeinstallprompt", function (e) {
-      e.preventDefault();
-      deferredPrompt = e;
-      banner.hidden = false;
-    });
-
-    banner.addEventListener("click", function (e) {
-      var action = e.target.dataset && e.target.dataset.action;
-      if (action === "install" && deferredPrompt) {
-        deferredPrompt.prompt();
-        deferredPrompt.userChoice.then(function () {
-          deferredPrompt = null;
-          banner.hidden = true;
-        });
-      } else if (action === "dismiss") {
-        localStorage.setItem(DISMISS_KEY, String(Date.now()));
-        banner.hidden = true;
-      }
-    });
-
-    window.addEventListener("appinstalled", function () {
-      banner.hidden = true;
-    });
-  })();
-</script>
-```
+Then copy `${CLAUDE_PLUGIN_ROOT}/skills/pwa/templates/install-prompt.js` to `public/install-prompt.js` — the component loads it with `src=` (a separate file for the same CSP reason as Step 6). It shows the banner on `beforeinstallprompt` and remembers a dismissal for 30 days.
 
 Import and render it in `src/layouts/BaseLayout.astro`, just before the closing `</body>`:
 
@@ -469,6 +213,7 @@ After a successful build, verify:
 2. `dist/offline/index.html` exists
 3. `dist/manifest.webmanifest` contains `"display": "standalone"`
 4. Icon files exist in `dist/icons/` (if generated in Step 3)
+5. `dist/sw-register.js` exists (and `dist/install-prompt.js` if the install prompt was added), and the layout references them with `src=` — no registration or prompt code inline in the HTML
 
 Tell the owner:
 
@@ -489,7 +234,7 @@ If `/anglesite:pwa` runs on a site that already has PWA support:
 1. Read `.site-config` for `PWA_ENABLED` and `PWA_OFFLINE_STRATEGY`
 2. Ask what the owner wants to change:
    - **Offline pages** — update `PRECACHE_URLS` in `public/sw.js` and `PWA_OFFLINE_STRATEGY` in `.site-config`
-   - **Install prompt** — add, remove, or restyle `InstallPrompt.astro`
+   - **Install prompt** — add, remove, or restyle `InstallPrompt.astro` (when removing, delete `public/install-prompt.js` too)
    - **Icons** — regenerate from a new source image
    - **Cache bust** — bump `CACHE_VERSION` in `public/sw.js` to force a full refresh
 3. Rebuild and verify

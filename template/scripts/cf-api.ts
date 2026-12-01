@@ -96,11 +96,21 @@ export function pickPath(value: unknown, path: string): unknown {
   }, value);
 }
 
-/** Set `KEY=value` in env-file content, replacing an existing line or appending. */
+/** Identifier-like values only: no newlines, quotes, spaces, or `$`. */
+const SAFE_VALUE = /^[\w.\-:@]+$/;
+
+/**
+ * Set `KEY=value` in env-file content, replacing an existing line or appending.
+ * @throws Error when the value could break out of its line in the env file.
+ */
 export function upsertEnvLine(content: string, key: string, value: string): string {
+  if (!SAFE_VALUE.test(value)) {
+    throw new Error(`Refusing to save ${key}: the value contains unsafe characters`);
+  }
   const line = `${key}=${value}`;
   const existing = new RegExp(`^${key}=.*$`, "m");
-  if (existing.test(content)) return content.replace(existing, line);
+  // Function replacer: a string replacement would expand `$&`-style patterns.
+  if (existing.test(content)) return content.replace(existing, () => line);
   const separator = content === "" || content.endsWith("\n") ? "" : "\n";
   return `${content}${separator}${line}\n`;
 }
@@ -187,7 +197,12 @@ async function main(): Promise<number> {
       console.error(`Nothing to save: ${args.save.path} is not in the response`);
       return 1;
     }
-    writeFileSync(envPath, upsertEnvLine(env, args.save.key, String(value)));
+    try {
+      writeFileSync(envPath, upsertEnvLine(env, args.save.key, String(value)));
+    } catch (error) {
+      console.error((error as Error).message);
+      return 1;
+    }
     console.error(`Saved ${args.save.key} to .env`);
   }
   return 0;
