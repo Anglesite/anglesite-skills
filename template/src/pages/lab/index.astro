@@ -53,8 +53,8 @@ const jsonLd = {
           )}
           <div class="lab__meta">
             <h2 class="lab__title">{experiment.data.title}</h2>
-            <time class="lab__date" datetime={experiment.data.date}>
-              {new Date(experiment.data.date).toLocaleDateString('en-US', {
+            <time class="lab__date" datetime={experiment.data.date.toISOString()}>
+              {experiment.data.date.toLocaleDateString('en-US', {
                 year: 'numeric',
                 month: 'short',
               })}

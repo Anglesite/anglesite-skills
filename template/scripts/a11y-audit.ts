@@ -323,11 +323,13 @@ interface Pa11yIssue {
   context?: string;
 }
 
+type Pa11yFn = (target: string, opts?: Record<string, unknown>) => Promise<{ issues: Pa11yIssue[] }>;
+
 export async function runPa11yScan(htmlFiles: string[], distDir: string): Promise<A11yAuditIssue[]> {
-  let pa11y: ((target: string, opts?: Record<string, unknown>) => Promise<{ issues: Pa11yIssue[] }>) | null = null;
+  let pa11y: Pa11yFn | null = null;
   try {
     const mod = await import("pa11y" /* @vite-ignore */);
-    pa11y = (mod as { default: typeof pa11y }).default ?? (mod as unknown as typeof pa11y);
+    pa11y = (mod as { default?: Pa11yFn }).default ?? (mod as Pa11yFn);
   } catch {
     return [];
   }
@@ -393,14 +395,21 @@ interface AxeViolation {
   nodes: AxeNode[];
 }
 
+interface ChromiumLauncher {
+  launch: () => Promise<unknown>;
+}
+type AxeBuilderCtor = new (opts: { page: unknown }) => {
+  withTags: (tags: string[]) => { analyze: () => Promise<{ violations: AxeViolation[] }> };
+};
+
 export async function runAxeScan(htmlFiles: string[], distDir: string): Promise<A11yAuditIssue[]> {
-  let chromium: { launch: () => Promise<unknown> } | null = null;
-  let AxeBuilder: (new (opts: { page: unknown }) => { withTags: (tags: string[]) => { analyze: () => Promise<{ violations: AxeViolation[] }> } }) | null = null;
+  let chromium: ChromiumLauncher | null = null;
+  let AxeBuilder: AxeBuilderCtor | null = null;
   try {
     const playwright = await import("playwright" /* @vite-ignore */);
-    chromium = (playwright as { chromium: typeof chromium }).chromium;
+    chromium = (playwright as { chromium: ChromiumLauncher }).chromium;
     const axeMod = await import("@axe-core/playwright" /* @vite-ignore */);
-    AxeBuilder = (axeMod as { default: typeof AxeBuilder }).default ?? (axeMod as unknown as typeof AxeBuilder);
+    AxeBuilder = (axeMod as { default?: AxeBuilderCtor }).default ?? (axeMod as AxeBuilderCtor);
   } catch {
     return [];
   }

@@ -96,3 +96,10 @@ jobs:
       - name: Install and build the scaffolded site
         run: npm ci && npm run build
         working-directory: ${{ runner.temp }}/site
+
+      # `astro build` doesn't type-check, and the root vitest suite never
+      # compiles the template as a project. `astro check` is what owners are
+      # told to run after edits, so a fresh scaffold must pass it with zero errors.
+      - name: Type-check the scaffolded site (astro check)
+        run: npm run check
+        working-directory: ${{ runner.temp }}/site
