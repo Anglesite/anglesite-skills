@@ -8,7 +8,8 @@
 - Production deploys: run `npm run deploy` (which runs `astro build && wrangler deploy`)
 - Preview versions: `npx wrangler versions upload` (does not promote to production)
 - Authentication: `npx wrangler login` once per machine, or set `CLOUDFLARE_API_TOKEN` in `.dev.vars` (gitignored)
-- Build output: `dist/` (static assets served via the `ASSETS` binding)
+- Build output: `dist/client/` (prerendered pages and assets, served via the `ASSETS` binding) and `dist/server/` (the bundled Worker plus the generated `wrangler.json` that `wrangler deploy` reads). Every page is prerendered; `astro.config.ts` builds in `output: "server"` mode only so the adapter keeps the custom Worker entry below
+- Requires Node.js 22.23.4 or newer (Astro 7); `npm run ai-setup` upgrades an older Node via fnm
 - Worker entry: `worker/site-entry.js` — thin wrapper that hosts consent / membership / A/B test middleware before delegating to `env.ASSETS.fetch()`
 
 ## Custom domain
