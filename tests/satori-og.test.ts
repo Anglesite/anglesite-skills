@@ -1,22 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Use vi.hoisted so mock references are available inside vi.mock factories
-const { mockSatori, mockRender, MockResvg, mockDecompress, FAKE_FONT_PATH } =
+const { mockSatori, mockRender, MockResvg, FAKE_FONT_PATH, FAKE_WOFF2 } =
   vi.hoisted(() => {
     const mockRender = vi.fn();
     return {
       mockSatori: vi.fn(),
       mockRender,
-      MockResvg: vi.fn().mockImplementation(() => ({ render: mockRender })),
-      mockDecompress: vi.fn(),
+      MockResvg: vi.fn(function () {
+        return { render: mockRender };
+      }),
       FAKE_FONT_PATH: "/__mocked__/inter-latin-400-normal.woff2",
+      // WOFF2 signature ("wOF2") — satori is mocked, so the rest doesn't matter
+      FAKE_WOFF2: Buffer.from([0x77, 0x4f, 0x46, 0x32]),
     };
   });
 
 vi.mock("satori", () => ({ default: mockSatori }));
 vi.mock("@resvg/resvg-js", () => ({ Resvg: MockResvg }));
 vi.mock("sharp", () => ({ default: vi.fn() }));
-vi.mock("wawoff2", () => ({ default: { decompress: mockDecompress } }));
 
 // Intercept the @fontsource/inter require.resolve + readFileSync chain so the
 // loadFont code path runs without needing the npm package installed locally.
@@ -38,10 +40,7 @@ vi.mock("node:fs", async (importOriginal) => {
   return {
     ...actual,
     readFileSync: vi.fn((path: unknown, ...rest: unknown[]) => {
-      if (path === FAKE_FONT_PATH) {
-        // Fake WOFF2 bytes — wawoff2.decompress is mocked, so contents don't matter
-        return Buffer.from([0x77, 0x4f, 0x46, 0x32]);
-      }
+      if (path === FAKE_FONT_PATH) return FAKE_WOFF2;
       // @ts-expect-error — pass through to the real implementation
       return actual.readFileSync(path, ...rest);
     }),
@@ -59,7 +58,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockSatori.mockResolvedValue(fakeSvg);
   mockRender.mockReturnValue({ asPng: () => new Uint8Array(fakePng) });
-  mockDecompress.mockResolvedValue(new Uint8Array([0x00, 0x01, 0x00, 0x00]));
 });
 
 // ---------------------------------------------------------------------------
@@ -146,9 +144,9 @@ describe("renderOgImage", () => {
     expect(options.fonts[0].name).toBe("Inter");
   });
 
-  it("decompresses WOFF2 to TTF when no fontData is provided", async () => {
-    // Hand satori the bundled font path — must go through wawoff2 so that the
-    // bytes it sees are TTF, never WOFF2. Regression guard for #305.
+  it("passes the bundled WOFF2 straight to satori when no fontData is provided", async () => {
+    // Satori >= 0.55 reads WOFF2 natively, so the @fontsource/inter file is
+    // handed over unchanged — no WOFF2 → TTF decompression step.
     await renderOgImage({
       title: "Bundled",
       siteName: "Site",
@@ -156,11 +154,8 @@ describe("renderOgImage", () => {
       template: "text-only",
     });
 
-    expect(mockDecompress).toHaveBeenCalledTimes(1);
     const [, options] = mockSatori.mock.calls[0];
-    // Decompressed TTF starts with 0x00010000 (TrueType magic)
-    expect(options.fonts[0].data[0]).toBe(0x00);
-    expect(options.fonts[0].data[1]).toBe(0x01);
+    expect(options.fonts[0].data).toEqual(FAKE_WOFF2);
   });
 });
 
@@ -169,22 +164,25 @@ describe("renderOgImage", () => {
 // ---------------------------------------------------------------------------
 
 describe("loadFont", () => {
-  it("returns TTF bytes after decompressing the bundled WOFF2", async () => {
-    // Reset so the module-level cache doesn't hide the decompress call when
-    // this test runs after renderOgImage tests that already warmed the cache.
+  it("returns the bundled @fontsource/inter WOFF2 bytes", async () => {
+    // Reset so the module-level cache doesn't hide the read when this test
+    // runs after renderOgImage tests that already warmed the cache.
     vi.resetModules();
     const fresh = await import("../template/scripts/satori-og.js");
     const font = await fresh.loadFont();
     expect(Buffer.isBuffer(font)).toBe(true);
-    expect(mockDecompress).toHaveBeenCalled();
+    expect(font).toEqual(FAKE_WOFF2);
   });
 
-  it("caches the decompressed font across calls", async () => {
+  it("caches the font across calls", async () => {
     vi.resetModules();
-    mockDecompress.mockClear();
+    const fs = await import("node:fs");
+    const readFileSync = vi.mocked(fs.readFileSync);
+    readFileSync.mockClear();
     const fresh = await import("../template/scripts/satori-og.js");
     await fresh.loadFont();
     await fresh.loadFont();
-    expect(mockDecompress).toHaveBeenCalledTimes(1);
+    const fontReads = readFileSync.mock.calls.filter(([p]) => p === FAKE_FONT_PATH);
+    expect(fontReads).toHaveLength(1);
   });
 });

@@ -54,6 +54,6 @@ describe("template markdown passes markdownlint", () => {
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
-    expect(result).toContain("0 error(s)");
+    expect(result).toContain("Summary: 0 issues");
   });
 });
