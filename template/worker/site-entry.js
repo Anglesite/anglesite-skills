@@ -609,16 +609,6 @@ function escapeHtml(value) {
 // Membership helpers (mirrors template/scripts/membership.ts)
 // ---------------------------------------------------------------------------
 
-function readCookie(cookieHeader, name) {
-  for (const piece of cookieHeader.split(";")) {
-    const trimmed = piece.trim();
-    const eq = trimmed.indexOf("=");
-    if (eq < 0) continue;
-    if (trimmed.slice(0, eq) === name) return trimmed.slice(eq + 1);
-  }
-  return null;
-}
-
 function isPremiumRoute(pathname, routes) {
   if (!routes || routes.length === 0) return false;
   const normalized = pathname.replace(/\/+$/, "") || "/";

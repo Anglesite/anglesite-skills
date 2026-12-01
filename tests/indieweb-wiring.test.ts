@@ -104,20 +104,64 @@ describe("BaseLayout discovery-link gating", () => {
   });
 });
 
+// wrangler.jsonc only uses full-line // comments and no trailing commas, so
+// stripping comment lines yields parseable JSON.
+const parseJsonc = (raw: string) =>
+  JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));
+
+// What /anglesite:indieweb Step 4 does: uncomment the shipped binding blocks
+// (commented config lines start with a JSON token; prose comments don't) and
+// replace each REPLACE_WITH_… placeholder with a provisioned id.
+const wire = (raw: string) =>
+  raw
+    .replace(/^(\s*)\/\/ (\s*["{}\]])/gm, "$1$2")
+    .replace(/REPLACE_WITH_\w+/g, "00000000-0000-4000-8000-000000000000");
+
+describe("wrangler.jsonc as scaffolded (before /anglesite:indieweb)", () => {
+  const config = parseJsonc(wranglerRaw);
+
+  // Wrangler rejects an empty database_id / bucket_name at build time and
+  // refuses to deploy a binding to a queue that doesn't exist, so a fresh
+  // scaffold must ship no unprovisioned resource bindings.
+  it("ships no active D1, R2, or Queue bindings", () => {
+    expect(config.d1_databases).toBeUndefined();
+    expect(config.r2_buckets).toBeUndefined();
+    expect(config.queues).toBeUndefined();
+  });
+
+  it("has no empty or placeholder resource identifier anywhere", () => {
+    const bad: string[] = [];
+    const walk = (node: unknown, path: string) => {
+      if (Array.isArray(node)) node.forEach((n, i) => walk(n, `${path}[${i}]`));
+      else if (node && typeof node === "object") {
+        for (const [k, v] of Object.entries(node)) walk(v, `${path}.${k}`);
+      } else if (
+        typeof node === "string" &&
+        /\.(database_id|bucket_name|id|queue)$/.test(path) &&
+        (node === "" || node.startsWith("REPLACE_WITH_"))
+      ) {
+        bad.push(path);
+      }
+    };
+    walk(config, "config");
+    expect(bad).toEqual([]);
+  });
+});
+
 describe("wrangler.jsonc binding union after wiring", () => {
-  // wrangler.jsonc only uses full-line // comments and no trailing commas,
-  // so stripping comment lines yields parseable JSON.
-  const config = JSON.parse(wranglerRaw.replace(/^\s*\/\/.*$/gm, ""));
+  const config = parseJsonc(wire(wranglerRaw));
 
   it("targets the composed worker entry and the ASSETS binding", () => {
     expect(config.main).toBe("worker/site-entry.js");
     expect(config.assets.binding).toBe("ASSETS");
   });
 
-  it("declares all three IndieWeb D1 databases", () => {
+  it("declares the IndieWeb D1 databases, each with an id", () => {
     const byBinding = Object.fromEntries(
       config.d1_databases.map((d: any) => [d.binding, d]),
     );
+    for (const d of config.d1_databases) expect(d.database_id).toBeTruthy();
+    expect(byBinding.OWNER_AUTH_DB.database_name).toBe("owner-auth");
     expect(byBinding.AUTH_DB.database_name).toBe("indieauth");
     expect(byBinding.MICROPUB_DB.database_name).toBe("micropub");
     expect(byBinding.WEBMENTION_INBOX.database_name).toBe("webmention");
@@ -130,7 +174,7 @@ describe("wrangler.jsonc binding union after wiring", () => {
 
   it("declares the Micropub MEDIA R2 bucket", () => {
     const media = config.r2_buckets.find((b: any) => b.binding === "MEDIA");
-    expect(media).toBeTruthy();
+    expect(media.bucket_name).toBe("micropub-media");
   });
 
   it("wires the webmention queue as both producer and consumer", () => {
