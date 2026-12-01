@@ -286,11 +286,14 @@ describe("pre-deploy-check.ts --json CLI", () => {
   }
 
   const scriptPath = resolve(__dirname, "../template/scripts/pre-deploy-check.ts");
+  // The repo's own tsx — `npx tsx` from the temp site dir (outside the repo)
+  // would fetch one from the registry instead.
+  const tsx = resolve(__dirname, "../node_modules/.bin/tsx");
 
   it("emits a ScanReport JSON document on stdout and exits 0 when ok", () => {
     writeFile("dist/index.html", "<!doctype html><h1>Hello</h1>");
 
-    const result = spawnSync("npx", ["tsx", scriptPath, "--json"], {
+    const result = spawnSync(tsx, [scriptPath, "--json"], {
       cwd: site,
       encoding: "utf-8",
     });
@@ -307,7 +310,7 @@ describe("pre-deploy-check.ts --json CLI", () => {
       "<!doctype html><p>Contact jane@yourbusiness.com</p>",
     );
 
-    const result = spawnSync("npx", ["tsx", scriptPath, "--json"], {
+    const result = spawnSync(tsx, [scriptPath, "--json"], {
       cwd: site,
       encoding: "utf-8",
     });

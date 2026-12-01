@@ -10,7 +10,7 @@
 - **Reference docs** go in `docs/` at the plugin root — skills read them via `${CLAUDE_PLUGIN_ROOT}/docs/`.
 - **Site-specific docs** go in `template/docs/` — these are scaffolded to the user's project and updated per-site.
 - **Documentation must stay in sync.** Update docs when you change behavior.
-- **Skill registry** is auto-generated. After adding or changing a skill, run `npm run registry` to update `docs/dev/skill-registry.md`. The test suite will fail if the registry is stale.
+- **Skill registry** is auto-generated. After adding or changing a skill, run `pnpm registry` to update `docs/dev/skill-registry.md`. The test suite will fail if the registry is stale.
 
 ## Key decisions
 

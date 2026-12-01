@@ -4,10 +4,10 @@
  * the plugin zip and creates the GitHub release.
  *
  * Usage:
- *   npx tsx bin/release.ts 0.16.0
- *   npx tsx bin/release.ts patch    # 0.15.0 → 0.15.1
- *   npx tsx bin/release.ts minor    # 0.15.0 → 0.16.0
- *   npx tsx bin/release.ts major    # 0.15.0 → 1.0.0
+ *   pnpm tsx bin/release.ts 0.16.0
+ *   pnpm tsx bin/release.ts patch    # 0.15.0 → 0.15.1
+ *   pnpm tsx bin/release.ts minor    # 0.15.0 → 0.16.0
+ *   pnpm tsx bin/release.ts major    # 0.15.0 → 1.0.0
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -25,11 +25,15 @@ const MANIFEST_FILES = [
 ];
 
 /**
- * Lockfiles record their package's own version (top-level `version` and
+ * npm lockfiles record their package's own version (top-level `version` and
  * `packages[""].version`). Each must be bumped with its manifest, or the next
  * `npm install` rewrites it and leaves the working tree dirty.
+ *
+ * Only the template (which site owners install with npm) has one. The plugin
+ * repo itself uses pnpm, and `pnpm-lock.yaml` doesn't record the root
+ * package's version, so it needs no bump.
  */
-const LOCKFILES = ["package-lock.json", "template/package-lock.json"];
+const LOCKFILES = ["template/package-lock.json"];
 
 // ---------------------------------------------------------------------------
 // Helpers (exported for testing)
@@ -97,7 +101,7 @@ const isDirectRun =
 if (isDirectRun) {
   const arg = process.argv[2];
   if (!arg) {
-    console.error("Usage: npx tsx bin/release.ts <version | patch | minor | major>");
+    console.error("Usage: pnpm tsx bin/release.ts <version | patch | minor | major>");
     process.exit(1);
   }
 

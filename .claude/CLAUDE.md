@@ -48,7 +48,7 @@ Two levels of agent instructions exist — do not confuse them:
 
 ## Skills reference
 
-`docs/dev/skill-registry.md` is generated from skill frontmatter (`npm run registry`) — read it for the current inventory rather than maintaining a second copy here.
+`docs/dev/skill-registry.md` is generated from skill frontmatter (`pnpm registry`) — read it for the current inventory rather than maintaining a second copy here.
 
 Two visibility classes, set in each skill's frontmatter:
 
@@ -87,6 +87,12 @@ Two visibility classes, set in each skill's frontmatter:
 
 Full ADRs are in `docs/decisions/`.
 
+## Package managers
+
+The plugin repo uses **pnpm** (pinned via `packageManager` in `package.json`; run `corepack enable` once). Build-script approvals and overrides live in `pnpm-workspace.yaml`. Never commit a root `package-lock.json` — `tests/release.test.ts` fails if one exists.
+
+The **template stays on npm**: site owners are non-technical and already have npm with Node, so `template/package-lock.json`, skill instructions, and anything run in a scaffolded site use `npm`/`npx`.
+
 ## Version management
 
 Versions must stay in sync across three files:
@@ -94,7 +100,7 @@ Versions must stay in sync across three files:
 - `.claude-plugin/plugin.json`
 - `template/package.json`
 
-Use `bin/release.ts` to bump all at once. It also bumps the version recorded in `package-lock.json` and `template/package-lock.json` (otherwise the next `npm install` rewrites them), and creates a git tag (`v*`) which triggers the CI release workflow. `tests/release.test.ts` asserts each lockfile matches its `package.json`.
+Use `bin/release.ts` (`pnpm tsx bin/release.ts patch`) to bump all at once. It also bumps the version recorded in `template/package-lock.json` (otherwise the next `npm install` in the template rewrites it), and creates a git tag (`v*`) which triggers the CI release workflow. `tests/release.test.ts` asserts that lockfile matches its `package.json`. The root `pnpm-lock.yaml` doesn't record the package's own version, so it needs no bump.
 
 The MCP server version reported on `initialize` is **not** a fourth file to bump — `server/index-tools.mjs` reads it from `.claude-plugin/plugin.json` at startup, so it tracks the plugin version automatically.
 
@@ -105,7 +111,7 @@ Anglesite ships two ways from one source — they coexist:
 1. **Claude Code plugin** — the `skills/` tree, installed from the `Anglesite/anglesite-skills` marketplace.
 2. **Open Agent Skills** — a spec-compliant ([agentskills.io](https://agentskills.io) / [skills.sh](https://www.skills.sh)) export published to `Anglesite/agent-skills`, installable with `npx skills add Anglesite/agent-skills --skill <name>`.
 
-`skills/` is the source of truth. The export is **generated** by `npm run build:agent-skills` (`bin/build-agent-skills.ts`) into gitignored `dist/agent-skills/`, and `.github/workflows/publish-agent-skills.yml` mirrors it into `Anglesite/agent-skills` on every push to `main`. The transformer rewrites `${CLAUDE_PLUGIN_ROOT}` references into bundled `references/`, drops plugin-only frontmatter (`disable-model-invocation`, `user-invocable`, `argument-hint`) into spec `metadata`, folds `when_to_use` into the spec `description`, and converts cross-skill links into plain mentions. Every source skill needs a `when_to_use` line, the `metadata.internal: true` block (it keeps skills.sh from offering the raw sources), and a place in one of the skills.sh sections in `bin/agent-skills-groups.ts`. **Never edit `Anglesite/agent-skills` by hand** — edit `skills/` here. CI (`.github/workflows/test.yml`) fails if the export builds with warnings. See `docs/dev/agent-skills.md` for the full contract and known limitations.
+`skills/` is the source of truth. The export is **generated** by `pnpm build:agent-skills` (`bin/build-agent-skills.ts`) into gitignored `dist/agent-skills/`, and `.github/workflows/publish-agent-skills.yml` mirrors it into `Anglesite/agent-skills` on every push to `main`. The transformer rewrites `${CLAUDE_PLUGIN_ROOT}` references into bundled `references/`, drops plugin-only frontmatter (`disable-model-invocation`, `user-invocable`, `argument-hint`) into spec `metadata`, folds `when_to_use` into the spec `description`, and converts cross-skill links into plain mentions. Every source skill needs a `when_to_use` line, the `metadata.internal: true` block (it keeps skills.sh from offering the raw sources), and a place in one of the skills.sh sections in `bin/agent-skills-groups.ts`. **Never edit `Anglesite/agent-skills` by hand** — edit `skills/` here. CI (`.github/workflows/test.yml`) fails if the export builds with warnings. See `docs/dev/agent-skills.md` for the full contract and known limitations.
 
 ## CI/CD
 
@@ -119,7 +125,7 @@ When the app bumps its pinned Node version (`Anglesite-app/scripts/node-version.
 mkdir /tmp/test-site
 zsh scripts/scaffold.sh /tmp/test-site
 cd /tmp/test-site
-npm install
+npm install   # scaffolded sites use npm
 npm run dev
 ```
 

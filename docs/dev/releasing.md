@@ -7,13 +7,13 @@ Versions must stay in sync across three files:
 - `.claude-plugin/plugin.json`
 - `template/package.json`
 
-Use `bin/release.ts` to bump all at once. It also bumps the version recorded in `package-lock.json` and `template/package-lock.json` (otherwise the next `npm install` rewrites them), and creates a git tag (`v*`) which triggers the CI release workflow. `tests/release.test.ts` asserts each lockfile matches its `package.json`.
+Use `bin/release.ts` (`pnpm tsx bin/release.ts patch`) to bump all at once. It also bumps the version recorded in `template/package-lock.json` (otherwise the next `npm install` in the template rewrites it), and creates a git tag (`v*`) which triggers the CI release workflow. `tests/release.test.ts` asserts that lockfile matches its `package.json`. The root `pnpm-lock.yaml` doesn't record the package's own version, so it needs no bump.
 
 ## CI/CD
 
 **`.github/workflows/test.yml`** — Runs on PRs and pushes to `main`:
-1. Verifies skill registry is up to date (`npm run registry` + git diff check)
-2. Runs the full test suite (`npm test`)
+1. Verifies skill registry is up to date (`pnpm registry` + git diff check)
+2. Runs the full test suite (`pnpm test`)
 
 **`.github/workflows/release.yml`** — Triggered on `v*` tags:
 1. Verifies version consistency across all manifests

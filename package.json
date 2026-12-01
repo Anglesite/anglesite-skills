@@ -45,6 +45,7 @@
   "engines": {
     "node": ">=22"
   },
+  "packageManager": "pnpm@12.25.1",
   "optionalDependencies": {
     "playwright": "^1.52.0"
   },
@@ -55,14 +56,5 @@
     "css-tree": "^3.2.1",
     "sharp": "^0.35.0",
     "zod": "^4.2.0"
-  },
-  "allowScripts": {
-    "esbuild@0.28.1": true,
-    "fsevents@2.3.2": true,
-    "fsevents@2.3.3": true,
-    "sharp@0.35.6": true
-  },
-  "overrides": {
-    "katex": "^0.19.1"
   }
 }

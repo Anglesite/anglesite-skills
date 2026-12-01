@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -156,18 +156,23 @@ describe("updateLockfileVersion", () => {
     expect(() => updateLockfileVersion(path, "1.0.1")).toThrow(/root package entry/);
   });
 
-  it.each(["package-lock.json", "template/package-lock.json"])(
-    "keeps %s in sync with its package.json (real project)",
-    (lockPath) => {
-      // Regression test: a release that bumps package.json but not its
-      // lockfile leaves every later `npm install` with a dirty working tree.
-      const root = join(import.meta.dirname, "..");
-      const pkg = JSON.parse(
-        readFileSync(join(root, lockPath.replace("package-lock.json", "package.json")), "utf-8"),
-      );
-      const lock = JSON.parse(readFileSync(join(root, lockPath), "utf-8"));
-      expect(lock.version).toBe(pkg.version);
-      expect(lock.packages[""].version).toBe(pkg.version);
-    },
-  );
+  it("keeps template/package-lock.json in sync with its package.json (real project)", () => {
+    // Regression test: a release that bumps package.json but not its
+    // lockfile leaves every later `npm install` with a dirty working tree.
+    const root = join(import.meta.dirname, "..");
+    const pkg = JSON.parse(readFileSync(join(root, "template/package.json"), "utf-8"));
+    const lock = JSON.parse(readFileSync(join(root, "template/package-lock.json"), "utf-8"));
+    expect(lock.version).toBe(pkg.version);
+    expect(lock.packages[""].version).toBe(pkg.version);
+  });
+
+  it("uses pnpm (not npm) for the plugin repo itself", () => {
+    // The plugin repo is pnpm-managed; a stray root package-lock.json means
+    // someone ran `npm install` and would ship two competing lockfiles.
+    const root = join(import.meta.dirname, "..");
+    expect(existsSync(join(root, "package-lock.json"))).toBe(false);
+    expect(existsSync(join(root, "pnpm-lock.yaml"))).toBe(true);
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
+    expect(pkg.packageManager).toMatch(/^pnpm@/);
+  });
 });
