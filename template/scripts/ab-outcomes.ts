@@ -1,96 +1,59 @@
 // ---------------------------------------------------------------------------
-// D1 experiment outcomes schema and query builders
+// Experiment history — the long-term record of concluded A/B tests
 // ---------------------------------------------------------------------------
+//
+// Outcomes live in `experiments-history.json` at the project root: a JSON
+// array, newest first, committed with the site. The skill reads it to ground
+// new hypotheses in what already worked ("What have we learned?").
 
-/** An experiment outcome record for long-term storage in D1 */
+/** The record of one concluded experiment. */
 export interface ExperimentOutcome {
-  id: string;
   experimentId: string;
+  name: string;
   page: string;
+  metric: string;
   hypothesis: string;
   controlCopy: string;
   variantCopy: string;
+  /** A variant name, "control", or "inconclusive". */
   winner: string;
-  liftPct: number;
-  confidence: number;
-  impressions: number;
-  conversions: number;
+  /** Per-variant totals at the time the test ended; empty if they could not be read. */
+  results: { name: string; impressions: number; conversions: number }[];
   startedAt: string;
   concludedAt: string;
   notes: string;
 }
 
-/** Options for querying experiment history */
-export interface QueryHistoryOptions {
-  page?: string;
-  limit?: number;
-}
-
-/** SQL schema for the experiment_outcomes table */
-export const OUTCOMES_SCHEMA = `CREATE TABLE IF NOT EXISTS experiment_outcomes (
-  id              TEXT PRIMARY KEY,
-  experiment_id   TEXT NOT NULL,
-  page            TEXT NOT NULL,
-  hypothesis      TEXT NOT NULL,
-  control_copy    TEXT NOT NULL,
-  variant_copy    TEXT NOT NULL,
-  winner          TEXT NOT NULL,
-  lift_pct        REAL,
-  confidence      REAL,
-  impressions     INTEGER NOT NULL,
-  conversions     INTEGER NOT NULL,
-  started_at      TEXT NOT NULL,
-  concluded_at    TEXT NOT NULL,
-  notes           TEXT
-)`;
-
-/** Escape a string for safe inclusion in a SQL literal */
-function escapeSQL(value: string): string {
-  return value.replace(/'/g, "''");
+/**
+ * Parse the contents of `experiments-history.json`.
+ * @param content - File contents, or "" when the file does not exist yet
+ * @throws Error when the file is not a JSON array
+ */
+export function parseHistory(content: string): ExperimentOutcome[] {
+  if (content.trim() === "") return [];
+  const parsed: unknown = JSON.parse(content);
+  if (!Array.isArray(parsed)) {
+    throw new Error("experiments-history.json must be a JSON array");
+  }
+  return parsed as ExperimentOutcome[];
 }
 
 /**
- * Build an INSERT statement for an experiment outcome.
- * @param outcome - The outcome record to insert
- * @returns SQL INSERT statement
+ * Add an outcome to the history, newest first. Recording the same experiment
+ * again (same id and start date) replaces the earlier record.
  */
-export function buildInsertOutcomeSQL(outcome: ExperimentOutcome): string {
-  const e = escapeSQL;
-  return `INSERT INTO experiment_outcomes (
-  id, experiment_id, page, hypothesis, control_copy, variant_copy,
-  winner, lift_pct, confidence, impressions, conversions,
-  started_at, concluded_at, notes
-) VALUES (
-  '${e(outcome.id)}', '${e(outcome.experimentId)}', '${e(outcome.page)}',
-  '${e(outcome.hypothesis)}', '${e(outcome.controlCopy)}', '${e(outcome.variantCopy)}',
-  '${e(outcome.winner)}', ${outcome.liftPct}, ${outcome.confidence},
-  ${outcome.impressions}, ${outcome.conversions},
-  '${e(outcome.startedAt)}', '${e(outcome.concludedAt)}', '${e(outcome.notes)}'
-)`;
+export function addOutcome(
+  history: ExperimentOutcome[],
+  outcome: ExperimentOutcome,
+): ExperimentOutcome[] {
+  const others = history.filter(
+    (entry) =>
+      !(entry.experimentId === outcome.experimentId && entry.startedAt === outcome.startedAt),
+  );
+  return [outcome, ...others];
 }
 
-/**
- * Build a SELECT query for experiment history.
- * @param options - Optional filters (page, limit)
- * @returns SQL SELECT statement
- */
-export function buildQueryHistorySQL(options?: QueryHistoryOptions): string {
-  let sql = "SELECT * FROM experiment_outcomes";
-  const conditions: string[] = [];
-
-  if (options?.page) {
-    conditions.push(`page = '${escapeSQL(options.page)}'`);
-  }
-
-  if (conditions.length > 0) {
-    sql += ` WHERE ${conditions.join(" AND ")}`;
-  }
-
-  sql += " ORDER BY concluded_at DESC";
-
-  if (options?.limit) {
-    sql += ` LIMIT ${options.limit}`;
-  }
-
-  return sql;
+/** Serialize the history for writing back to disk. */
+export function serializeHistory(history: ExperimentOutcome[]): string {
+  return `${JSON.stringify(history, null, 2)}\n`;
 }

@@ -12,7 +12,7 @@
  * @module
  */
 
-import { defineConfig } from "astro/config";
+import { defineConfig, sessionDrivers } from "astro/config";
 import react from "@astrojs/react";
 import markdoc from "@astrojs/markdoc";
 import keystatic from "@keystatic/astro";
@@ -147,11 +147,23 @@ export default defineConfig({
   // isDev) injects its own route that Astro's dev server renders on demand,
   // independent of this build-time `output` mode.
   output: "static",
+  // The site never uses Astro sessions. Naming a non-KV driver stops
+  // @astrojs/cloudflare from adding its default `SESSION` KV binding, which
+  // (a) would auto-provision an unused KV namespace on deploy and (b) is merged
+  // in a way that duplicates every `kv_namespaces` entry in wrangler.jsonc —
+  // Wrangler then rejects the config ("EXPERIMENTS assigned to multiple KV
+  // Namespace bindings") as soon as /anglesite:experiment binds its namespace.
+  session: { driver: sessionDrivers.lruCache() },
   integrations: [
     react(),
     markdoc(),
     ...(isDev ? [keystatic(), anglesiteToolbar()] : []),
-    sitemap({ serialize: makeLastmodSerializer() }),
+    sitemap({
+      // A/B variant pages (src/pages/ab/<experiment>/<variant>.astro) are
+      // served by the Worker under the control page's URL, never their own.
+      filter: (page) => !new URL(page).pathname.startsWith("/ab/"),
+      serialize: makeLastmodSerializer(),
+    }),
   ],
   vite: {
     server: { https: getHttpsConfig() },

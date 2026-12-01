@@ -13,10 +13,17 @@ interface Props {
   image?: string;
   labUrl?: string;
   siteName?: string;
+  /**
+   * The public path this page is served under, when that differs from where
+   * the file lives. A/B variant pages (src/pages/ab/…) set it to the page
+   * they stand in for, so canonical, og:url, and the OG image stay the
+   * control page's.
+   */
+  canonicalPath?: string;
 }
 
-const { title, description, image, labUrl = '/lab', siteName } = Astro.props;
-const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
+const { title, description, image, labUrl = '/lab', siteName, canonicalPath } = Astro.props;
+const canonicalUrl = new URL(canonicalPath ?? Astro.url.pathname, Astro.site);
 const ogImage = image ? new URL(image, Astro.site).href : undefined;
 const displayName = siteName || title;
 const hasFavicon = existsSync(resolve(process.cwd(), "public/favicon.svg"));
