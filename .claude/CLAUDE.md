@@ -12,7 +12,7 @@ Two levels of agent instructions exist — do not confuse them:
 
 | File | Audience | Purpose |
 |---|---|---|
-| **This file** (root `CLAUDE.md`) | Plugin developers | Building and maintaining the plugin itself |
+| **This file** (`.claude/CLAUDE.md`) | Plugin developers | Building and maintaining the plugin itself |
 | `template/CLAUDE.md` | Claude Code / Cowork users | Webmaster guide + Claude Code commands |
 
 ## How it works

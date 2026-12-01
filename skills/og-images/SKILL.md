@@ -3,7 +3,7 @@ name: og-images
 description: "Generate branded OG images for social sharing: per-page and site-wide, using Satori"
 when_to_use: "Use when the owner wants nicer link previews when pages are shared on social media or in messaging apps."
 user-invocable: false
-allowed-tools: Bash(npm run ai-images), Bash(npm run ai-og), Bash(npx wrangler r2 *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_bucket_get, mcp__cloudflare__r2_buckets_list, Read, Glob, Write
+allowed-tools: Bash(npm run ai-images), Bash(npm run ai-og), Read, Glob, Write
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:

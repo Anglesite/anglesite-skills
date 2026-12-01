@@ -3,7 +3,7 @@ name: seo
 description: "SEO audit, metadata editing, Schema.org, sitemap, and LLM/GEO optimization"
 when_to_use: "Use when the owner wants to show up better in Google or AI search, asks about SEO, page titles, descriptions, structured data, or sitemaps."
 argument-hint: "[page /about | schema | sitemap | og-images]"
-allowed-tools: Bash(npm run build), Bash(npm run ai-seo*), Bash(npx astro check), Bash(grep *), Bash(find dist/ *), Bash(git log *), Write, Read, Glob
+allowed-tools: Bash(npm run build), Bash(npm run ai-seo*), Bash(npx astro check), Bash(grep *), Bash(find dist/ *), Bash(git log *), Write, Read, Glob, Edit
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -100,16 +100,15 @@ For each Critical or Warning issue, offer to fix it:
 
 ### Missing or bad titles/descriptions
 
-Read the page content and generate appropriate SEO fields based on the actual content. Write them to the page's frontmatter under a `seo:` block:
+Read the page content and generate appropriate SEO fields based on the actual content. Write them to the fields the template actually renders — there is no separate `seo:` block. For content entries (posts and other collections), edit the top-level frontmatter:
 
 ```yaml
-seo:
-  title: "Residential Plumbing Services in Springfield — Joe's Plumbing"
-  description: "Licensed residential plumber serving Springfield, IL. Drain cleaning, water heater repair, and emergency plumbing. Call (555) 123-4567."
-  ogImage: "/images/og/services.png"
+title: "Residential Plumbing Services in Springfield — Joe's Plumbing"
+description: "Licensed residential plumber serving Springfield, IL. Drain cleaning, water heater repair, and emergency plumbing. Call (555) 123-4567."
+image: "/images/og/services.png"
 ```
 
-For `.astro` pages without frontmatter, update the `title` and `description` props passed to `<BaseLayout>`.
+For `.astro` pages, update the `title`, `description`, and `image` props passed to `<BaseLayout>`.
 
 ### Missing Schema.org
 

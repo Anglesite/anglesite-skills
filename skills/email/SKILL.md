@@ -3,7 +3,7 @@ name: email
 description: "Set up business email: Apple-first provider recommendation, DNS pre-fill, tier routing"
 when_to_use: "Use when the owner wants a professional email address at their own domain or needs help choosing an email provider."
 user-invocable: false
-allowed-tools: Bash(curl *), Write, Read
+allowed-tools: Bash(npm run ai-cf *), Write, Read
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -12,7 +12,7 @@ metadata:
 
 Set up business email for the owner's domain. This skill is invoked by the domain skill when the owner asks for email. It handles provider recommendation, DNS record setup, and setup walkthroughs.
 
-The Cloudflare API context (`CF_API_TOKEN`, `CF_ZONE_ID`) is already established by the domain skill before this skill is invoked. Read them from the environment or `.env` as needed.
+DNS changes go through `npm run ai-cf`, which reads `CF_API_TOKEN` from `.env` itself and fills `{CF_ZONE_ID}` and `{SITE_DOMAIN}` from `.env` and `.site-config` — type those placeholders literally, and run one command per invocation. The domain skill saves both values before invoking this skill; if a command reports that one is not set, go back to the "Cloudflare API access" section of `${CLAUDE_PLUGIN_ROOT}/skills/domain/SKILL.md`.
 
 Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, tell the owner what you're about to do and why in plain English before making any change.
 
@@ -92,38 +92,34 @@ Only continue to the DNS steps below once Apple shows the domain (and any existi
 Before adding any records, check for an existing SPF TXT record:
 
 ```sh
-CF_API_TOKEN=$(grep CF_API_TOKEN .env | cut -d= -f2)
-curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records?type=TXT&name=SITE_DOMAIN" \
-  -H "Authorization: Bearer $CF_API_TOKEN" | jq -r '.result[] | select(.content | startswith("v=spf1")) | .content'
+npm run ai-cf -- GET "/zones/{CF_ZONE_ID}/dns_records?type=TXT&name={SITE_DOMAIN}"
 ```
 
-Replace `SITE_DOMAIN` with the root domain from `.site-config`.
+Look in `result` for an entry whose `content` starts with `v=spf1`, and note its `id`.
 
 - **If no SPF record exists:** Create a new one: `v=spf1 include:icloud.com ~all`
-- **If an SPF record exists:** Merge `include:icloud.com` into it. For example, if the existing record is `v=spf1 include:_spf.mx.cloudflare.net ~all`, update it to `v=spf1 include:icloud.com include:_spf.mx.cloudflare.net ~all`. Use a PUT request to update the existing record rather than creating a duplicate. Multiple SPF records break email delivery.
+- **If an SPF record exists:** Merge `include:icloud.com` into it. For example, if the existing record is `v=spf1 include:_spf.mx.cloudflare.net ~all`, update it to `v=spf1 include:icloud.com include:_spf.mx.cloudflare.net ~all`. Update the existing record rather than creating a duplicate: `npm run ai-cf -- PUT "/zones/{CF_ZONE_ID}/dns_records/RECORD_ID" '{"type":"TXT","name":"@","content":"MERGED_SPF","ttl":1,"proxied":false}'`. Multiple SPF records break email delivery.
 
 ### Pre-fill MX and SPF records
 
 Add the MX records and the SPF record (new or merged) via the Cloudflare API. These are the same for both iCloud+ and Apple Business:
 
+MX record 1:
+
 ```sh
-# MX record 1
-curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
-  -X POST -H "Authorization: Bearer $CF_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data '{"type":"MX","name":"@","content":"mx01.mail.icloud.com","priority":10,"ttl":1,"proxied":false}'
+npm run ai-cf -- POST "/zones/{CF_ZONE_ID}/dns_records" '{"type":"MX","name":"@","content":"mx01.mail.icloud.com","priority":10,"ttl":1,"proxied":false}'
+```
 
-# MX record 2
-curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
-  -X POST -H "Authorization: Bearer $CF_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data '{"type":"MX","name":"@","content":"mx02.mail.icloud.com","priority":10,"ttl":1,"proxied":false}'
+MX record 2:
 
-# SPF (new record — if merging, use PUT with the record ID instead)
-curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
-  -X POST -H "Authorization: Bearer $CF_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data '{"type":"TXT","name":"@","content":"v=spf1 include:icloud.com ~all","ttl":1,"proxied":false}'
+```sh
+npm run ai-cf -- POST "/zones/{CF_ZONE_ID}/dns_records" '{"type":"MX","name":"@","content":"mx02.mail.icloud.com","priority":10,"ttl":1,"proxied":false}'
+```
+
+SPF (new record — if merging, use PUT with the record ID instead):
+
+```sh
+npm run ai-cf -- POST "/zones/{CF_ZONE_ID}/dns_records" '{"type":"TXT","name":"@","content":"v=spf1 include:icloud.com ~all","ttl":1,"proxied":false}'
 ```
 
 Tell the owner: "I've added the mail routing and spam prevention records. Now I need two values from Apple."
@@ -149,18 +145,16 @@ Walk the owner through finding the values:
 
 Ask the owner to paste each value. Then add them:
 
-```sh
-# DKIM CNAME
-curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
-  -X POST -H "Authorization: Bearer $CF_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data '{"type":"CNAME","name":"DKIM_HOSTNAME","content":"DKIM_TARGET","ttl":1,"proxied":false}'
+DKIM CNAME:
 
-# Verification TXT
-curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
-  -X POST -H "Authorization: Bearer $CF_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data '{"type":"TXT","name":"@","content":"apple-domain-verification=VERIFICATION_VALUE","ttl":1,"proxied":false}'
+```sh
+npm run ai-cf -- POST "/zones/{CF_ZONE_ID}/dns_records" '{"type":"CNAME","name":"DKIM_HOSTNAME","content":"DKIM_TARGET","ttl":1,"proxied":false}'
+```
+
+Verification TXT:
+
+```sh
+npm run ai-cf -- POST "/zones/{CF_ZONE_ID}/dns_records" '{"type":"TXT","name":"@","content":"apple-domain-verification=VERIFICATION_VALUE","ttl":1,"proxied":false}'
 ```
 
 Replace `DKIM_HOSTNAME`, `DKIM_TARGET`, and `VERIFICATION_VALUE` with the values the owner provided.

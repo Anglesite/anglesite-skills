@@ -3,7 +3,7 @@ name: themes
 description: "Present pre-built visual themes from freedesignmd plus built-in quick-picks, then apply the owner's choice"
 when_to_use: "Use when the owner wants to quickly pick a ready-made look for the site rather than design one from scratch."
 user-invocable: false
-allowed-tools: WebFetch, Write, Read, Edit, Glob
+allowed-tools: WebFetch, Write, Read, Edit, Glob, Bash(npm run build)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:

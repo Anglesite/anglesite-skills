@@ -4,7 +4,7 @@ description: "Create a new page with SEO and accessibility"
 when_to_use: "Use when the owner asks to add a new page, such as About, Services, FAQ, or a landing page."
 user-invocable: false
 argument-hint: "[page name or purpose]"
-allowed-tools: Write, Read, Glob
+allowed-tools: Write, Read, Glob, Edit, Bash(npm run ai-a11y *), Bash(npm run lint:css), Bash(npm run build), Bash(npm run dev)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -42,7 +42,7 @@ This helps the owner understand navigation impact and approve the placement.
 4. Follow the standards checklist:
    - Semantic HTML (headings, sections, nav)
    - Responsive (works on phone, tablet, desktop)
-   - Accessible — validate with `scripts/a11y-validate.ts`: single h1, no skipped heading levels, descriptive link text, meaningful alt text on all images, color contrast meeting WCAG AA (verify with `scripts/contrast.ts`)
+   - Accessible — run `npm run build` then `npm run ai-a11y` and fix what it reports: single h1, no skipped heading levels, descriptive link text, meaningful alt text on all images, color contrast meeting WCAG AA
    - Performance (optimized images, no unnecessary JS)
    - SEO (title, meta description, OG tags)
    - Matches the brand from `docs/brand.md` and follows `docs/design-system.md` and `${CLAUDE_PLUGIN_ROOT}/docs/style-guide.md`

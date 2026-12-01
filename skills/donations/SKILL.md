@@ -255,12 +255,12 @@ If the owner wants a dedicated page (recommended for nonprofits and goal-based f
 
 ```astro
 ---
-import Layout from "../layouts/Layout.astro";
+import BaseLayout from "../layouts/BaseLayout.astro";
 import DonationButton from "../components/DonationButton.astro";
 import DonationGoal from "../components/DonationGoal.astro";
 ---
 
-<Layout title="Donate">
+<BaseLayout title="Donate" description="Support {SITE_NAME} with a one-time or recurring donation.">
   <h1>Support {SITE_NAME}</h1>
   <p>{ONE_LINE_CASE_FOR_GIVING}</p>
 
@@ -274,10 +274,10 @@ import DonationGoal from "../components/DonationGoal.astro";
   </div>
 
   {/* 501(c)(3) disclosure if applicable */}
-</Layout>
+</BaseLayout>
 ```
 
-Add a navigation link to `/donate` in the site header or footer. Coordinate with `src/layouts/Layout.astro`.
+Add a navigation link to `/donate` in the site header or footer. Coordinate with `src/layouts/BaseLayout.astro`.
 
 ## Step 4 — Verify
 

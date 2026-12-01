@@ -2,7 +2,7 @@
 name: deploy
 description: "Build, security scan, and deploy to Cloudflare Workers"
 when_to_use: "Use when the owner asks to publish, launch, go live, deploy, or push changes to their live website."
-allowed-tools: Bash(npm run build), Bash(npm run deploy *), Bash(npm run preview *), Bash(npm run ai-linkcheck *), Bash(npm run ai-a11y *), Bash(npm run ai-a14y *), Bash(npm run ai-perf *), Bash(npm run ai-webmention-send *), Bash(npx wrangler *), Bash(grep *), Bash(find dist/ *), Bash(gh *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git checkout *), Bash(git merge *), Bash(git branch *), Bash(kill *), Write, Read, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__search_cloudflare_documentation
+allowed-tools: Bash(npm run build), Bash(npm run deploy *), Bash(npm run preview *), Bash(npm run ai-linkcheck *), Bash(npm run ai-a11y *), Bash(npm run ai-a14y *), Bash(npm run ai-perf *), Bash(npm run ai-webmention-send *), Bash(npx wrangler *), Bash(grep *), Bash(find dist/ *), Bash(gh *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git checkout *), Bash(git merge *), Bash(git branch *), Bash(kill *), Write, Read, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__search_cloudflare_documentation, Bash(npm run predeploy *), Bash(npm run ai-seo *), Bash(npm install --save-dev a14y)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -95,16 +95,15 @@ Then re-run `npm run predeploy` to confirm it passes.
 - **Secrets stay secret.** `TOKEN_SIGNING_KEY` and `GITHUB_TOKEN` must be secret bindings (`npx wrangler secret put …` on the Worker, `gh secret set …` for the Actions workflow) — never literals in source, `worker/`, or the wrangler configs. The token scan blocks the deploy if either appears committed; rotate the leaked value first, then move it to the secret store.
 - **DPoP-only is by design.** The Micropub endpoint requires a DPoP proof on every request and binds the token subject to the configured `me` (`INDIEWEB_ME`). Bearer-only Micropub clients — including micropub.rocks' default flow — won't authenticate. That's intentional security posture, not a deploy regression: never "fix" 401s from bearer clients by weakening the endpoint. See `${CLAUDE_PLUGIN_ROOT}/docs/platforms/dwk-workers.md`.
 
-## Step 2a — SEO audit (non-blocking)
+## Step 2a — SEO audit (critical issues block)
 
-Run the SEO audit from `scripts/seo.ts` against the built output in `dist/`. This uses the same functions as `/anglesite:seo`:
+Run the SEO audit against the built output in `dist/` — the same audit `/anglesite:seo` uses (per-page checks, duplicate titles/descriptions, sitemap, `robots.txt`):
 
-1. Crawl all HTML files in `dist/` and run `auditPage()` on each
-2. Run `auditSite()` for duplicate title/description detection
-3. Run `validateSitemap()` against the sitemap XML
-4. Run `auditRobotsTxt()` on `dist/robots.txt`
+```sh
+npm run ai-seo
+```
 
-**Critical issues** (missing titles, missing descriptions) pause the deploy. Present them to the owner with one-shot fix options. After fixes, rebuild and re-scan.
+Exit code `1` means at least one **critical issue** (missing titles, missing descriptions) — pause the deploy. Present them to the owner with one-shot fix options. After fixes, rebuild and re-scan.
 
 **Warnings and Nice-to-haves** are non-blocking. Log them to `reports/seo-report.md` (the `reports/` directory is gitignored — regenerated on demand, never committed) and briefly mention to the owner: "I found a few SEO improvements you can make later — they're saved in reports/seo-report.md."
 
@@ -160,7 +159,7 @@ For the audit to use the full pa11y/axe-core checkers (not just heuristics), the
 
 Read `AGENTIC_CRAWLERS` from `.site-config`. The default (when unset) is `allow` — Anglesite's default stance is that sites are open to humans *and* agents.
 
-- **`allow`** — a14y runs as a deploy gate. Inviting agentic crawlers and then ignoring how readable the site is to them is incoherent; the score is enforced.
+- **`allow`** — a14y runs as a deploy gate. Inviting agentic crawlers and then ignoring how readable the site is to them is incoherent; the score is enforced. Read `${CLAUDE_PLUGIN_ROOT}/skills/deploy/a14y-gate.md` and follow it.
 - **`block`** — the owner has declared agentic crawlers shouldn't read this site. Skip this step entirely. (`/anglesite:check` still runs a14y informationally — useful for reference even when blocked, but never blocks deploy.)
 
 Translate the choice for the owner the first time you encounter a site where it isn't set: "Your site is open to AI agents (search summaries, chat browsers, content mappers). I'll check that they can actually read it before each deploy. If you'd rather block agentic crawlers entirely, set `AGENTIC_CRAWLERS=block` in `.site-config` and I'll skip this check."

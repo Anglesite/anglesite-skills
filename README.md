@@ -6,6 +6,16 @@ Anglesite works with [Claude Cowork](https://support.claude.com/en/articles/1334
 
 ## Install
 
+### Open Agent Skills (any AI coding agent)
+
+```sh
+npx skills add Anglesite/agent-skills
+```
+
+That installs Anglesite's [Open Agent Skills](https://agentskills.io) into any agent the [skills CLI](https://www.skills.sh) supports (Claude Code, Codex, Cursor, and more). Add `--skill start` to install a single skill. Then, in an empty folder, ask your agent to use the `start` skill to set up a new site.
+
+Each skill is self-contained with bundled reference material. [`Anglesite/agent-skills`](https://github.com/Anglesite/agent-skills) is generated from this repo on every merge to `main`.
+
 ### Claude Cowork (recommended for site owners)
 
 Plugins in Cowork require a paid plan (Pro, Max, Team, or Enterprise).
@@ -45,20 +55,6 @@ claude
 ```
 
 Then type `/anglesite:start` to begin.
-
-### Open Agent Skills (any AI coding agent)
-
-Every skill is also published in the [Open Agent Skills](https://agentskills.io) format to [`Anglesite/agent-skills`](https://github.com/Anglesite/agent-skills), for any agent the [skills CLI](https://www.skills.sh) supports:
-
-```sh
-# Browse and install from the full collection
-npx skills add Anglesite/agent-skills
-
-# Install a single skill
-npx skills add Anglesite/agent-skills --skill start
-```
-
-Each skill is self-contained with bundled reference material. That repo is generated from this one on every merge to `main`.
 
 ---
 
@@ -125,7 +121,7 @@ Small businesses — farms, restaurants, legal firms, retailers, makers, artists
 
 ## Plugin development
 
-See [CLAUDE.md](CLAUDE.md) for plugin structure, editing guidelines, and testing instructions.
+See [.claude/CLAUDE.md](.claude/CLAUDE.md) for plugin structure, editing guidelines, and testing instructions.
 
 ## License
 
