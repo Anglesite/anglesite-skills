@@ -67,8 +67,11 @@ Per `skills/<name>/SKILL.md` it emits `dist/agent-skills/skills/<name>/`:
   `import`, `convert`, and `design-import` ship the full `template/` and can scaffold
   standalone. (`template/` is otherwise kept out of placeholder bundling.)
 
-A full build also writes the publish repo's `README.md` (index with install commands)
-and `LICENSE`.
+A full build also writes the publish repo's `README.md` (index with install commands),
+`LICENSE`, and `skills.sh.json`, which groups the skills into sections on the
+[skills.sh](https://www.skills.sh) repo page. The sections live in
+`bin/agent-skills-groups.ts`; every skill must be in exactly one, so a new skill fails
+the strict build until you add it there.
 
 ## Why plugin sources are marked internal
 
