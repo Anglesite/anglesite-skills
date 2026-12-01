@@ -29,30 +29,26 @@ export interface RenderOgOptions {
   logoSvg?: string;
   /**
    * Override font data (useful for testing without a font file on disk).
-   * Must be TTF, OTF, or WOFF — Satori does not support WOFF2.
+   * TTF, OTF, WOFF, or WOFF2.
    */
   fontData?: Buffer;
 }
 
-/** TTF font data, decompressed from @fontsource/inter's WOFF2 once and cached. */
+/** Font data for @fontsource/inter latin-400, read once and cached. */
 let fontCache: Buffer | undefined;
 
 /**
- * Load Inter latin-400 as TTF for Satori.
+ * Load Inter latin-400 for Satori.
  *
- * Satori only accepts TTF, OTF, or WOFF — not WOFF2 — so we decompress the
- * @fontsource/inter WOFF2 file in-process via wawoff2. WOFF2 → TTF is the only
- * direction this conversion needs to run; the original file stays untouched.
+ * Satori has accepted WOFF2 directly since 0.55, so the @fontsource/inter file
+ * is handed over as-is — no in-process WOFF2 → TTF decompression step.
  */
 export async function loadFont(): Promise<Buffer> {
   if (fontCache) return fontCache;
   const fontPath = _require.resolve(
     "@fontsource/inter/files/inter-latin-400-normal.woff2",
   );
-  const woff2 = readFileSync(fontPath);
-  const { default: wawoff } = await import("wawoff2");
-  const ttf = await wawoff.decompress(woff2);
-  fontCache = Buffer.from(ttf);
+  fontCache = readFileSync(fontPath);
   return fontCache;
 }
 
