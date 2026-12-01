@@ -14,10 +14,10 @@
 // skills.sh and `npx skills add` install from.
 //
 // Usage:
-//   npx tsx bin/build-agent-skills.ts               # build all skills
-//   npx tsx bin/build-agent-skills.ts seo deploy    # build only the named skills
-//   npx tsx bin/build-agent-skills.ts --out <dir>   # build somewhere else
-//   npx tsx bin/build-agent-skills.ts --strict      # exit 1 on any warning
+//   pnpm tsx bin/build-agent-skills.ts               # build all skills
+//   pnpm tsx bin/build-agent-skills.ts seo deploy    # build only the named skills
+//   pnpm tsx bin/build-agent-skills.ts --out <dir>   # build somewhere else
+//   pnpm tsx bin/build-agent-skills.ts --strict      # exit 1 on any warning
 //
 // See docs/decisions/ for context and docs/dev/agent-skills.md for the output
 // contract.

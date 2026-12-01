@@ -6,7 +6,7 @@
  * - Per-skill token measurements
  * - @import references resolve
  *
- * Usage: npx tsx bin/build-instructions.ts
+ * Usage: pnpm tsx bin/build-instructions.ts
  */
 
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";

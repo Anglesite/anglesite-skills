@@ -20,9 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+          cache: pnpm
 
       # The optimize-images packaging e2e (test/optimize-images-packaging.test.js, #320)
       # scaffolds a real site via scaffold.sh, which needs zsh (and rsync) — both absent
@@ -31,18 +34,18 @@ jobs:
       - name: Install zsh + rsync (for the scaffold e2e)
         run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends zsh rsync
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
       - name: Verify skill registry is up to date
         run: |
-          npm run registry
+          pnpm registry
           if ! git diff --quiet docs/dev/skill-registry.md; then
-            echo "::error::docs/dev/skill-registry.md is stale — run 'npm run registry' and commit the result"
+            echo "::error::docs/dev/skill-registry.md is stale — run 'pnpm registry' and commit the result"
             git diff docs/dev/skill-registry.md
             exit 1
           fi
 
-      - run: npm test
+      - run: pnpm test
 
   agent-skills-export:
     # Deterministic and Node-version-independent — runs once, outside any test matrix.
@@ -50,18 +53,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
       # The export is published to Anglesite/agent-skills by publish-agent-skills.yml;
       # here it only has to build cleanly (tests check its contents).
       - name: Build Open Agent Skills export (fail on warnings)
-        run: npx tsx bin/build-agent-skills.ts --strict
+        run: pnpm tsx bin/build-agent-skills.ts --strict
 
   template-lockfile:
+    # The template ships to site owners, who install it with npm.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

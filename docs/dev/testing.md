@@ -1,11 +1,13 @@
 # Testing
 
-**Framework:** Vitest 3.1.1
+**Framework:** Vitest 5
+
+The plugin repo uses pnpm (`corepack enable`, then `pnpm install`).
 
 ```sh
-npm test              # Run all tests
-npm run test:watch    # Watch mode
-npm run test:coverage # Coverage report
+pnpm test              # Run all tests
+pnpm test:watch        # Watch mode
+pnpm test:coverage     # Coverage report
 ```
 
 **Test layout:**
@@ -21,7 +23,7 @@ npm run test:coverage # Coverage report
 mkdir /tmp/test-site
 zsh scripts/scaffold.sh /tmp/test-site
 cd /tmp/test-site
-npm install
+npm install   # scaffolded sites use npm
 npm run dev
 ```
 

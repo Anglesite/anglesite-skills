@@ -4,10 +4,10 @@
  * the plugin zip and creates the GitHub release.
  *
  * Usage:
- *   npx tsx bin/release.ts 0.16.0
- *   npx tsx bin/release.ts patch    # 0.15.0 → 0.15.1
- *   npx tsx bin/release.ts minor    # 0.15.0 → 0.16.0
- *   npx tsx bin/release.ts major    # 0.15.0 → 1.0.0
+ *   pnpm tsx bin/release.ts 0.16.0
+ *   pnpm tsx bin/release.ts patch    # 0.15.0 → 0.15.1
+ *   pnpm tsx bin/release.ts minor    # 0.15.0 → 0.16.0
+ *   pnpm tsx bin/release.ts major    # 0.15.0 → 1.0.0
  */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -105,7 +105,7 @@ const isDirectRun =
 if (isDirectRun) {
   const arg = process.argv[2];
   if (!arg) {
-    console.error("Usage: npx tsx bin/release.ts <version | patch | minor | major>");
+    console.error("Usage: pnpm tsx bin/release.ts <version | patch | minor | major>");
     process.exit(1);
   }
 

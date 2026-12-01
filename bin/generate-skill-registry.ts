@@ -2,7 +2,7 @@
 // Scans each skills/<name>/SKILL.md, reads YAML frontmatter, and produces a
 // markdown registry grouped by classification (user-facing, model-only, both).
 //
-// Usage: npx tsx bin/generate-skill-registry.ts
+// Usage: pnpm tsx bin/generate-skill-registry.ts
 
 import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";

@@ -1,0 +1,11 @@
+# pnpm settings for the plugin repo's own tooling. The scaffolded site
+# (template/) is not a workspace package and stays on npm.
+
+# Dependencies allowed to run install scripts (pnpm blocks all others).
+allowBuilds:
+  esbuild: true
+  fsevents: true
+  sharp: true
+
+overrides:
+  katex: ^0.19.1

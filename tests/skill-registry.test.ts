@@ -295,7 +295,7 @@ describe("registry consistency", () => {
   it("docs/dev/skill-registry.md matches skills on disk", () => {
     if (!existsSync(registryFile)) {
       throw new Error(
-        "docs/dev/skill-registry.md not found — run: npx tsx bin/generate-skill-registry.ts",
+        "docs/dev/skill-registry.md not found — run: pnpm registry",
       );
     }
 

@@ -10,7 +10,7 @@ Anglesite is distributed two ways from one source:
    `npx skills add Anglesite/agent-skills` (or `--skill <name>` for one).
 
 The two coexist. `skills/` is the **source of truth**. The export is **generated** by
-`bin/build-agent-skills.ts` (`npm run build:agent-skills`) into the gitignored
+`bin/build-agent-skills.ts` (`pnpm build:agent-skills`) into the gitignored
 `dist/agent-skills/`, and `.github/workflows/publish-agent-skills.yml` mirrors it into
 `Anglesite/agent-skills` on every push to `main`. Nothing generated is committed here.
 
@@ -93,9 +93,9 @@ generated skill against the spec (description says when to use it, space-separat
 Never edit `Anglesite/agent-skills` by hand — edit `skills/` here. To preview locally:
 
 ```sh
-npm run build:agent-skills                      # → dist/agent-skills/
-npx tsx bin/build-agent-skills.ts seo deploy    # a subset (index not regenerated)
-npx skills add ./dist/agent-skills --list       # what the skills CLI would see
+pnpm build:agent-skills                          # → dist/agent-skills/
+pnpm tsx bin/build-agent-skills.ts seo deploy    # a subset (index not regenerated)
+pnpm dlx skills add ./dist/agent-skills --list   # what the skills CLI would see
 ```
 
 The publish workflow authenticates with a deploy key: the public half is a write-enabled
