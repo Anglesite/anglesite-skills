@@ -12,7 +12,7 @@
 
 import { config, fields, collection } from "@keystatic/core";
 
-const allCollections: Record<string, ReturnType<typeof collection>> = {
+const allCollections = {
     posts: collection({
       label: "Blog Posts",
       slugField: "title",
