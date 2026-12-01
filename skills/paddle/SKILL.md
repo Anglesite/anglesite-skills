@@ -82,6 +82,8 @@ import PaddleCheckout from '../components/PaddleCheckout.astro';
 
 Read the token and price ID from `.site-config` and inject them.
 
+The component has no inline script: the site's CSP has no `'unsafe-inline'` (ADR-0008), so the props travel as `data-paddle-*` attributes on the button and a bundled first-party loader, `src/scripts/paddle-checkout.ts`, reads them. On a site scaffolded before that loader existed, copy **both** `${CLAUDE_PLUGIN_ROOT}/template/src/components/PaddleCheckout.astro` and `${CLAUDE_PLUGIN_ROOT}/template/src/scripts/paddle-checkout.ts` into the site, and make sure the site's `astro.config.ts` has the `vite.build.assetsInlineLimit` setting from `${CLAUDE_PLUGIN_ROOT}/template/astro.config.ts` — without it Astro inlines small scripts into the page and the CSP blocks them. Never "fix" a blocked checkout by adding `'unsafe-inline'` to the CSP.
+
 If the owner wants multiple products, each gets its own `PaddleCheckout` component with a different `priceId`. They can all share the same `clientToken`.
 
 ## Step 3 — Update CSP headers
@@ -92,7 +94,7 @@ Run the CSP header regeneration to add Paddle domains. Read `.site-config`, then
 import { parseProviders, generateHeadersContent } from './scripts/csp.js';
 ```
 
-The CSP module automatically includes Paddle domains (`cdn.paddle.com`, `sandbox-cdn.paddle.com`, `checkout.paddle.com`, `sandbox-checkout.paddle.com`, `log.paddle.com`) when `ECOMMERCE_PROVIDER=paddle`.
+The CSP module automatically includes Paddle domains (`cdn.paddle.com`, `sandbox-cdn.paddle.com`, `buy.paddle.com`, `sandbox-buy.paddle.com`, `checkout.paddle.com`, `sandbox-checkout.paddle.com`, `log.paddle.com`) when `ECOMMERCE_PROVIDER=paddle`.
 
 ## Step 4 — Save configuration
 

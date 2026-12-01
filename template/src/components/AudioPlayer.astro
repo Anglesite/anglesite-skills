@@ -33,29 +33,28 @@ const { src, type = "audio/mpeg", title, preload = "metadata" } = Astro.props;
   </audio>
 </figure>
 
-<script is:inline>
+<script>
+  // Bundled (not is:inline): the site CSP blocks inline scripts (ADR-0008).
   // Click on a [12:34](#t-12-34) link → seek the page's audio player.
-  (function () {
-    function parseTime(hash) {
-      var m = /^#t-(?:(\d+)-)?(\d+)-(\d+)$/.exec(hash);
-      if (!m) return null;
-      var h = m[1] ? parseInt(m[1], 10) : 0;
-      var min = parseInt(m[2], 10);
-      var s = parseInt(m[3], 10);
-      return h * 3600 + min * 60 + s;
-    }
-    document.addEventListener("click", function (e) {
-      var a = e.target.closest && e.target.closest('a[href^="#t-"]');
-      if (!a) return;
-      var t = parseTime(a.getAttribute("href"));
-      if (t == null) return;
-      var audio = document.querySelector(".audio-player__el");
-      if (!audio) return;
-      e.preventDefault();
-      audio.currentTime = t;
-      audio.play().catch(function () {});
-    });
-  })();
+  function parseTime(hash: string): number | null {
+    const m = /^#t-(?:(\d+)-)?(\d+)-(\d+)$/.exec(hash);
+    if (!m) return null;
+    const h = m[1] ? parseInt(m[1], 10) : 0;
+    return h * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10);
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!(e.target instanceof Element)) return;
+    const a = e.target.closest('a[href^="#t-"]');
+    if (!a) return;
+    const t = parseTime(a.getAttribute("href") ?? "");
+    if (t == null) return;
+    const audio = document.querySelector<HTMLAudioElement>(".audio-player__el");
+    if (!audio) return;
+    e.preventDefault();
+    audio.currentTime = t;
+    audio.play().catch(() => {});
+  });
 </script>
 
 <style>
