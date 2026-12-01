@@ -7,7 +7,9 @@ const { mockSatori, mockRender, MockResvg, FAKE_FONT_PATH, FAKE_WOFF2 } =
     return {
       mockSatori: vi.fn(),
       mockRender,
-      MockResvg: vi.fn().mockImplementation(() => ({ render: mockRender })),
+      MockResvg: vi.fn(function () {
+        return { render: mockRender };
+      }),
       FAKE_FONT_PATH: "/__mocked__/inter-latin-400-normal.woff2",
       // WOFF2 signature ("wOF2") — satori is mocked, so the rest doesn't matter
       FAKE_WOFF2: Buffer.from([0x77, 0x4f, 0x46, 0x32]),
