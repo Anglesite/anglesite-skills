@@ -24,6 +24,14 @@ No terminal, no installs, no prerequisites. Claude handles everything.
 
 ### Claude Code (for developers)
 
+In Claude Code 2.1.275 or later, install in one step:
+
+```
+/plugin install anglesite --marketplace Anglesite/anglesite-skills
+```
+
+Or from the shell (any version):
+
 ```sh
 # Add the marketplace (one-time)
 claude plugin marketplace add Anglesite/anglesite-skills
