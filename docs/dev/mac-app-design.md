@@ -105,7 +105,7 @@ Source-patching logic lives in a new `server/patcher.mjs` (see §6).
 > HTTP transport (`/mcp`, `Mcp-Session-Id`) selected via `ANGLESITE_MCP_TRANSPORT=http`
 > with `ANGLESITE_MCP_HOST` / `ANGLESITE_MCP_PORT` (`server/http-server.mjs`) for the app's
 > container runtimes. The wire contract is owned by the plugin; the app mirrors it. See the
-> root `CLAUDE.md` "Plugin structure" → `server/` for the full module list.
+> `.claude/CLAUDE.md` "MCP server & the Anglesite-app host" section for the tool list.
 
 ### 5.5 Site project on disk
 

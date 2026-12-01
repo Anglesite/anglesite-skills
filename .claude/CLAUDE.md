@@ -2,7 +2,7 @@
 
 Anglesite is a Claude plugin that scaffolds and manages websites for small businesses. It works with Claude Cowork (non-technical site owners, GUI) and Claude Code (developers, CLI). It generates Astro + Keystatic sites deployed to Cloudflare Workers (Static Assets, via the `@astrojs/cloudflare` adapter).
 
-**Version:** 1.10.0
+**Version:** 1.11.0
 
 > Don't hand-edit or remove that line: `bin/release.ts` rewrites it on every bump and **throws** if it's missing, and `tests/release.test.ts` asserts it matches `package.json`.
 
@@ -12,7 +12,7 @@ Two levels of agent instructions exist — do not confuse them:
 
 | File | Audience | Purpose |
 |---|---|---|
-| **This file** (root `CLAUDE.md`) | Plugin developers | Building and maintaining the plugin itself |
+| **This file** (`.claude/CLAUDE.md`) | Plugin developers | Building and maintaining the plugin itself |
 | `template/CLAUDE.md` | Claude Code / Cowork users | Webmaster guide + Claude Code commands |
 
 ## How it works
@@ -104,7 +104,7 @@ Anglesite ships two ways from one source — they coexist:
 1. **Claude Code plugin** — the `skills/` tree, installed from the `Anglesite/anglesite-skills` marketplace.
 2. **Open Agent Skills** — a spec-compliant ([agentskills.io](https://agentskills.io) / [skills.sh](https://www.skills.sh)) export published to `Anglesite/agent-skills`, installable with `npx skills add Anglesite/agent-skills --skill <name>`.
 
-`skills/` is the source of truth. The export is **generated** by `npm run build:agent-skills` (`bin/build-agent-skills.ts`) into gitignored `dist/agent-skills/`, and `.github/workflows/publish-agent-skills.yml` mirrors it into `Anglesite/agent-skills` on every push to `main`. The transformer rewrites `${CLAUDE_PLUGIN_ROOT}` references into bundled `references/`, drops plugin-only frontmatter (`disable-model-invocation`, `user-invocable`, `argument-hint`) into spec `metadata`, folds `when_to_use` into the spec `description`, and converts cross-skill links into plain mentions. Every source skill needs a `when_to_use` line and the `metadata.internal: true` block (it keeps skills.sh from offering the raw sources). **Never edit `Anglesite/agent-skills` by hand** — edit `skills/` here. CI (`.github/workflows/test.yml`) fails if the export builds with warnings. See `docs/dev/agent-skills.md` for the full contract and known limitations.
+`skills/` is the source of truth. The export is **generated** by `npm run build:agent-skills` (`bin/build-agent-skills.ts`) into gitignored `dist/agent-skills/`, and `.github/workflows/publish-agent-skills.yml` mirrors it into `Anglesite/agent-skills` on every push to `main`. The transformer rewrites `${CLAUDE_PLUGIN_ROOT}` references into bundled `references/`, drops plugin-only frontmatter (`disable-model-invocation`, `user-invocable`, `argument-hint`) into spec `metadata`, folds `when_to_use` into the spec `description`, and converts cross-skill links into plain mentions. Every source skill needs a `when_to_use` line, the `metadata.internal: true` block (it keeps skills.sh from offering the raw sources), and a place in one of the skills.sh sections in `bin/agent-skills-groups.ts`. **Never edit `Anglesite/agent-skills` by hand** — edit `skills/` here. CI (`.github/workflows/test.yml`) fails if the export builds with warnings. See `docs/dev/agent-skills.md` for the full contract and known limitations.
 
 ## CI/CD
 
