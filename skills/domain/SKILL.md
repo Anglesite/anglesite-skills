@@ -3,7 +3,7 @@ name: domain
 description: "Manage DNS records: email, Bluesky, verification"
 when_to_use: "Use when the owner needs to add or change DNS records — custom email, Bluesky handle verification, Google or other site verification, or other domain settings."
 argument-hint: "[email, bluesky, or service name]"
-allowed-tools: Bash(curl *), Write, Read, mcp__cloudflare__search_cloudflare_documentation
+allowed-tools: Bash(npm run ai-cf *), Write, Read, mcp__cloudflare__search_cloudflare_documentation
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -34,9 +34,9 @@ Read `CF_PROJECT_NAME` from `.site-config` to identify the Cloudflare project.
 
 ## Cloudflare API access
 
-All DNS operations use the Cloudflare API with a scoped API token.
+All DNS operations go through `npm run ai-cf`, which calls the Cloudflare API with the scoped token in `.env`. It reads `CF_API_TOKEN` itself and fills `{KEY}` placeholders such as `{CF_ZONE_ID}` and `{SITE_DOMAIN}` from `.env` and `.site-config` — type the placeholders literally. Each command stands alone; never use shell variables, `curl`, or `jq`. It prints the JSON response and exits non-zero when Cloudflare reports an error.
 
-Read `CF_API_TOKEN` from `.env`. If not set, the owner needs to create one (one-time setup):
+Run `npm run ai-cf -- status` to see which keys are set in `.env` (it never prints values). If `CF_API_TOKEN` is missing, the owner needs to create one (one-time setup):
 
 Tell the owner: "To manage your domain's DNS records, I need a Cloudflare API token. I'll walk you through creating one — it takes about 30 seconds."
 
@@ -51,15 +51,13 @@ Walk them through:
 
 Save the token to `.env` using the **Write tool** (update or create the file, adding `CF_API_TOKEN=the-token-value`). **Never save API tokens to `.site-config`** — that file is committed to git. `.env` is gitignored and stays local.
 
-Then get the zone ID:
+Then, if `status` shows `CF_ZONE_ID: missing`, look it up and save it:
 
 ```sh
-CF_API_TOKEN=$(grep CF_API_TOKEN .env | cut -d= -f2)
-CF_ZONE_ID=$(curl -s "https://api.cloudflare.com/client/v4/zones?name=SITE_DOMAIN" \
-  -H "Authorization: Bearer $CF_API_TOKEN" | jq -r '.result[0].id')
+npm run ai-cf -- GET "/zones?name={SITE_DOMAIN}" --save CF_ZONE_ID=result.0.id
 ```
 
-Replace `SITE_DOMAIN` with the root domain (no `www.`). If the zone ID comes back null, the token may be invalid or the domain not yet active on Cloudflare.
+`SITE_DOMAIN` in `.site-config` must be the root domain (no `www.`). If the command reports "Nothing to save", the token may be invalid or the domain not yet active on Cloudflare.
 
 ## Proactive: Bluesky handle verification
 
@@ -83,7 +81,7 @@ For email setup (business mailboxes at the owner's domain), invoke the email ski
 
 Read and follow `${CLAUDE_PLUGIN_ROOT}/skills/email/SKILL.md`
 
-The email skill expects the Cloudflare API context (`CF_API_TOKEN`, `CF_ZONE_ID`) to already be available. Ensure the Cloudflare API access section above has been completed before invoking it.
+The email skill expects `CF_API_TOKEN` and `CF_ZONE_ID` to already be in `.env`. Ensure the Cloudflare API access section above has been completed before invoking it.
 
 ### Bluesky verification
 
@@ -94,10 +92,7 @@ To verify a custom domain as their Bluesky handle:
 3. Tell the owner: "I'm adding a verification record to your domain so Bluesky knows it's yours."
 4. Add the TXT record:
    ```sh
-   curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
-     -X POST -H "Authorization: Bearer $CF_API_TOKEN" \
-     -H "Content-Type: application/json" \
-     --data '{"type":"TXT","name":"_atproto","content":"did=did:plc:VALUE","ttl":1,"proxied":false}'
+   npm run ai-cf -- POST "/zones/{CF_ZONE_ID}/dns_records" '{"type":"TXT","name":"_atproto","content":"did=did:plc:VALUE","ttl":1,"proxied":false}'
    ```
 5. Confirm: "Done — I added the verification record. Go back to Bluesky and click 'Verify DNS Record'. Once verified, your Bluesky handle will be your domain name — people will see @yourdomain.com instead of @user.bsky.social."
 6. After verification succeeds, save `BLUESKY_HANDLE=@SITE_DOMAIN` to `.site-config` using the **Write tool**.
@@ -126,11 +121,10 @@ For any other service that needs DNS records:
 If the owner wants to see what's currently set up:
 
 ```sh
-curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records?per_page=100" \
-  -H "Authorization: Bearer $CF_API_TOKEN" | jq -r '.result[] | "\(.type)\t\(.name)\t\(.content)\t(proxied: \(.proxied))"'
+npm run ai-cf -- GET "/zones/{CF_ZONE_ID}/dns_records?per_page=100"
 ```
 
-Translate the output into plain English. Example: "Your domain has 5 DNS records: your website address (www), two email routing records, a spam prevention record, and your Bluesky verification."
+Each entry in `result` has `id`, `type`, `name`, `content`, and `proxied`. Translate the output into plain English. Example: "Your domain has 5 DNS records: your website address (www), two email routing records, a spam prevention record, and your Bluesky verification."
 
 ### Remove a record
 
@@ -140,8 +134,7 @@ If a record needs to be removed (e.g., switching email providers):
 2. Tell the owner what you're removing and why
 3. Delete it:
    ```sh
-   curl -s "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records/RECORD_ID" \
-     -X DELETE -H "Authorization: Bearer $CF_API_TOKEN"
+   npm run ai-cf -- DELETE "/zones/{CF_ZONE_ID}/dns_records/RECORD_ID"
    ```
 4. Confirm: "I removed [description]. Here's why: [reason]."
 

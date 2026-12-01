@@ -2,7 +2,7 @@
 name: stats
 description: "Show site analytics in plain language"
 when_to_use: "Use when the owner asks how many visitors they get, which pages are popular, where traffic comes from, or how the site is doing."
-allowed-tools: Bash(curl *), Bash(grep *), Bash(git log *), Bash(cat perf-trend.json), Write, Edit, Read, Glob
+allowed-tools: Bash(npm run ai-cf *), Bash(grep *), Bash(git log *), Bash(cat perf-trend.json), Write, Edit, Read, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -69,15 +69,21 @@ Free Cloudflare accounts include 10M Analytics Engine writes per month and a 30-
 
 ## Step 0 — Check prerequisites
 
-Read `.env` for `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_WEB_ANALYTICS_SITE_TAG`, and (optional) `CF_ZONE_ID`. The scaffolded project ships a `.env.example` that lists these keys with comments — copy or create `.env` from it on first run if it doesn't exist yet.
+Every Cloudflare call in this skill goes through `npm run ai-cf`. It reads `CF_API_TOKEN` from `.env` itself and fills `{KEY}` placeholders (`{CF_ACCOUNT_ID}`, `{CF_ZONE_ID}`, `{SITE_DOMAIN}`, `{CF_WEB_ANALYTICS_TOKEN}`) from `.env` and `.site-config` — type the placeholders literally, run one command per invocation, and never use shell variables, `curl`, or `jq`. It prints the response and exits non-zero when Cloudflare reports an error. **Do not open `.env` with the Read tool** — that would put the token in the conversation. To see which keys are set (never their values):
 
-Also read `.site-config` for `CF_WEB_ANALYTICS_TOKEN`. This is the public beacon token (the same value as `CF_WEB_ANALYTICS_SITE_TAG`, just stored in the committed config so the layouts can inject the beacon at build time). It is safe to commit — every visitor sees it in the page HTML anyway.
+```sh
+npm run ai-cf -- status
+```
 
-`/anglesite:deploy` wires this up on the first deploy, so on a freshly deployed site the value should already be present. If it is missing — typically on sites deployed before the deploy skill handled this, or if the owner skipped that step — the site is currently not reporting any beacon hits. This skill will walk the owner through enabling Web Analytics below as a fallback, then fall back to zone HTTP if that isn't possible either. If `CF_WEB_ANALYTICS_TOKEN` is in `.site-config` but `CF_WEB_ANALYTICS_SITE_TAG` is missing from `.env`, just copy the value across — they're the same token, split across two files only because `.site-config` is committed and `.env` isn't.
+It reports `CF_API_TOKEN`, `CF_ACCOUNT_ID`, and `CF_ZONE_ID` (optional). The scaffolded project ships a `.env.example` that lists these keys with comments.
+
+Also read `.site-config` for `CF_WEB_ANALYTICS_TOKEN`. This is the Web Analytics site tag: the public beacon token the layouts inject at build time, and the `siteTag` the RUM queries below filter on. It is safe to commit — every visitor sees it in the page HTML anyway.
+
+`/anglesite:deploy` wires this up on the first deploy, so on a freshly deployed site the value should already be present. If it is missing — typically on sites deployed before the deploy skill handled this, or if the owner skipped that step — the site is currently not reporting any beacon hits. This skill will walk the owner through enabling Web Analytics below as a fallback, then fall back to zone HTTP if that isn't possible either.
 
 ### Token creation (one-time)
 
-If `CF_API_TOKEN` is missing, guide the owner through creating one:
+If `status` shows `CF_API_TOKEN: missing`, guide the owner through creating one:
 
 1. Tell them: "To see your analytics, I need a Cloudflare API token. Let's create one — it takes about a minute. We'll add three permissions so the token covers traffic (Web Analytics or proxied DNS) and conversions (form submits, signups)."
 2. Open: `https://dash.cloudflare.com/profile/api-tokens`
@@ -92,47 +98,33 @@ If `CF_API_TOKEN` is missing, guide the owner through creating one:
 8. Click "Continue to summary" → "Create Token"
 9. Copy the token, then open `.env` in your editor and add the line `CF_API_TOKEN=<paste-token-here>`. Save the file and tell me when done. **Do not paste the token into chat** — it would end up in the conversation transcript. `.env` is gitignored and stays local.
 
-If `.env` doesn't exist yet, the owner can copy it from `.env.example` first. **Never save API tokens to `.site-config`** — that file is committed to git. Read the file with the Read tool on the next turn to pick up the token; never write the token value yourself.
+If `.env` doesn't exist yet, the owner can copy it from `.env.example` first. **Never save API tokens to `.site-config`** — that file is committed to git. When they say it's saved, re-run `npm run ai-cf -- status` to confirm; never read or write the token value yourself.
 
 If the owner created an older token with only **Zone → Analytics → Read** (the original version of this skill recommended that), they may see "Account → Analytics" errors below. If the token is missing **Account → Analytics Engine → Read**, the conversions section will return an `authz` error — surface a one-line note ("Add Account → Analytics Engine → Read to your token to see conversion numbers") and skip the section. Have them either edit the existing token to add the missing permissions, or create a new one.
 
 ### Account ID
 
-If `CF_ACCOUNT_ID` is missing, fetch it:
+If `CF_ACCOUNT_ID` is missing, fetch it and save it to `.env` in one step:
 
 ```sh
-CF_API_TOKEN=$(grep CF_API_TOKEN .env | cut -d= -f2)
-```
-
-```sh
-curl -s "https://api.cloudflare.com/client/v4/accounts" \
-  -H "Authorization: Bearer $CF_API_TOKEN" | jq -r '.result[0].id'
+npm run ai-cf -- GET /accounts --save CF_ACCOUNT_ID=result.0.id
 ```
 
 If the API returns an `authz` error or an empty result, the token lacks account-level access — guide the owner to recreate it with Account → Analytics → Read (above).
 
-Save to `.env` as `CF_ACCOUNT_ID=account-id`.
-
 ### Web Analytics site tag
 
-If `CF_WEB_ANALYTICS_SITE_TAG` is missing from `.env` but `CF_WEB_ANALYTICS_TOKEN` is set in `.site-config`, copy the value over (they're the same token) and move on — no API lookup needed.
+If `CF_WEB_ANALYTICS_TOKEN` is set in `.site-config`, move on — no API lookup needed.
 
-Otherwise (both missing), Web Analytics hasn't been wired up yet. The fast path is `/anglesite:deploy`, which wires this up automatically on the first deploy. If the owner would rather wire it up right here without redeploying, list the account's Web Analytics sites and pick the one whose host matches `SITE_DOMAIN` (or, if no custom domain is set yet, the `*.workers.dev` preview hostname).
-
-```sh
-CF_API_TOKEN=$(grep CF_API_TOKEN .env | cut -d= -f2)
-CF_ACCOUNT_ID=$(grep CF_ACCOUNT_ID .env | cut -d= -f2)
-SITE_DOMAIN=$(grep SITE_DOMAIN .site-config | cut -d= -f2)
-```
+Otherwise Web Analytics hasn't been wired up yet. The fast path is `/anglesite:deploy`, which wires this up automatically on the first deploy. If the owner would rather wire it up right here without redeploying, list the account's Web Analytics sites and pick the one whose host matches `SITE_DOMAIN` (or, if no custom domain is set yet, the `*.workers.dev` preview hostname).
 
 ```sh
-curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/rum/site_info/list" \
-  -H "Authorization: Bearer $CF_API_TOKEN" | jq -r --arg host "$SITE_DOMAIN" '.result[] | select(.host == $host) | .site_tag'
+npm run ai-cf -- GET "/accounts/{CF_ACCOUNT_ID}/rum/site_info/list"
 ```
 
-If the response is empty, Web Analytics isn't enabled for this site yet. Tell the owner: "Cloudflare Web Analytics isn't enabled for your site yet. Open `https://dash.cloudflare.com/?to=/:account/web-analytics`, click 'Add a site', enter your site's hostname (`SITE_DOMAIN` or your `*.workers.dev` preview), and re-run `/anglesite:stats`. The beacon snippet itself is already wired into your Astro layouts — we just need the token." Do not proceed with RUM in this case — fall through to zone HTTP if available.
+Find the entry in `result` whose `host` matches and take its `site_tag`. If there is no match, Web Analytics isn't enabled for this site yet. Tell the owner: "Cloudflare Web Analytics isn't enabled for your site yet. Open `https://dash.cloudflare.com/?to=/:account/web-analytics`, click 'Add a site', enter your site's hostname (`SITE_DOMAIN` or your `*.workers.dev` preview), and re-run `/anglesite:stats`. The beacon snippet itself is already wired into your Astro layouts — we just need the token." Do not proceed with RUM in this case — fall through to zone HTTP if available.
 
-Save the site tag to `.env` as `CF_WEB_ANALYTICS_SITE_TAG=tag-value`, and **also** to `.site-config` as `CF_WEB_ANALYTICS_TOKEN=tag-value`. The layouts (`BaseLayout.astro`, `KioskLayout.astro`, `ImmersiveLayout.astro`) read `CF_WEB_ANALYTICS_TOKEN` at build time and inject `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"…"}'></script>` into the `<head>` — without the token, no real-browser hits reach the RUM dataset. Use the **Edit** or **Write** tool to update `.site-config` — the value is public and safe to commit.
+Save the site tag to `.site-config` as `CF_WEB_ANALYTICS_TOKEN=tag-value`. The layouts (`BaseLayout.astro`, `KioskLayout.astro`, `ImmersiveLayout.astro`) read `CF_WEB_ANALYTICS_TOKEN` at build time and inject `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"…"}'></script>` into the `<head>` — without the token, no real-browser hits reach the RUM dataset. Use the **Edit** or **Write** tool to update `.site-config` — the value is public and safe to commit.
 
 After saving the token, remind the owner: "Your next deploy will start sending real-browser hits to Cloudflare. The numbers below will look thin until traffic builds up — usually a day or two."
 
@@ -141,19 +133,16 @@ After saving the token, remind the owner: "Your next deploy will start sending r
 If `CF_ZONE_ID` is missing, fetch it (only needed if the site uses proxied DNS on Cloudflare):
 
 ```sh
-curl -s "https://api.cloudflare.com/client/v4/zones?name=$SITE_DOMAIN" \
-  -H "Authorization: Bearer $CF_API_TOKEN" | jq -r '.result[0].id'
+npm run ai-cf -- GET "/zones?name={SITE_DOMAIN}" --save CF_ZONE_ID=result.0.id
 ```
 
-If empty, the domain isn't a Cloudflare-managed zone. That's fine — Web Analytics RUM doesn't need a zone. Skip this step.
-
-Save to `.env` as `CF_ZONE_ID=zone-id` if present.
+If it reports "Nothing to save", the domain isn't a Cloudflare-managed zone. That's fine — Web Analytics RUM doesn't need a zone. Skip this step.
 
 ## Step 1 — Choose the data source
 
 Determine which dataset to query. In order of preference:
 
-1. **Web Analytics RUM** — use this if `CF_WEB_ANALYTICS_SITE_TAG` and `CF_ACCOUNT_ID` are both set.
+1. **Web Analytics RUM** — use this if `CF_WEB_ANALYTICS_TOKEN` (in `.site-config`) and `CF_ACCOUNT_ID` are both set.
 2. **Zone HTTP analytics** — fall back to this if RUM is unavailable and `CF_ZONE_ID` is set.
 3. **Neither available** — explain to the owner: "I couldn't reach either Cloudflare analytics dataset. Either Web Analytics isn't enabled for your site yet, the beacon token isn't wired into `.site-config`, or the API token is missing the right permission. Run `/anglesite:check` and revisit Step 0 above."
 
@@ -165,21 +154,12 @@ Skip this section if `STATS_SOURCE` is `zone-http`.
 
 The Web Analytics RUM dataset is the JS-beacon source: each row corresponds to a beacon hit from a real browser. It does **not** double-count bots, asset requests, or non-HTML responses, so the page-view counts come out clean without a content-type filter.
 
-```sh
-CF_API_TOKEN=$(grep CF_API_TOKEN .env | cut -d= -f2)
-CF_ACCOUNT_ID=$(grep CF_ACCOUNT_ID .env | cut -d= -f2)
-CF_WEB_ANALYTICS_SITE_TAG=$(grep CF_WEB_ANALYTICS_SITE_TAG .env | cut -d= -f2)
-```
-
 ### Query A (RUM) — weekly comparison (last 14 days, daily roll-ups)
 
 Replace `DATE_START_PREV` with 14 days ago and `DATE_END_CURR` with today (ISO `YYYY-MM-DD`).
 
 ```sh
-curl -s "https://api.cloudflare.com/client/v4/graphql" \
-  -H "Authorization: Bearer $CF_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data '{"query":"{ viewer { accounts(filter: {accountTag: \"'$CF_ACCOUNT_ID'\"}) { rumPageloadEventsAdaptiveGroups(filter: {siteTag: \"'$CF_WEB_ANALYTICS_SITE_TAG'\", date_geq: \"DATE_START_PREV\", date_leq: \"DATE_END_CURR\"}, limit: 14, orderBy: [date_ASC]) { count sum { visits } dimensions { date } } } } }"}'
+npm run ai-cf -- POST /graphql '{"query":"{ viewer { accounts(filter: {accountTag: \"{CF_ACCOUNT_ID}\"}) { rumPageloadEventsAdaptiveGroups(filter: {siteTag: \"{CF_WEB_ANALYTICS_TOKEN}\", date_geq: \"DATE_START_PREV\", date_leq: \"DATE_END_CURR\"}, limit: 14, orderBy: [date_ASC]) { count sum { visits } dimensions { date } } } } }"}'
 ```
 
 `count` is page views (beacon hits). `sum.visits` is sessions (≈ unique visitors for a week-long window). Split rows by date: `date >= today - 7` is the current week; the earlier 7 are the previous week.
@@ -187,10 +167,7 @@ curl -s "https://api.cloudflare.com/client/v4/graphql" \
 ### Query B (RUM) — top paths (last 7 days)
 
 ```sh
-curl -s "https://api.cloudflare.com/client/v4/graphql" \
-  -H "Authorization: Bearer $CF_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data '{"query":"{ viewer { accounts(filter: {accountTag: \"'$CF_ACCOUNT_ID'\"}) { rumPageloadEventsAdaptiveGroups(filter: {siteTag: \"'$CF_WEB_ANALYTICS_SITE_TAG'\", date_geq: \"DATE_START_CURR\", date_leq: \"DATE_END_CURR\"}, limit: 100, orderBy: [count_DESC]) { count dimensions { requestPath } } } } }"}'
+npm run ai-cf -- POST /graphql '{"query":"{ viewer { accounts(filter: {accountTag: \"{CF_ACCOUNT_ID}\"}) { rumPageloadEventsAdaptiveGroups(filter: {siteTag: \"{CF_WEB_ANALYTICS_TOKEN}\", date_geq: \"DATE_START_CURR\", date_leq: \"DATE_END_CURR\"}, limit: 100, orderBy: [count_DESC]) { count dimensions { requestPath } } } } }"}'
 ```
 
 Replace `DATE_START_CURR` with 7 days ago and `DATE_END_CURR` with today.
@@ -200,10 +177,7 @@ Replace `DATE_START_CURR` with 7 days ago and `DATE_END_CURR` with today.
 These dimensions are part of the standard Web Analytics RUM dataset on the free plan. If the response returns an `authz` error, skip the section.
 
 ```sh
-curl -s "https://api.cloudflare.com/client/v4/graphql" \
-  -H "Authorization: Bearer $CF_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data '{"query":"{ viewer { accounts(filter: {accountTag: \"'$CF_ACCOUNT_ID'\"}) { rumPageloadEventsAdaptiveGroups(filter: {siteTag: \"'$CF_WEB_ANALYTICS_SITE_TAG'\", date_geq: \"DATE_START_CURR\", date_leq: \"DATE_END_CURR\"}, limit: 50, orderBy: [count_DESC]) { count dimensions { refererHost deviceType } } } } }"}'
+npm run ai-cf -- POST /graphql '{"query":"{ viewer { accounts(filter: {accountTag: \"{CF_ACCOUNT_ID}\"}) { rumPageloadEventsAdaptiveGroups(filter: {siteTag: \"{CF_WEB_ANALYTICS_TOKEN}\", date_geq: \"DATE_START_CURR\", date_leq: \"DATE_END_CURR\"}, limit: 50, orderBy: [count_DESC]) { count dimensions { refererHost deviceType } } } } }"}'
 ```
 
 ### Graceful degradation (RUM)
@@ -224,18 +198,10 @@ Always run this section in addition to Step 2A or 2B — conversions are an inde
 
 The `anglesite_events` dataset lives in Cloudflare Analytics Engine and is queried via the **Analytics Engine SQL API**, not the GraphQL endpoint that the traffic queries use. Cloudflare's `workersAnalyticsEngineAdaptiveGroups` GraphQL field only covers Cloudflare-owned datasets — custom datasets written from your helper Workers are reachable only over SQL. The schema for `anglesite_events` is documented at the top of this file under "The `anglesite_events` dataset". The SQL surface is ClickHouse-flavored; the raw SQL goes in the POST body and the response is a JSON envelope shaped `{"meta": [...], "data": [...], "rows": N, "rows_before_limit_at_least": N}` when the query ends with `FORMAT JSON`.
 
-```sh
-CF_API_TOKEN=$(grep CF_API_TOKEN .env | cut -d= -f2)
-CF_ACCOUNT_ID=$(grep CF_ACCOUNT_ID .env | cut -d= -f2)
-SITE_DOMAIN=$(grep SITE_DOMAIN .site-config | cut -d= -f2)
-```
-
 ### Query D (events) — conversions by worker and outcome (last 14 days, daily roll-ups)
 
 ```sh
-curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/analytics_engine/sql" \
-  -H "Authorization: Bearer $CF_API_TOKEN" \
-  --data-binary "SELECT blob1 AS worker, blob2 AS event_type, blob3 AS form, blob4 AS outcome, SUM(_sample_interval) AS events, toDate(timestamp) AS day FROM anglesite_events WHERE index1 = '$SITE_DOMAIN' AND timestamp >= now() - INTERVAL '14' DAY GROUP BY day, worker, event_type, form, outcome ORDER BY day ASC FORMAT JSON"
+npm run ai-cf -- POST "/accounts/{CF_ACCOUNT_ID}/analytics_engine/sql" "SELECT blob1 AS worker, blob2 AS event_type, blob3 AS form, blob4 AS outcome, SUM(_sample_interval) AS events, toDate(timestamp) AS day FROM anglesite_events WHERE index1 = '{SITE_DOMAIN}' AND timestamp >= now() - INTERVAL '14' DAY GROUP BY day, worker, event_type, form, outcome ORDER BY day ASC FORMAT JSON"
 ```
 
 Each row in the response's `.data[]` array has `worker`, `event_type`, `form`, `outcome`, `events`, and `day` fields. `events` is the count weighted for sampling (`SUM(_sample_interval)`) — use it when extrapolating to a real total. For SMB-scale traffic the sampling-weighted count and the raw row count are usually identical.
@@ -243,9 +209,7 @@ Each row in the response's `.data[]` array has `worker`, `event_type`, `form`, `
 ### Query E (events) — totals by form (last 7 days)
 
 ```sh
-curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/analytics_engine/sql" \
-  -H "Authorization: Bearer $CF_API_TOKEN" \
-  --data-binary "SELECT blob1 AS worker, blob2 AS event_type, blob3 AS form, blob4 AS outcome, SUM(_sample_interval) AS events FROM anglesite_events WHERE index1 = '$SITE_DOMAIN' AND timestamp >= now() - INTERVAL '7' DAY GROUP BY worker, event_type, form, outcome ORDER BY events DESC LIMIT 200 FORMAT JSON"
+npm run ai-cf -- POST "/accounts/{CF_ACCOUNT_ID}/analytics_engine/sql" "SELECT blob1 AS worker, blob2 AS event_type, blob3 AS form, blob4 AS outcome, SUM(_sample_interval) AS events FROM anglesite_events WHERE index1 = '{SITE_DOMAIN}' AND timestamp >= now() - INTERVAL '7' DAY GROUP BY worker, event_type, form, outcome ORDER BY events DESC LIMIT 200 FORMAT JSON"
 ```
 
 ### Graceful degradation (events)
