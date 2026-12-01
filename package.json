@@ -30,9 +30,9 @@
     "@modelcontextprotocol/client": "^2.0.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@types/semver": "^7.7.1",
-    "html-validate": "^10.11.2",
+    "html-validate": "^11.24.0",
     "jsdom": "^29.1.1",
-    "markdownlint-cli2": "^0.22.0",
+    "markdownlint-cli2": "^0.24.2",
     "microformats-parser": "^2.0.4",
     "robots-parser": "^3.0.1",
     "schema-dts": "^2.0.0",
@@ -40,7 +40,7 @@
     "stylelint": "^17.6.0",
     "stylelint-declaration-strict-value": "^1.11.1",
     "tsx": "^4.21.0",
-    "vitest": "^3.1.1"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22"
@@ -60,6 +60,9 @@
     "esbuild@0.28.1": true,
     "fsevents@2.3.2": true,
     "fsevents@2.3.3": true,
-    "sharp@0.35.3": true
+    "sharp@0.35.6": true
+  },
+  "overrides": {
+    "katex": "^0.19.1"
   }
 }
