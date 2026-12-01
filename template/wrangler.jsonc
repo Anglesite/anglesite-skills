@@ -25,16 +25,32 @@
   },
 
   // IndieWeb bindings — provisioned by /anglesite:indieweb.
-  // Each is optional; site-entry.js gates on binding presence.
-  // Database IDs are written by the skill after D1/R2 creation.
+  // The D1, R2, and Queue blocks below ship commented out: Wrangler rejects an
+  // empty `database_id` / `bucket_name` (the build fails), and a deploy fails
+  // when a bound queue doesn't exist yet. /anglesite:indieweb creates the
+  // resources, then uncomments each block it provisioned and fills in the ids.
+  // site-entry.js gates every endpoint on binding presence, so a site that
+  // never runs the skill simply serves none of them.
   // WEBMENTION_INBOX is the D1 binding @dwk/webmention reads its inbox from.
-  "d1_databases": [
-    { "binding": "AUTH_DB",          "database_name": "indieauth",   "database_id": "" },
-    { "binding": "MICROPUB_DB",      "database_name": "micropub",    "database_id": "" },
-    { "binding": "WEBMENTION_INBOX", "database_name": "webmention",  "database_id": "" },
-    { "binding": "OWNER_AUTH_DB",    "database_name": "owner-auth",  "database_id": "" }
-  ],
-  // Passkey owner-auth (IndieAuth) — provisioned by /anglesite:indieweb.
+  // "d1_databases": [
+  //   { "binding": "AUTH_DB",          "database_name": "indieauth",   "database_id": "REPLACE_WITH_INDIEWEB_AUTH_DB_ID" },
+  //   { "binding": "MICROPUB_DB",      "database_name": "micropub",    "database_id": "REPLACE_WITH_INDIEWEB_MICROPUB_DB_ID" },
+  //   { "binding": "WEBMENTION_INBOX", "database_name": "webmention",  "database_id": "REPLACE_WITH_INDIEWEB_WEBMENTION_DB_ID" },
+  //   { "binding": "OWNER_AUTH_DB",    "database_name": "owner-auth",  "database_id": "REPLACE_WITH_INDIEWEB_OWNER_AUTH_DB_ID" }
+  // ],
+  // "r2_buckets": [
+  //   { "binding": "MEDIA", "bucket_name": "micropub-media" }
+  // ],
+  // "queues": {
+  //   "consumers": [
+  //     { "queue": "webmention-queue", "max_batch_size": 10, "max_retries": 3 }
+  //   ],
+  //   "producers": [
+  //     { "binding": "WEBMENTION_QUEUE", "queue": "webmention-queue" }
+  //   ]
+  // },
+  // Passkey owner-auth (IndieAuth). Needs no provisioning — the Durable Object
+  // is created by the migration below on first deploy.
   // WebAuthnObject (from @dwk/webauthn, re-exported by worker/site-entry.js) owns
   // challenge state + credential records. First Durable Object in the template.
   "durable_objects": {
@@ -43,17 +59,6 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["WebAuthnObject"] }
   ],
-  "r2_buckets": [
-    { "binding": "MEDIA", "bucket_name": "" }
-  ],
-  "queues": {
-    "consumers": [
-      { "queue": "webmention-queue", "max_batch_size": 10, "max_retries": 3 }
-    ],
-    "producers": [
-      { "binding": "WEBMENTION_QUEUE", "queue": "webmention-queue" }
-    ]
-  },
   "triggers": {
     "crons": ["0 */6 * * *"]
   }
