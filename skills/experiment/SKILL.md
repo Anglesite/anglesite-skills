@@ -176,7 +176,7 @@ Pick a short id for the test (lowercase letters, digits, hyphens — e.g. `homep
    ]
    ```
 
-   `page` is the path of the page under test with no trailing slash (`/` for the homepage). `control` is always first. `metric` must equal the `data-experiment-goal` value. Only one active experiment per page.
+   `page` is the path of the page under test with no trailing slash (`/` for the homepage). `control` is always first. `metric` must equal the `data-experiment-goal` value. Only one active experiment per page. Don't test a members-only page (one listed in `worker/_premium-routes.json`) — pick a public page instead.
 
 4. **Check it** — this validates the file and confirms every variant page exists:
 
@@ -233,6 +233,7 @@ It prints visitors and goal completions per version, a plain-language comparison
 
 - **`Early read`** in the output means fewer than 100 visitors have seen a version. Share the numbers, but don't recommend a decision.
 - **`Warning: the traffic split does not match`** is a sample ratio mismatch — usually a technical problem (a caching layer, a bot hammering one page). Tell the owner the numbers can't be trusted yet and investigate before acting.
+- Conversions are counted once per visitor per day, however many times they click or submit.
 - **`no-data`** after the site has had real visits: run `npm run ai-experiment -- verify` to confirm routing is still live.
 
 ## Step 5 — Promote or discard
@@ -255,7 +256,11 @@ Act when the verdict names a winner (95% confidence), or when the owner decides.
    - *Variant won:* apply the winning copy to the page under test.
    - *Control won or inconclusive:* leave the page's content as it is.
 
-   In both cases delete `src/pages/ab/<id>/`, and remove the `data-experiment-goal` attribute and the beacon `<script>` unless another active experiment uses them.
+   In both cases remove the `data-experiment-goal` attribute and the beacon `<script>` unless another active experiment uses them, then delete the variant pages:
+
+   ```sh
+   npm run ai-experiment -- cleanup homepage-hero
+   ```
 
 4. **Build** with `npm run build`, then **deploy** by following `${CLAUDE_PLUGIN_ROOT}/skills/deploy/SKILL.md`.
 
@@ -268,7 +273,7 @@ Tell the owner, as fits:
 
 ## Privacy and compliance
 
-- Variant assignment cookie is first-party, session-scoped, contains no PII
+- Variant assignment cookie is first-party, lasts 30 days, and holds only the version name — no PII
 - The conversion beacon posts only the goal name to the site's own `/ab/event` — no identifier, no third party
 - No data sent to third-party servers
 - All event data stored in the owner's Cloudflare account (Analytics Engine); outcomes are stored in the site's own repository

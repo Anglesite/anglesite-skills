@@ -285,6 +285,7 @@ describe("validateExperiments", () => {
     [{ weights: [0.5, 0.6] }, /add up to 1/],
     [{ weights: [1, 0] }, /one positive number per variant/],
     [{ metric: "Contact Form" }, /metric must be/],
+    [{ metric: "impression" }, /reserved for counting visitors/],
     [{ active: "yes" }, /active must be true or false/],
   ])("rejects %j", (override, message) => {
     const { experiments, errors } = validateExperiments([{ ...valid, ...override }]);

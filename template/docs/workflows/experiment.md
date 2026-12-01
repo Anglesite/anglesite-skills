@@ -50,10 +50,11 @@ A conversion is counted when a visitor uses the element marked `data-experiment-
 | `npm run ai-experiment -- verify` | Confirms the live site is really showing each version |
 | `npm run ai-experiment -- results <test-id>` | Prints the current numbers in plain language |
 | `npm run ai-experiment -- conclude <test-id> --winner <version>` | Records the outcome and ends the test |
+| `npm run ai-experiment -- cleanup <test-id>` | Deletes a finished test's variant pages |
 
 ## Privacy
 
-- First-party cookie only (no third-party tracking)
+- First-party cookie only (no third-party tracking); it lasts 30 days and holds only the version name
 - Variant pages can't be opened directly and are left out of the sitemap
 - No PII collected or stored
 - All data stays in your Cloudflare account

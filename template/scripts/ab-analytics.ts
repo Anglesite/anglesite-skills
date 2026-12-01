@@ -56,8 +56,10 @@ function sanitizeId(value: string): string {
 
 /**
  * Build an Analytics Engine SQL query that counts events per variant and
- * event type for one experiment. Sums `_sample_interval` so the counts stay
- * correct if Cloudflare samples at high traffic volumes.
+ * event type for one experiment. `events` sums `_sample_interval` so it stays
+ * correct if Cloudflare samples at high traffic volumes; `sessions` counts
+ * distinct session labels (blob3), so one visitor reporting a goal many times
+ * is one conversion.
  * @param experimentId - The experiment ID to query
  * @param lookbackDays - Number of days to look back (default 14)
  * @returns SQL string for the Analytics Engine SQL API (JSON output)
@@ -71,7 +73,8 @@ export function buildConversionQuery(
   return `SELECT
   blob1 AS variant,
   blob2 AS event,
-  SUM(_sample_interval) AS events
+  SUM(_sample_interval) AS events,
+  count(DISTINCT blob3) AS sessions
 FROM anglesite_events
 WHERE index1 = '${safeId}'
   AND timestamp > NOW() - INTERVAL '${safeDays}' DAY
@@ -84,6 +87,8 @@ export interface EventCountRow {
   variant: string;
   event: string;
   events: number | string;
+  /** Distinct session labels among those events. */
+  sessions?: number | string;
 }
 
 /** Per-variant totals, in the experiment's own variant order. */
@@ -94,9 +99,10 @@ export interface VariantCounts {
 }
 
 /**
- * Fold query rows into per-variant totals. Only events named `metric` count
- * as conversions, and a visitor can convert at most once, so conversions are
- * capped at impressions. Variants with no rows report zeros.
+ * Fold query rows into per-variant totals. Impressions are events (one is
+ * written per assigned visitor). Conversions are distinct sessions that
+ * reported `metric` — not raw events — so repeat reports don't inflate the
+ * rate, and they are capped at impressions. Variants with no rows report zeros.
  * @param rows - `data` from the Analytics Engine SQL API response
  * @param variants - The experiment's variant names (control first)
  * @param metric - The experiment's goal name
@@ -107,15 +113,15 @@ export function tallyVariantCounts(
   metric: string,
 ): VariantCounts[] {
   return variants.map((name) => {
-    const count = (event: string) =>
+    const count = (event: string, column: "events" | "sessions") =>
       rows
         .filter((row) => row.variant === name && row.event === event)
-        .reduce((sum, row) => sum + (Number(row.events) || 0), 0);
-    const impressions = Math.round(count("impression"));
+        .reduce((sum, row) => sum + (Number(row[column] ?? row.events) || 0), 0);
+    const impressions = Math.round(count("impression", "events"));
     return {
       name,
       impressions,
-      conversions: Math.min(Math.round(count(metric)), impressions),
+      conversions: Math.min(Math.round(count(metric, "sessions")), impressions),
     };
   });
 }

@@ -136,7 +136,16 @@ export function resolveVariantPath(experimentId: string, variant: string): strin
  * @returns e.g. `src/pages/ab/homepage-hero/variant-a.astro`
  */
 export function variantSourcePath(experimentId: string, variant: string): string {
-  return `src/pages/ab/${experimentId}/${variant}.astro`;
+  return `${variantSourceDir(experimentId)}/${variant}.astro`;
+}
+
+/**
+ * The directory holding an experiment's variant pages, relative to the
+ * project root. `experimentId` must already match `NAME_PATTERN`.
+ * @returns e.g. `src/pages/ab/homepage-hero`
+ */
+export function variantSourceDir(experimentId: string): string {
+  return `src/pages/ab/${experimentId}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -208,6 +217,9 @@ export function validateExperiments(raw: unknown): {
     }
     if (typeof exp.metric !== "string" || !/^[a-z0-9-]{1,64}$/.test(exp.metric)) {
       fail("metric must be a short goal name using lowercase letters, digits, and hyphens");
+    }
+    if (exp.metric === "impression") {
+      fail('metric cannot be "impression" — that name is reserved for counting visitors');
     }
     if (typeof exp.active !== "boolean") fail("active must be true or false");
     if (exp.active === true && typeof exp.page === "string") {

@@ -13,6 +13,8 @@ import {
   probeAssignments,
   formatProbe,
   CHECK_USER_AGENT,
+  RUN_WORKER_FIRST,
+  resolveAccountId,
   type ProjectFiles,
 } from "../template/scripts/ab-cli.js";
 import type { ExperimentDefinition } from "../template/scripts/experiments.js";
@@ -61,6 +63,16 @@ describe("parseArgs", () => {
     expect(parseArgs(["conclude", "x", "--winner", "control", "--notes", "kept it"]).flags).toEqual(
       { winner: "control", notes: "kept it" },
     );
+  });
+
+  it("parses cleanup, which takes an id and no flags", () => {
+    expect(parseArgs(["cleanup", "homepage-hero"])).toEqual({
+      command: "cleanup",
+      id: "homepage-hero",
+      flags: {},
+    });
+    expect(() => parseArgs(["cleanup"])).toThrow(/Usage/);
+    expect(() => parseArgs(["cleanup", "x", "--winner", "control"])).toThrow(/Usage/);
   });
 
   it("rejects unknown commands, missing ids, unknown flags, and a missing winner", () => {
@@ -119,10 +131,22 @@ describe("checkSetup", () => {
   });
 
   it("flags a site whose Worker would never see page requests", () => {
-    const wrangler = provisionedFiles().wrangler!.replace(/"run_worker_first":.*\n/, "\n");
+    const wrangler = provisionedFiles().wrangler!.replace(
+      /"run_worker_first": \[[^\]]*\]/,
+      '"html_handling": "auto-trailing-slash"',
+    );
     const failing = checkSetup(provisionedFiles({ wrangler })).filter((check) => !check.ok);
     expect(failing).toHaveLength(1);
-    expect(failing[0].fix).toContain("run_worker_first");
+    expect(failing[0].fix).toContain(`"run_worker_first": ${RUN_WORKER_FIRST}`);
+  });
+
+  it("does not accept a run_worker_first list that leaves pages out", () => {
+    const wrangler = provisionedFiles().wrangler!.replace(
+      /"run_worker_first": \[[^\]]*\]/,
+      '"run_worker_first": ["/api/*"]',
+    );
+    const failing = checkSetup(provisionedFiles({ wrangler })).filter((check) => !check.ok);
+    expect(failing).toHaveLength(1);
   });
 
   it("flags files an older scaffold is missing, with the update skill as the fix", () => {
@@ -210,6 +234,24 @@ describe("lookbackDays", () => {
     expect(lookbackDays("2026-03-01", now, 7)).toBe(7);
     expect(lookbackDays("2026-03-01", now, 400)).toBe(90);
     expect(lookbackDays("2026-03-01", now, Number("x"))).toBe(22);
+  });
+});
+
+describe("resolveAccountId", () => {
+  it("prefers CF_ACCOUNT_ID from .env", () => {
+    expect(resolveAccountId("CF_ACCOUNT_ID=from-env", "CLOUDFLARE_ACCOUNT_ID=from-deploy")).toBe(
+      "from-env",
+    );
+  });
+
+  it("falls back to the id the deploy skill saved in .site-config", () => {
+    expect(resolveAccountId("CF_API_TOKEN=x", "SITE_NAME=Farm\nCLOUDFLARE_ACCOUNT_ID=from-deploy")).toBe(
+      "from-deploy",
+    );
+  });
+
+  it("is undefined when neither file has it", () => {
+    expect(resolveAccountId("", "SITE_NAME=Farm")).toBeUndefined();
   });
 });
 

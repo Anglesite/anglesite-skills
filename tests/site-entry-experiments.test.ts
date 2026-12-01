@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import worker from "../template/worker/site-entry.js";
 import { resolveVariantPath } from "../template/scripts/experiments.js";
-import { stripJsonc, CHECK_USER_AGENT } from "../template/scripts/ab-cli.js";
+import { stripJsonc, CHECK_USER_AGENT, RUN_WORKER_FIRST } from "../template/scripts/ab-cli.js";
 
 const experiment = {
   id: "homepage-hero",
@@ -33,6 +33,7 @@ function makeEnv(experiments: unknown = [experiment], overrides: Record<string, 
     ASSETS: {
       fetch: vi.fn(async (request: Request) => {
         const { pathname } = new URL(request.url);
+        if (pathname === "/ab/.not-found") return new Response("site 404", { status: 404 });
         return new Response(`asset:${pathname}`, { headers: { "content-type": "text/html" } });
       }),
     },
@@ -66,7 +67,7 @@ describe("variant assignment", () => {
     const res = await worker.fetch(page(), env, ctx);
     expect(await res.text()).toBe("asset:/");
     expect(res.headers.get("Set-Cookie")).toBe(
-      "exp_homepage-hero=control; Path=/; SameSite=Lax; HttpOnly; Secure",
+      "exp_homepage-hero=control; Path=/; Max-Age=2592000; SameSite=Lax; HttpOnly; Secure",
     );
     expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
@@ -227,40 +228,76 @@ describe("pages that must not be touched", () => {
 });
 
 describe("direct visits to variant pages", () => {
-  it.each(["/ab/homepage-hero/variant-a/", "/ab/homepage-hero/variant-a", "/ab/"])(
-    "answers 404 for %s without touching assets",
-    async (path) => {
-      const env = makeEnv();
-      const res = await worker.fetch(page(path), env, ctx);
-      expect(res.status).toBe(404);
-      expect(env.ASSETS.fetch).not.toHaveBeenCalled();
-    },
-  );
+  /** Every asset path the Worker asked for. */
+  const requested = (env: any) =>
+    env.ASSETS.fetch.mock.calls.map(([request]: [Request]) => new URL(request.url).pathname);
 
-  it("blocks them even on a site with no experiment bindings", async () => {
+  it.each([
+    "/ab/homepage-hero/variant-a/",
+    "/ab/homepage-hero/variant-a",
+    "/ab/homepage-hero/variant-a/index.html",
+    "/ab/",
+    "/ab",
+    // Spellings the asset layer could resolve to the same file.
+    "/%61b/homepage-hero/variant-a/",
+    "/%61%62/homepage-hero/variant-a/",
+    "/AB/homepage-hero/variant-a/",
+    "//ab/homepage-hero/variant-a/",
+    "/ab//homepage-hero/variant-a/",
+    "/%2Fab/homepage-hero/variant-a/",
+    "/%5Cab/homepage-hero/variant-a/",
+  ])("answers the site's own 404 for %s and never fetches the variant", async (path) => {
+    const env = makeEnv();
+    const res = await worker.fetch(page(path), env, ctx);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("site 404");
+    expect(requested(env)).toEqual(["/ab/.not-found"]);
+  });
+
+  it("blocks them on a site with no experiment bindings (variants may hold gated content)", async () => {
     const env = makeEnv([], { EXPERIMENTS: undefined, ANALYTICS: undefined });
-    expect((await worker.fetch(page("/ab/old-test/variant-a/"), env, ctx)).status).toBe(404);
+    const res = await worker.fetch(page("/ab/old-test/variant-a/"), env, ctx);
+    expect(res.status).toBe(404);
+    expect(requested(env)).toEqual(["/ab/.not-found"]);
+  });
+
+  it("does not let a malformed escape through", async () => {
+    const env = makeEnv();
+    const res = await worker.fetch(page("/ab/%E0%A4%A/variant-a/"), env, ctx);
+    expect(res.status).toBe(404);
   });
 
   it("leaves unrelated paths that merely start with /ab alone", async () => {
     const env = makeEnv();
     expect(await (await worker.fetch(page("/about"), env, ctx)).text()).toBe("asset:/about");
+    expect(await (await worker.fetch(page("/abc/"), env, ctx)).text()).toBe("asset:/abc/");
+    expect(await (await worker.fetch(page("/shop/ab/"), env, ctx)).text()).toBe("asset:/shop/ab/");
   });
 });
 
 describe("conversion beacon — POST /ab/event", () => {
-  function beacon(body: string, cookie?: string, method = "POST") {
+  const sameOrigin = { Origin: "https://example.com" };
+
+  function beacon(
+    body: string,
+    { cookie, method = "POST", headers = sameOrigin }: {
+      cookie?: string;
+      method?: string;
+      headers?: Record<string, string>;
+    } = {},
+  ) {
     return new Request("https://example.com/ab/event", {
       method,
-      headers: cookie ? { Cookie: cookie } : {},
+      headers: { ...headers, ...(cookie ? { Cookie: cookie } : {}) },
       body: method === "POST" ? body : undefined,
     });
   }
   const goal = JSON.stringify({ goal: "contact-form-submit" });
+  const assigned = "exp_homepage-hero=variant-a";
 
   it("credits the visitor's own variant", async () => {
     const env = makeEnv();
-    const res = await worker.fetch(beacon(goal, "exp_homepage-hero=variant-a"), env, ctx);
+    const res = await worker.fetch(beacon(goal, { cookie: assigned }), env, ctx);
     expect(res.status).toBe(204);
     expect(env.ANALYTICS.writeDataPoint).toHaveBeenCalledTimes(1);
     const point = env.ANALYTICS.writeDataPoint.mock.calls[0][0];
@@ -268,29 +305,82 @@ describe("conversion beacon — POST /ab/event", () => {
     expect(point.blobs.slice(0, 2)).toEqual(["variant-a", "contact-form-submit"]);
   });
 
-  it.each([
-    ["a visitor who was never assigned", goal, undefined],
-    ["a cookie naming an unknown variant", goal, "exp_homepage-hero=variant-z"],
-    ["a goal no experiment measures", JSON.stringify({ goal: "newsletter-signup" }), "exp_homepage-hero=variant-a"],
-    ["a goal that is not a plain name", JSON.stringify({ goal: "x'; DROP" }), "exp_homepage-hero=variant-a"],
-    ["a body that is not JSON", "goal=contact-form-submit", "exp_homepage-hero=variant-a"],
-  ])("records nothing for %s, and still answers 204", async (_name, body, cookie) => {
+  it("accepts a browser's Sec-Fetch-Site: same-origin", async () => {
     const env = makeEnv();
-    const res = await worker.fetch(beacon(body, cookie), env, ctx);
+    await worker.fetch(
+      beacon(goal, { cookie: assigned, headers: { "Sec-Fetch-Site": "same-origin" } }),
+      env,
+      ctx,
+    );
+    expect(env.ANALYTICS.writeDataPoint).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["no Origin or Sec-Fetch-Site header (a script, not a page)", {}],
+    ["another site's Origin", { Origin: "https://evil.example" }],
+    ["a cross-site fetch", { "Sec-Fetch-Site": "cross-site", Origin: "https://example.com" }],
+    ["a same-site (other subdomain) fetch", { "Sec-Fetch-Site": "same-site" }],
+  ])("records nothing for %s", async (_name, headers) => {
+    const env = makeEnv();
+    const res = await worker.fetch(beacon(goal, { cookie: assigned, headers }), env, ctx);
     expect(res.status).toBe(204);
     expect(env.ANALYTICS.writeDataPoint).not.toHaveBeenCalled();
   });
 
+  it("labels repeat reports from one connection identically, whatever the User-Agent", async () => {
+    const env = makeEnv();
+    for (const agent of ["Firefox", "curl/8", "anything else"]) {
+      await worker.fetch(
+        beacon(goal, {
+          cookie: assigned,
+          headers: { ...sameOrigin, "User-Agent": agent, "CF-Connecting-IP": "203.0.113.7" },
+        }),
+        env,
+        ctx,
+      );
+    }
+    const labels = env.ANALYTICS.writeDataPoint.mock.calls.map(([point]: any) => point.blobs[2]);
+    expect(new Set(labels).size).toBe(1);
+    await worker.fetch(
+      beacon(goal, { cookie: assigned, headers: { ...sameOrigin, "CF-Connecting-IP": "203.0.113.8" } }),
+      env,
+      ctx,
+    );
+    expect(env.ANALYTICS.writeDataPoint.mock.calls[3][0].blobs[2]).not.toBe(labels[0]);
+  });
+
+  it.each([
+    ["a visitor who was never assigned", goal, undefined],
+    ["a cookie naming an unknown variant", goal, "exp_homepage-hero=variant-z"],
+    ["a goal no experiment measures", JSON.stringify({ goal: "newsletter-signup" }), assigned],
+    ["a goal that is not a plain name", JSON.stringify({ goal: "x'; DROP" }), assigned],
+    ["a body that is not JSON", "goal=contact-form-submit", assigned],
+  ])("records nothing for %s, and still answers 204", async (_name, body, cookie) => {
+    const env = makeEnv();
+    const res = await worker.fetch(beacon(body, { cookie }), env, ctx);
+    expect(res.status).toBe(204);
+    expect(env.ANALYTICS.writeDataPoint).not.toHaveBeenCalled();
+  });
+
+  it("refuses an experiment whose goal is named like the impression event", async () => {
+    const env = makeEnv([{ ...experiment, metric: "impression" }]);
+    await worker.fetch(beacon(JSON.stringify({ goal: "impression" }), { cookie: assigned }), env, ctx);
+    expect(env.ANALYTICS.writeDataPoint).not.toHaveBeenCalled();
+    roll(0.99);
+    const res = await worker.fetch(page(), env, ctx);
+    expect(await res.text()).toBe("asset:/");
+  });
+
   it("records nothing once the experiment is inactive", async () => {
     const env = makeEnv([{ ...experiment, active: false }]);
-    await worker.fetch(beacon(goal, "exp_homepage-hero=variant-a"), env, ctx);
+    await worker.fetch(beacon(goal, { cookie: assigned }), env, ctx);
     expect(env.ANALYTICS.writeDataPoint).not.toHaveBeenCalled();
   });
 
   it("answers 204 without bindings and 405 for other methods", async () => {
     const bare = makeEnv([], { EXPERIMENTS: undefined, ANALYTICS: undefined });
     expect((await worker.fetch(beacon(goal), bare, ctx)).status).toBe(204);
-    const res = await worker.fetch(beacon("", undefined, "GET"), makeEnv(), ctx);
+    const res = await worker.fetch(beacon("", { method: "GET" }), makeEnv(), ctx);
     expect(res.status).toBe(405);
     expect(res.headers.get("Allow")).toBe("POST");
   });
@@ -299,9 +389,27 @@ describe("conversion beacon — POST /ab/event", () => {
 describe("template settings the routing depends on", () => {
   const template = (path: string) => readFileSync(resolve(__dirname, "../template", path), "utf-8");
 
-  it("runs the Worker in front of pages but not hashed build assets", () => {
-    const config = JSON.parse(stripJsonc(template("wrangler.jsonc")));
-    expect(config.assets.run_worker_first).toEqual(["/*", "!/_astro/*"]);
+  const runFirst: string[] = JSON.parse(stripJsonc(template("wrangler.jsonc"))).assets
+    .run_worker_first;
+
+  it("runs the Worker in front of pages", () => {
+    expect(runFirst).toContain("/*");
+    expect(runFirst).toEqual(JSON.parse(RUN_WORKER_FIRST));
+  });
+
+  it("serves static files without invoking the Worker (free-plan request limit)", () => {
+    for (const pattern of ["!/_astro/*", "!/images/*", "!/fonts/*", "!/pagefind/*", "!/*.png", "!/*.jpg", "!/*.css", "!/*.js", "!/*.woff2"]) {
+      expect(runFirst).toContain(pattern);
+    }
+    expect(runFirst.length).toBeLessThanOrEqual(100);
+  });
+
+  it("never excludes a path the Worker has to see", () => {
+    const excluded = runFirst.filter((pattern) => pattern.startsWith("!")).map((p) => p.slice(1));
+    // Each exclusion is a directory of static files or a static file extension.
+    for (const pattern of excluded) expect(pattern).toMatch(/^\/(_astro|images|fonts|pagefind)\/\*$|^\/\*\.[a-z0-9]+$/);
+    const extensions = excluded.filter((p) => p.startsWith("/*.")).map((p) => p.slice(2));
+    for (const blocked of [".html", ".json", ".xml", ".txt"]) expect(extensions).not.toContain(blocked);
   });
 
   it("ships the experiment bindings commented out, with a placeholder id", () => {
@@ -339,7 +447,8 @@ describe("/anglesite:update carries the settings to existing sites", () => {
   const row = (file: string) => skill.split("\n").find((line) => line.startsWith(`| \`${file}\` |`)) ?? "";
 
   it("merges run_worker_first into wrangler.jsonc without overwriting it", () => {
-    expect(row("wrangler.jsonc")).toContain('"run_worker_first": ["/*", "!/_astro/*"]');
+    expect(row("wrangler.jsonc")).toContain("run_worker_first");
+    expect(row("wrangler.jsonc")).toContain("${CLAUDE_PLUGIN_ROOT}/template/wrangler.jsonc");
     expect(row("wrangler.jsonc")).toContain("never overwrite");
   });
 

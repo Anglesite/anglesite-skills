@@ -6,6 +6,7 @@
  *   npm run ai-experiment -- verify [--url http://localhost:8787]
  *   npm run ai-experiment -- results <id> [--days N]
  *   npm run ai-experiment -- conclude <id> --winner <variant|control|inconclusive> [--notes "text"]
+ *   npm run ai-experiment -- cleanup <id>
  *
  * - `check` reports whether the site can run experiments (Worker runs in front
  *   of pages, bindings declared, variant pages present) and validates
@@ -16,8 +17,9 @@
  *   prints a plain-language summary. Reads `CF_API_TOKEN` and `CF_ACCOUNT_ID`
  *   from `.env` itself, so the token never appears in a command.
  * - `conclude` records the outcome in `experiments-history.json` and marks the
- *   experiment inactive in `experiments.json`. Publishing and cleanup stay
- *   with the skill.
+ *   experiment inactive in `experiments.json`. Publishing stays with the skill.
+ * - `cleanup` deletes a concluded experiment's variant pages
+ *   (`src/pages/ab/<id>/`). Refuses while the experiment is still active.
  *
  * Exit codes:
  *   0 — success
@@ -27,11 +29,12 @@
  * @module
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { readConfigFromString } from "./config.js";
 import {
   validateExperiments,
+  variantSourceDir,
   variantSourcePath,
   type ExperimentDefinition,
 } from "./experiments.js";
@@ -49,6 +52,12 @@ import {
 import { addOutcome, parseHistory, serializeHistory } from "./ab-outcomes.js";
 
 const API_BASE = "https://api.cloudflare.com/client/v4";
+/**
+ * The template's `assets.run_worker_first`: the Worker sees every page, while
+ * build output, images, fonts, the search index, and static file types are
+ * served directly (each Worker invocation counts toward the plan's request limit).
+ */
+export const RUN_WORKER_FIRST = JSON.stringify(["/*", "!/_astro/*", "!/images/*", "!/fonts/*", "!/pagefind/*", "!/*.css", "!/*.js", "!/*.png", "!/*.jpg", "!/*.jpeg", "!/*.gif", "!/*.webp", "!/*.avif", "!/*.svg", "!/*.ico", "!/*.woff", "!/*.woff2"]);
 /** Sent by `verify`; the Worker does not count these requests as impressions. */
 export const CHECK_USER_AGENT = "anglesite-experiment-check";
 /** Below this many visitors per version, any result is only an early read. */
@@ -133,9 +142,9 @@ export function checkSetup(files: ProjectFiles): Check[] {
   const kv = config.kv_namespaces?.find((ns) => ns.binding === "EXPERIMENTS");
   return [
     {
-      ok: runFirst === true || (Array.isArray(runFirst) && runFirst.length > 0),
+      ok: runFirst === true || (Array.isArray(runFirst) && runFirst.includes("/*")),
       label: "The Worker runs in front of pages (assets.run_worker_first)",
-      fix: 'Add "run_worker_first": ["/*", "!/_astro/*"] to the "assets" block in wrangler.jsonc.',
+      fix: `Add "run_worker_first": ${RUN_WORKER_FIRST} to the "assets" block in wrangler.jsonc.`,
     },
     {
       ok: !!kv?.id && !kv.id.includes("REPLACE"),
@@ -380,11 +389,12 @@ const USAGE = `Usage:
   npm run ai-experiment -- check
   npm run ai-experiment -- verify [--url http://localhost:8787]
   npm run ai-experiment -- results <id> [--days N]
-  npm run ai-experiment -- conclude <id> --winner <variant|control|inconclusive> [--notes "text"]`;
+  npm run ai-experiment -- conclude <id> --winner <variant|control|inconclusive> [--notes "text"]
+  npm run ai-experiment -- cleanup <id>`;
 
 /** A parsed `ai-experiment` invocation. */
 export interface CliArgs {
-  command: "check" | "verify" | "results" | "conclude";
+  command: "check" | "verify" | "results" | "conclude" | "cleanup";
   id?: string;
   flags: Record<string, string>;
 }
@@ -412,8 +422,9 @@ export function parseArgs(argv: string[]): CliArgs {
     verify: ["url"],
     results: ["days"],
     conclude: ["winner", "notes"],
+    cleanup: [],
   };
-  const needsId = command === "results" || command === "conclude";
+  const needsId = command === "results" || command === "conclude" || command === "cleanup";
   if (
     !(command in allowed) ||
     positional.length !== (needsId ? 2 : 1) ||
@@ -423,6 +434,19 @@ export function parseArgs(argv: string[]): CliArgs {
     throw new Error(USAGE);
   }
   return { command: command as CliArgs["command"], id, flags };
+}
+
+/**
+ * The Cloudflare account id: `CF_ACCOUNT_ID` from `.env` (saved by the stats
+ * skill), else `CLOUDFLARE_ACCOUNT_ID` from `.site-config` (saved by the
+ * deploy skill, so every deployed site has it).
+ */
+export function resolveAccountId(env: string, siteConfig: string): string | undefined {
+  return (
+    readConfigFromString(env, "CF_ACCOUNT_ID") ??
+    readConfigFromString(siteConfig, "CLOUDFLARE_ACCOUNT_ID") ??
+    readConfigFromString(siteConfig, "CF_ACCOUNT_ID")
+  );
 }
 
 function read(path: string): string | undefined {
@@ -462,12 +486,12 @@ function findExperiment(experiments: ExperimentDefinition[], id: string): Experi
 async function readCounts(exp: ExperimentDefinition, days: number): Promise<VariantCounts[]> {
   const env = read(".env") ?? "";
   const token = readConfigFromString(env, "CF_API_TOKEN");
-  const accountId =
-    readConfigFromString(env, "CF_ACCOUNT_ID") ??
-    readConfigFromString(read(".site-config") ?? "", "CF_ACCOUNT_ID");
+  const accountId = resolveAccountId(env, read(".site-config") ?? "");
   if (!token || !accountId) {
     throw new Error(
-      `${token ? "CF_ACCOUNT_ID" : "CF_API_TOKEN"} is not set in .env — results need a Cloudflare API token with Account → Analytics Engine → Read.`,
+      token
+        ? "CF_ACCOUNT_ID is not set in .env (and .site-config has no CLOUDFLARE_ACCOUNT_ID) — run `npm run ai-cf -- GET /accounts --save CF_ACCOUNT_ID=result.0.id`."
+        : "CF_API_TOKEN is not set in .env — results need a Cloudflare API token with Account → Analytics Engine → Read.",
     );
   }
   const rows = await fetchEventRows({ accountId, token, sql: buildConversionQuery(exp.id, days) });
@@ -535,6 +559,21 @@ async function main(): Promise<number> {
     console.error((error as Error).message);
     return 2;
   }
+
+  if (args.command === "cleanup") {
+    if (exp.active) {
+      console.error(
+        `"${exp.id}" is still active — run \`conclude\` first so visitors stop being sent to its variant pages.`,
+      );
+      return 2;
+    }
+    const dir = variantSourceDir(exp.id);
+    const existed = existsSync(resolve(process.cwd(), dir));
+    rmSync(resolve(process.cwd(), dir), { recursive: true, force: true });
+    console.log(existed ? `Deleted ${dir}/.` : `Nothing to delete — ${dir}/ does not exist.`);
+    return 0;
+  }
+
   const days = lookbackDays(exp.startedAt, new Date(), Number(args.flags.days));
 
   if (args.command === "results") {

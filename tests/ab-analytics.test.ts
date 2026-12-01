@@ -41,6 +41,10 @@ describe("buildConversionQuery", () => {
     expect(sql.trim().endsWith("FORMAT JSON")).toBe(true);
   });
 
+  it("counts distinct sessions so repeat reports are one conversion", () => {
+    expect(buildConversionQuery("my-exp", 14)).toContain("count(DISTINCT blob3) AS sessions");
+  });
+
   it("strips characters that could break out of the SQL literal", () => {
     expect(buildConversionQuery("x' OR 1=1 --", 14)).toContain("index1 = 'xOR11--'");
   });
@@ -112,6 +116,19 @@ describe("tallyVariantCounts", () => {
       { name: "control", impressions: 0, conversions: 0 },
       { name: "variant-a", impressions: 0, conversions: 0 },
     ]);
+  });
+
+  it("counts conversions by distinct session, impressions by event", () => {
+    const rows = [
+      { variant: "control", event: "impression", events: 200, sessions: 150 },
+      // One visitor clicking 40 times, plus two others.
+      { variant: "control", event: "goal", events: 42, sessions: 3 },
+    ];
+    expect(tallyVariantCounts(rows, variants, "goal")[0]).toEqual({
+      name: "control",
+      impressions: 200,
+      conversions: 3,
+    });
   });
 
   it("caps conversions at impressions", () => {

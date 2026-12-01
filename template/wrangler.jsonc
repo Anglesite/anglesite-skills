@@ -14,9 +14,23 @@
     // Run worker/site-entry.js in front of every page. Without this, Workers
     // Static Assets serves any path that matches a built file directly and the
     // Worker only sees requests that match nothing — so the membership gate,
-    // A/B variant routing, and consent geo injection would never run. Hashed
-    // build assets under /_astro/ skip the Worker (no logic applies to them).
-    "run_worker_first": ["/*", "!/_astro/*"]
+    // A/B variant routing, and consent geo injection would never run.
+    //
+    // The "!" entries are served straight from the asset store and never
+    // invoke the Worker: build output, images, fonts, the search index, and
+    // static file types. That matters on the free plan — every Worker
+    // invocation counts toward the daily request limit, and past it these
+    // routes answer 429 instead of falling back to the file. With the
+    // exclusions a page view costs one invocation, not one per image.
+    // Keep any path the Worker must see (pages, /auth, /micropub, /media,
+    // /webmention, /ab/event) out of the "!" list.
+    "run_worker_first": [
+      "/*",
+      "!/_astro/*", "!/images/*", "!/fonts/*", "!/pagefind/*",
+      "!/*.css", "!/*.js",
+      "!/*.png", "!/*.jpg", "!/*.jpeg", "!/*.gif", "!/*.webp", "!/*.avif", "!/*.svg", "!/*.ico",
+      "!/*.woff", "!/*.woff2"
+    ]
   },
   "observability": {
     "enabled": true

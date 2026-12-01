@@ -90,6 +90,13 @@ const COOKIE_NAME = "__anglesite_member";
 // beacon (src/scripts/experiment-goal.ts) posts to AB_EVENT_PATH.
 const AB_PREFIX = "/ab/";
 const AB_EVENT_PATH = "/ab/event";
+// A path under AB_PREFIX that no build can produce (Astro skips dot-files),
+// fetched to get the asset layer's own "not found" response.
+const AB_MISSING_PATH = "/ab/.not-found";
+// How long a visitor keeps their assigned version. Long enough that a
+// returning visitor sees the same version (and is counted once) for the
+// length of a typical test.
+const AB_COOKIE_MAX_AGE = 60 * 60 * 24 * 30;
 
 // Post-URL policy for @dwk/micropub. The library calls this with the parsed
 // mf2 post and the extracted Micropub commands (e.g. `mp-slug`); we return a
@@ -328,14 +335,15 @@ const worker = {
     // 2. A/B test variant routing
     //    Variant pages are build output under /ab/<experiment-id>/<variant>/.
     //    Only the router below may serve them (through env.ASSETS, which does
-    //    not re-enter this Worker), so a direct visit is a 404 — visitors and
-    //    crawlers never see a variant under its own URL.
+    //    not re-enter this Worker), so a direct visit gets the site's normal
+    //    404 — visitors and crawlers never see a variant under its own URL.
+    //    This is unconditional, not gated on the EXPERIMENTS binding: a variant
+    //    of a members-only page holds members-only content, and the membership
+    //    gate above only knows the page's real path.
     if (url.pathname === AB_EVENT_PATH) return handleExperimentEvent(request, env);
-    if (url.pathname.startsWith(AB_PREFIX)) {
-      return new Response("Not found", {
-        status: 404,
-        headers: { "content-type": "text/plain; charset=utf-8" },
-      });
+    if (isVariantPath(url.pathname)) {
+      // Answer exactly as the site does for a page that does not exist.
+      return env.ASSETS.fetch(new Request(new URL(AB_MISSING_PATH, url.origin), request));
     }
 
     let response;
@@ -761,8 +769,26 @@ function isRunnable(exp) {
     exp.variants.length > 1 &&
     exp.variants.every((v) => typeof v === "string" && /^[a-z0-9-]+$/.test(v)) &&
     Array.isArray(exp.weights) &&
-    exp.weights.length === exp.variants.length
+    exp.weights.length === exp.variants.length &&
+    // "impression" is the event name impressions are stored under; a goal of
+    // the same name would count every visitor as a conversion.
+    exp.metric !== "impression"
   );
+}
+
+// True for any spelling of a path under /ab/. The asset layer decodes
+// percent-escapes and matches case-insensitively on some filesystems, so the
+// check normalizes the same way before comparing — otherwise /%61b/… or //AB/…
+// would slip past a plain prefix test and be served as a file.
+function isVariantPath(pathname) {
+  let path = pathname;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Malformed escapes cannot name a real file; compare the raw path.
+  }
+  path = path.replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase();
+  return path === "/ab" || path.startsWith(AB_PREFIX);
 }
 
 async function loadActiveExperiment(kv, pathname) {
@@ -784,6 +810,14 @@ async function handleExperimentEvent(request, env) {
     headers: { "Cache-Control": "no-store" },
   });
   if (!env.EXPERIMENTS || !env.ANALYTICS) return done;
+
+  // Only the site's own pages may report a goal. Browsers always send one of
+  // these headers on a POST; a request with neither did not come from a page.
+  const fetchSite = request.headers.get("Sec-Fetch-Site");
+  const sameOrigin = fetchSite
+    ? fetchSite === "same-origin"
+    : request.headers.get("Origin") === new URL(request.url).origin;
+  if (!sameOrigin) return done;
 
   let goal;
   try {
@@ -821,7 +855,7 @@ function parseVariantCookie(cookieHeader, experimentId) {
 }
 
 function serializeVariantCookie(experimentId, variant) {
-  return `exp_${experimentId}=${variant}; Path=/; SameSite=Lax; HttpOnly; Secure`;
+  return `exp_${experimentId}=${variant}; Path=/; Max-Age=${AB_COOKIE_MAX_AGE}; SameSite=Lax; HttpOnly; Secure`;
 }
 
 function assignVariant(variants, weights) {
@@ -848,12 +882,15 @@ function buildImpressionDataPoint(experimentId, variant, sessionId) {
   };
 }
 
+// A coarse label for "the same visitor today". The analysis counts distinct
+// labels, so repeat reports of one goal from one connection count once. Deliberately leaves out the User-Agent —
+// it is free to vary, and including it would let one client mint unlimited
+// "visitors".
 function hashSession(request) {
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const ua = request.headers.get("User-Agent") ?? "unknown";
   const date = new Date().toISOString().slice(0, 10);
   let hash = 0;
-  const str = `${ip}:${ua}:${date}`;
+  const str = `${ip}:${date}`;
   for (let i = 0; i < str.length; i++) {
     hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
   }
