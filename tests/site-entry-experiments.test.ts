@@ -333,3 +333,17 @@ describe("template settings the routing depends on", () => {
     expect(template("src/scripts/experiment-goal.ts")).toContain('const ENDPOINT = "/ab/event"');
   });
 });
+
+describe("/anglesite:update carries the settings to existing sites", () => {
+  const skill = readFileSync(resolve(__dirname, "../skills/update/SKILL.md"), "utf-8");
+  const row = (file: string) => skill.split("\n").find((line) => line.startsWith(`| \`${file}\` |`)) ?? "";
+
+  it("merges run_worker_first into wrangler.jsonc without overwriting it", () => {
+    expect(row("wrangler.jsonc")).toContain('"run_worker_first": ["/*", "!/_astro/*"]');
+    expect(row("wrangler.jsonc")).toContain("never overwrite");
+  });
+
+  it("merges the session driver into astro.config.ts", () => {
+    expect(row("astro.config.ts")).toContain("session: { driver: sessionDrivers.lruCache() }");
+  });
+});
