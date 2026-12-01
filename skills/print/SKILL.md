@@ -3,7 +3,7 @@ name: print
 description: "Generate print-ready materials (business cards, flyers, door hangers, social cards) from site branding"
 when_to_use: "Use when the owner needs business cards, flyers, door hangers, posters, or other printed materials that match the site's branding."
 user-invocable: false
-allowed-tools: Write, Read, Glob, Bash(npm run ai-qr)
+allowed-tools: Write, Read, Edit, Glob, Bash(npm run ai-qr *)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -55,15 +55,19 @@ If `BUSINESS_TYPE` is set, read `${CLAUDE_PLUGIN_ROOT}/docs/smb/<type>.md` for i
 
 Ask the owner which materials they need. Present options based on their business type:
 
-### Print materials (PDF at 300 DPI)
+### Print materials (saved as PDF)
 
-| Material | Dimensions | Best for |
+Sized in physical units — the page is exactly this big when printed at 100%:
+
+| Material | Page size | Best for |
 |---|---|---|
-| **Business card** | 3.5" × 2" (1050 × 600px at 300 DPI) | Networking, customer handouts |
-| **One-page flyer** | 8.5" × 11" (2550 × 3300px at 300 DPI) | Community boards, handouts, mailers |
-| **Door hanger** | 4.25" × 11" (1275 × 3300px at 300 DPI) | Neighborhood canvassing |
+| **Business card** | 3.5in × 2in | Networking, customer handouts |
+| **One-page flyer** | 8.5in × 11in | Community boards, handouts, mailers |
+| **Door hanger** | 4.25in × 11in | Neighborhood canvassing |
 
 ### Digital materials (PNG)
+
+Sized in screen pixels:
 
 | Material | Dimensions | Best for |
 |---|---|---|
@@ -72,7 +76,7 @@ Ask the owner which materials they need. Present options based on their business
 | **Open Graph image** | 1200 × 630px | Link previews (already in site) |
 
 If the owner isn't sure, recommend based on business type:
-- **Restaurants/cafes** — table tent card, menu flyer, Instagram post
+- **Restaurants/cafes** — flyer (specials, hours, or an event), Instagram post
 - **Services (salon, fitness, etc.)** — business card, flyer, Instagram post
 - **Retail** — flyer, door hanger, Instagram post
 - **Professional (accounting, legal)** — business card, flyer
@@ -111,7 +115,7 @@ print/
 
 1. **Brand consistency** — use exact CSS custom property values from the site (colors, fonts, radii)
 2. **Visual hierarchy** — business name largest, then headline/tagline, then contact details
-3. **QR code integration** — if QR codes exist in `public/images/qr/`, embed them. If not, offer to generate one via the QR skill
+3. **QR code integration** — if QR codes exist in `public/images/qr/`, embed them. If not, offer to generate one (Step 6)
 4. **Minimal text** — print materials communicate through design, not paragraphs
 5. **High contrast** — ensure all text meets WCAG AA contrast ratios (especially important for print)
 6. **Bleed-safe** — keep critical content 0.125" (⅛") inside trim edges
@@ -156,7 +160,7 @@ Each HTML file must be:
 
 1. **Self-contained** — all CSS inline in a `<style>` block, no external resources
 2. **Print-optimized** — use `@page` CSS rules for exact dimensions, no margins on the page itself
-3. **Pixel-precise** — set width/height in pixels matching the target DPI dimensions
+3. **Exactly sized** — for print materials set the page and body in inches from the Step 2 table (business card: `3.5in` × `2in`) and use `pt` or `in` for type and spacing. Never use 300-DPI pixel counts: a CSS `px` is 1/96 inch, so `1050px` would print almost 11 inches wide. Social cards are the exception — size those in `px` (Instagram: `1080px` × `1080px`)
 4. **Brand-matched** — hardcode the actual CSS custom property VALUES (not var() references) since these are standalone files
 
 Template structure for each file:
@@ -169,13 +173,13 @@ Template structure for each file:
   <title>MATERIAL_TYPE — SITE_NAME</title>
   <style>
     @page {
-      size: WIDTHpx HEIGHTpx;
+      size: WIDTH HEIGHT; /* with units, e.g. 3.5in 2in */
       margin: 0;
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      width: WIDTHpx;
-      height: HEIGHTpx;
+      width: WIDTH;
+      height: HEIGHT;
       font-family: BODY_FONT;
       color: TEXT_COLOR;
       background: BG_COLOR;
@@ -198,21 +202,25 @@ Embed the favicon SVG directly as well for the logo.
 
 If the owner wants QR codes on their materials but none exist yet:
 
-1. Run `npm run ai-qr` to generate a homepage QR code
-2. Use campaign-specific labels: `business-card`, `flyer`, `door-hanger`
-3. This creates tracked QR codes so the owner can see which print material drives traffic
+Run the generator once per material, with the material as the label (`business-card`, `flyer`, `door-hanger`):
 
-Tell the owner: "I generated a QR code for your business card that tracks visits separately from your flyer — you'll see which materials bring people to your site."
+```sh
+npm run ai-qr -- --label business-card
+```
+
+Each run writes one SVG to `public/images/qr/<label>.svg` pointing at the homepage, tagged with that label as the campaign, and prints the file name and tracked URL — read both from its output. It needs `SITE_DOMAIN` in `.site-config` and stops with a message if the site has no domain yet; in that case leave the QR code off and tell the owner it can be added once the site has its address. For anything beyond a homepage code (a specific page, a shortlink), read and follow `${CLAUDE_PLUGIN_ROOT}/skills/qr/SKILL.md` — it is not a slash command.
+
+If you generated a separate code per material, tell the owner: "I generated a QR code for your business card that tracks visits separately from your flyer — you'll see which materials bring people to your site."
 
 ## Step 7 — Explain how to use the files
 
 Tell the owner how to get print-ready files from the HTML:
 
 **For PDF (print materials):**
-> "Open `print/business-card.html` in your browser, then use File → Print → Save as PDF. Set margins to 'None' and scale to 100%. The file is already sized correctly for printing."
+> "Open `print/business-card.html` in your browser, then use File → Print → Save as PDF. Set margins to 'None' and scale to 100%. The page is already set to the real size of the card."
 
 **For PNG (social media):**
-> "Open `print/instagram-post.html` in your browser and take a screenshot, or use File → Print → Save as PDF, then convert to PNG. The dimensions are set for Instagram's square format."
+> "Open `print/instagram-post.html` in your browser at 100% zoom and take a screenshot of the card. It's laid out in Instagram's square format."
 
 **For professional printing:**
 > "Take the PDF files to any print shop (Staples, FedEx Office, local printer). Tell them:
@@ -237,5 +245,4 @@ Tell the owner: "Your complete print kit is ready in `print/`. Open `print/index
 ## Keep docs in sync
 
 After generating materials, update:
-- `docs/architecture.md` — note the print materials in `print/`
-- Add `print/` to the site's directory structure documentation
+- `docs/architecture.md` — note the print materials in `print/` and add `print/` to its directory structure section (use Edit)

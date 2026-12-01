@@ -3,7 +3,7 @@ name: experiment
 description: "Propose, run, and analyze A/B tests to improve conversions"
 when_to_use: "Use when the owner wants to test which headline, button, or layout performs better, or asks about A/B testing or improving conversions."
 user-invocable: false
-allowed-tools: Bash(npm run build), Bash(npm run ai-experiment *), Bash(npm run ai-cf -- status), Bash(npx wrangler kv *), Write, Read, Edit, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__kv_namespaces_list, mcp__cloudflare__kv_namespace_create
+allowed-tools: Bash(npm run build), Bash(npm run ai-experiment *), Bash(npm run ai-cf -- status), Bash(npx wrangler kv *), Write, Read, Edit, Glob
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -60,11 +60,11 @@ Tell the owner: "I'm switching on the part of your site that can show different 
 
 Preferred — Cloudflare MCP (no copy-paste):
 
-1. Call `mcp__cloudflare__accounts_list` / `mcp__cloudflare__set_active_account` if the active account isn't already resolved.
-2. Call `mcp__cloudflare__kv_namespaces_list`. If a namespace titled `EXPERIMENTS` already exists, reuse its `id`.
-3. Otherwise call `mcp__cloudflare__kv_namespace_create` with `title: "EXPERIMENTS"` and read the `id` from the response.
+1. Find the Cloudflare tools by suffix and select the site's account as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`.
+2. Call `kv_namespaces_list`. If a namespace titled `EXPERIMENTS` already exists, reuse its `id`.
+3. Otherwise call `kv_namespace_create` with `title: "EXPERIMENTS"` and read the `id` from the response.
 
-Fallback — wrangler CLI:
+Fallback — wrangler CLI (use only if no `kv_namespace_create` tool is available):
 
 ```sh
 npx wrangler kv namespace create EXPERIMENTS

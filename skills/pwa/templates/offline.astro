@@ -1,0 +1,44 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+const configPath = resolve(process.cwd(), ".site-config");
+const config = existsSync(configPath) ? readFileSync(configPath, "utf-8") : "";
+const siteName = config.match(/^SITE_NAME=(.+)$/m)?.[1]?.trim() ?? "this site";
+---
+
+<BaseLayout title="Offline" description="You are currently offline.">
+  <div class="offline-page">
+    <h1>You're offline</h1>
+    <p>It looks like your internet connection is unavailable. Pages you've visited before may still be accessible.</p>
+    <nav aria-label="Cached pages">
+      <a href="/">Home page</a>
+    </nav>
+  </div>
+
+  <style>
+    .offline-page {
+      text-align: center;
+      padding: var(--space-xl) var(--space-md);
+    }
+    .offline-page h1 {
+      margin-block-end: var(--space-md);
+    }
+    .offline-page p {
+      color: var(--color-muted);
+      max-width: 32rem;
+      margin-inline: auto;
+      margin-block-end: var(--space-lg);
+    }
+    .offline-page nav {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-sm);
+    }
+    .offline-page nav a {
+      color: var(--color-primary);
+    }
+  </style>
+</BaseLayout>

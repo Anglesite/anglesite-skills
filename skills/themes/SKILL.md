@@ -10,7 +10,7 @@ metadata:
   internal: true
 ---
 
-Present pre-built visual themes and apply the owner's choice. Called by the design-interview, start, and design-import skills — not invoked directly.
+Present pre-built visual themes and apply the owner's choice. Called by the start skill — not invoked directly by the owner.
 
 Two paths:
 
@@ -19,7 +19,7 @@ Two paths:
 
 ## Step 1 — Suggest a default and offer both paths
 
-Read `BUSINESS_TYPE` from `.site-config`. Map it to a recommended built-in theme using `themeForBusinessType()`:
+Read `BUSINESS_TYPE` from `.site-config`. Map it to a recommended built-in theme with this table (the exact per-type list is `BUSINESS_TYPE_MAP` in `${CLAUDE_PLUGIN_ROOT}/template/scripts/themes.ts`; anything not listed gets Classic):
 
 | Business types | Suggested built-in |
 |---|---|
@@ -72,7 +72,7 @@ Present them as a markdown list with the suggested theme highlighted:
 
 When the owner picks a name, update `:root` in `src/styles/global.css` with the theme's color and font variables (use the **Edit tool**). Keep spacing, radius, shadows, and other properties unchanged.
 
-Example — if they pick "Warm":
+The edit has this shape — shown for "Warm"; always take the actual values from `themes.ts`:
 
 ```css
 :root {
@@ -90,24 +90,6 @@ Example — if they pick "Warm":
   --font-body: system-ui, -apple-system, sans-serif;
   ...
 ```
-
-For the **Studio** theme (web-artist sites), the values are:
-
-```css
-:root {
-  --color-primary: #e0e0e0;
-  --color-accent: #00ff88;
-  --color-bg: #000000;
-  --color-text: #e0e0e0;
-  --color-muted: #888888;
-  --color-surface: #111111;
-  --color-border: #222222;
-  --font-heading: ui-monospace, 'Cascadia Code', 'Source Code Pro', 'Fira Code', monospace;
-  --font-body: ui-monospace, 'Cascadia Code', 'Source Code Pro', 'Fira Code', monospace;
-}
-```
-
-The accent (`#00ff88`) is high-contrast green for dark backgrounds. Any saturated hue works — the key is high contrast against black.
 
 Update `docs/brand.md` with the theme choice. Run `npm run build` to verify.
 

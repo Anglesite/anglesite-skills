@@ -24,17 +24,19 @@ For each expected Worker, also note the matching local source file (e.g. `worker
 
 ## Step 2 — Verify deployment
 
-Call `mcp__cloudflare__workers_list` once. For each expected Worker, check whether its name is in the returned list:
+This section needs the Cloudflare tools `workers_list`, `workers_get_worker`, and `workers_get_worker_code`, found by suffix as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`. If they are not available in this session, skip Steps 2 and 3 and report once: "I couldn't compare your published Workers with the project — the Cloudflare connector isn't available here." Do not mark the category **All good** in that case.
+
+Call `workers_list` once. For each expected Worker, check whether its name is in the returned list:
 
 - **Missing entirely** — flag as "Worth fixing soon": "Your contact form code exists in the project, but it hasn't been published to Cloudflare yet. Run `/anglesite:deploy` to publish it."
 - **Present** — continue to Step 3.
 
 ## Step 3 — Check freshness and drift
 
-For each Worker that is present, call `mcp__cloudflare__workers_get_worker` to read deployment metadata (last-modified timestamp, route bindings). Compare:
+For each Worker that is present, call `workers_get_worker` to read deployment metadata (last-modified timestamp, route bindings). Compare:
 
 1. **Local source mtime vs. deployed `modified_on`** — if the local `.js` file was edited *after* the last deploy, the deployed version is stale. Use `stat` to get the local mtime.
-2. **Deployed source vs. local source** — call `mcp__cloudflare__workers_get_worker_code` and compare against the local `.js` file. Treat them as a match if the strings are byte-identical after trimming trailing whitespace; otherwise flag as drifted.
+2. **Deployed source vs. local source** — call `workers_get_worker_code` and compare against the local `.js` file. Treat them as a match if the strings are byte-identical after trimming trailing whitespace; otherwise flag as drifted.
 
 ## Step 4 — Verify Workers Logs (observability)
 

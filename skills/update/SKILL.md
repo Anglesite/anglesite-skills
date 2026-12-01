@@ -2,7 +2,7 @@
 name: update
 description: "Update site dependencies and template files to the latest version"
 when_to_use: "Use when the owner asks to update the site, get the latest Anglesite features, or fix outdated dependencies or security warnings."
-allowed-tools: Bash(zsh *), Bash(npm run *), Bash(npm install *), Bash(npm update *), Bash(npm outdated *), Bash(npm audit *), Bash(npx astro check), Bash(git add *), Bash(git commit *), Bash(git diff *), Write, Read, Glob, Edit
+allowed-tools: Bash(bash *), Bash(npm run *), Bash(npm install *), Bash(npm outdated *), Bash(npm audit *), Bash(npx astro check), Bash(git status *), Bash(git rev-parse *), Bash(git checkout draft), Bash(git checkout -b draft), Bash(git add *), Bash(git commit *), Bash(git restore *), Write, Read, Glob, Edit
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -26,12 +26,72 @@ npm run build
 
 If the build fails, stop and fix it first. Don't update a broken site — tell the owner: "Let's fix this build issue before updating. You can run `/anglesite:check` to diagnose it."
 
+### Safety snapshot
+
+Before changing anything, save the site exactly as it is so the update can be undone. Tell the owner: "First I'll save a snapshot of your site as it is right now, so we can go back if anything goes wrong."
+
+Check which branch is active — the owner's work lives on `draft`, and this skill never commits to `main`:
+
+```sh
+git rev-parse --abbrev-ref HEAD
+```
+
+If it isn't `draft`, switch to it:
+
+```sh
+git checkout draft
+```
+
+If that fails because `draft` doesn't exist yet, create it:
+
+```sh
+git checkout -b draft
+```
+
+Then check for unsaved work:
+
+```sh
+git status --porcelain
+```
+
+If the output is empty, the last saved snapshot is already the restore point — skip the commit. Otherwise commit everything:
+
+```sh
+git add -A
+```
+
+```sh
+git commit -m "Pre-update snapshot — YYYY-MM-DD"
+```
+
+Replace `YYYY-MM-DD` with today's date. Don't push — Step 6 saves the finished update.
+
+**To undo the update** (any time before Step 6), stage everything so newly added files are included:
+
+```sh
+git add -A
+```
+
+Restore the snapshot:
+
+```sh
+git restore --source=HEAD --staged --worktree -- .
+```
+
+Then reinstall the packages the snapshot expects:
+
+```sh
+npm install
+```
+
+To undo a single changed file instead, run `git restore --source=HEAD --staged --worktree -- <path>` with that file's path.
+
 ## Step 1 — Compare template files
 
 Run the update comparison script to see what's changed between the site and the latest template:
 
 ```sh
-zsh ${CLAUDE_PLUGIN_ROOT}/scripts/update.sh .
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/update.sh" .
 ```
 
 The script outputs a categorized file list:
@@ -139,7 +199,7 @@ npm run build
 If the build fails after updates:
 1. Read the error message carefully
 2. Identify which update caused the break
-3. Revert that specific change
+3. Revert that specific change with the single-file `git restore` command from "Safety snapshot" in Step 0 (for a dependency, restore `package.json` and `package-lock.json`, then run `npm install`). If you can't isolate the cause, undo the whole update with the full restore sequence from the same section.
 4. Tell the owner what happened and why that file was left at its current version
 5. Re-run the build to confirm it passes
 
@@ -147,11 +207,11 @@ If the build fails after updates:
 
 Update `ANGLESITE_VERSION` in `.site-config` to the current plugin version. Read the version from `${CLAUDE_PLUGIN_ROOT}/package.json`.
 
-Use the **Write tool** to update `.site-config` — read the current contents, replace or add the `ANGLESITE_VERSION` line, and write it back.
+Use the **Edit tool** to update `.site-config` — read the current contents and replace the `ANGLESITE_VERSION` line (add it if it's missing), leaving every other line as it is.
 
 In the same edit, update the maintenance log: set `MAINTENANCE_QUARTERLY_LAST` to today's date in `YYYY-MM-DD` format, and also refresh `MAINTENANCE_MONTHLY_LAST` (running `/anglesite:update` exercises the build and dependency checks that the monthly health pass would cover). If today is on or after the existing `MAINTENANCE_ANNUAL_LAST` plus 365 days — or if `MAINTENANCE_ANNUAL_LAST` is missing — also stamp `MAINTENANCE_ANNUAL_LAST` and walk the owner through the annual checklist yourself (see `docs/webmaster.md` → "Annually"). The owner should never be asked to read a doc; you read it and surface concrete recommendations:
 
-- **Domain renewal** — read `SITE_DOMAIN` from `.site-config`. Tell the owner roughly when the registration expires (Cloudflare emails reminders, but flag it now). If you can check via Cloudflare MCP, do so.
+- **Domain renewal** — read `SITE_DOMAIN` from `.site-config`. Remind the owner to check when the registration renews (Cloudflare emails reminders, but flag it now) — the date is in their Cloudflare dashboard under Domain Registration.
 - **Design refresh** — ask: "It's been a year since the site went up. Has the business changed in any way that should be reflected on the site — new services, new audience, new brand colors?"
 - **Costs** — list the paid tools currently configured in `.site-config` (e.g., `BOOKING_PROVIDER`, `ECOMMERCE_PROVIDER`, `NEWSLETTER_PROVIDER`) and ask: "Are you still using each of these? I can wire down anything you've stopped using."
 - **Map listings** — ask: "Quick check — are your Google, Apple, and OpenStreetMap business listings still claimed and accurate? If anything's changed (hours, address, phone), I can help update them."
@@ -159,6 +219,8 @@ In the same edit, update the maintenance log: set `MAINTENANCE_QUARTERLY_LAST` t
 Frame it as a short conversation, not homework. See `docs/webmaster.md` → Maintenance schedule for what each stamp covers.
 
 ## Step 6 — Save a snapshot
+
+Commit the finished update to `draft` (the branch Step 0 switched to):
 
 ```sh
 git add -A

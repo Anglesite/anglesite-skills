@@ -42,7 +42,7 @@ Dashboard: `https://dash.cloudflare.com/?to=/:account/web-analytics`
 
 ## MCP
 
-The Cloudflare MCP is provided by the Claude.ai built-in integration (claude.ai Cloudflare Developer Platform). No local `.mcp.json` needed — it's always available when using Claude Code with a claude.ai account.
+Cloudflare's MCP tools are not part of this project. They come from the owner's Claude setup — the claude.ai Cloudflare connector, Cloudflare's own plugin, or a server they configured — so they may or may not be present in a given session, and their name prefix differs between installs. Anglesite skills look for each tool by its suffix (for example `kv_namespace_create`) and fall back to `npx wrangler` when it isn't available. No local `.mcp.json` entry is needed.
 
 ## Staging previews
 

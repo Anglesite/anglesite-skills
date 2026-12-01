@@ -2,7 +2,7 @@
 name: giscus
 description: "Add blog comments via Giscus (uses GitHub Discussions as the storage backend)"
 when_to_use: "Use when the owner wants readers to comment on blog posts without running a comment database."
-allowed-tools: Bash(npm run build), Bash(npx astro check), Bash(grep *), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run build), Bash(npx astro check), Bash(grep *), Write, Read, Edit, Glob, Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -117,9 +117,13 @@ The blog post template (`src/pages/blog/[slug].astro`) already reads these keys 
 
 ## Step 6 — Update CSP and pre-deploy scan
 
-The CSP builder (`template/scripts/csp.ts`) reads `COMMENTS_PROVIDER` from `.site-config` and automatically adds `giscus.app` to `script-src` and `frame-src`. The pre-deploy third-party script scan picks up the same allowlist.
+The shipped `public/_headers` does not allow `giscus.app` in `script-src` or `frame-src`; without this step the site builds fine and then breaks in production. Make sure `COMMENTS_PROVIDER=giscus` is saved in `.site-config` (the sync reads it), then run:
 
-Regenerate `public/_headers` from the updated config so the new CSP is in place. Use whichever helper the site uses to render headers (the deploy skill regenerates them on every build), or manually update `public/_headers` so its `Content-Security-Policy` line includes `giscus.app` in `script-src` and `frame-src`.
+```sh
+npm run ai-csp
+```
+
+It adds the provider's domains to the Content-Security-Policy in `public/_headers` in place — everything already there is kept — and prints each source it added (`+ script-src: …`). "up to date" means they were already present. The pre-deploy third-party script scan reads the same key, so no separate allowlist edit is needed.
 
 ## Step 7 — Verify
 
@@ -151,14 +155,13 @@ If `/anglesite:giscus` is run again on a site that already has comments:
 1. Read existing config from `.site-config`
 2. Ask what the owner wants to change (theme, mapping, reactions-only, repository)
 3. Update the relevant `GISCUS_*` keys
-4. Regenerate `public/_headers` if the repo changed (no CSP change needed — the domain is the same)
-5. Rebuild to verify
+4. Rebuild to verify (no CSP change needed — the domain is the same)
 
 To remove comments entirely:
 
 1. Delete `COMMENTS_PROVIDER` and the `GISCUS_*` keys from `.site-config`
 2. Rebuild — the blog post template will skip the widget when `COMMENTS_PROVIDER` is unset
-3. Regenerate `public/_headers` so `giscus.app` drops out of the CSP
+3. Run `npm run ai-csp -- --prune` so `giscus.app` drops out of the CSP (`--prune` removes only domains of providers that are no longer configured)
 
 ## Privacy notes for the owner
 

@@ -10,7 +10,9 @@
  *
  * Used by the /anglesite:qr skill and available for ad agency handoffs.
  *
- * Run: npm run ai-qr
+ * Run:
+ *   npm run ai-qr                                  # homepage code → homepage.svg
+ *   npm run ai-qr -- --path /menu --label table-tent # page code → table-tent.svg
  */
 
 import { existsSync, mkdirSync } from "node:fs";
@@ -301,6 +303,46 @@ export function formatQrReport(entries: QrEntry[]): string {
 }
 
 // ---------------------------------------------------------------------------
+// CLI arguments
+// ---------------------------------------------------------------------------
+
+/** What one `npm run ai-qr` invocation should generate. */
+export interface QrTarget {
+  /** Site-relative path the code points at, e.g. `/menu`. */
+  path: string;
+  /** Campaign label; also the output file name (`<label>.svg`). */
+  label: string;
+}
+
+/**
+ * Parse `--path` and `--label`. With no arguments the target is the homepage,
+ * labelled `homepage`. A page without a label is labelled from its path.
+ *
+ * @throws Error for unknown flags, missing values, or a label that sanitizes to nothing.
+ */
+export function parseQrArgs(argv: string[]): QrTarget {
+  let path = "/";
+  let rawLabel: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    const value = argv[i + 1];
+    if (flag !== "--path" && flag !== "--label") {
+      throw new Error(`Unknown argument "${flag}". Usage: npm run ai-qr -- [--path /page] [--label name]`);
+    }
+    if (value === undefined || value.startsWith("--")) {
+      throw new Error(`${flag} needs a value`);
+    }
+    if (flag === "--path") path = sanitizePath(value);
+    else rawLabel = value;
+    i++;
+  }
+  const fallback = path === "/" ? "homepage" : path.replace(/^\/|\/$/g, "").replace(/\//g, "-");
+  const label = sanitizeUtmValue(rawLabel ?? fallback);
+  if (!label) throw new Error("--label must contain letters or numbers");
+  return { path, label };
+}
+
+// ---------------------------------------------------------------------------
 // Main script (only runs when executed directly)
 // ---------------------------------------------------------------------------
 
@@ -310,6 +352,14 @@ if (process.argv[1]?.endsWith("qr-generate.ts")) {
     const { readFileSync } = await import("node:fs");
     const { writeFileSync } = await import("node:fs");
     const { readConfig } = await import("./config.js");
+
+    let target: QrTarget;
+    try {
+      target = parseQrArgs(process.argv.slice(2));
+    } catch (err) {
+      console.error((err as Error).message);
+      process.exit(2);
+    }
 
     const siteDomain = readConfig("SITE_DOMAIN");
     if (!siteDomain) {
@@ -330,18 +380,17 @@ if (process.argv[1]?.endsWith("qr-generate.ts")) {
       if (match) primaryColor = match[1].trim();
     }
 
-    // Generate homepage QR
-    const homepageUrl = buildQrUrl(siteUrl, "homepage");
-    const svg = await QRCode.toString(homepageUrl, {
+    const targetUrl = buildQrUrl(`${siteUrl}${target.path === "/" ? "" : target.path}`, target.label);
+    const svg = await QRCode.toString(targetUrl, {
       type: "svg",
       color: { dark: primaryColor, light: "#ffffff" },
       margin: 2,
     });
 
-    const outPath = resolve(outDir, "homepage.svg");
-    writeFileSync(outPath, svg);
+    const file = `${target.label}.svg`;
+    writeFileSync(resolve(outDir, file), svg);
 
-    console.log(formatQrReport([{ file: "homepage.svg", url: homepageUrl, label: "homepage" }]));
+    console.log(formatQrReport([{ file, url: targetUrl, label: target.label }]));
   })().catch((err) => {
     console.error("QR generation failed:", err.message);
     process.exit(1);

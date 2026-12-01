@@ -2,7 +2,7 @@
 name: membership
 description: "Gate premium content with newsletter (free) or Stripe (paid) — signed-cookie unlocks at the edge"
 when_to_use: "Use when the owner wants members-only content, paywalled posts, or a free-signup gate on premium pages."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Bash(node *), Write, Read, Edit, Glob, mcp__cloudflare__kv_namespace_create, mcp__cloudflare__kv_namespace_get, mcp__cloudflare__kv_namespaces_list, mcp__cloudflare__accounts_list, Bash(npm run ai-premium-build), mcp__cloudflare__set_active_account
+allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Bash(node *), Write, Read, Edit, Glob, Bash(npm run ai-premium-build)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -114,11 +114,11 @@ Create the KV namespace and bind it to the Worker.
 
 **Preferred — Cloudflare MCP (no copy-paste):**
 
-1. Call `mcp__cloudflare__accounts_list` / `mcp__cloudflare__set_active_account` if the active account isn't already resolved.
-2. Call `mcp__cloudflare__kv_namespace_create` with `title: "MEMBERSHIPS"`. Read the `id` from the response.
+1. Find the Cloudflare tools by suffix and select the site's account as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`.
+2. Call `kv_namespace_create` with `title: "MEMBERSHIPS"`. Read the `id` from the response.
 3. Use Edit to write `id = "<id>"` into the `[[kv_namespaces]]` block in `worker/membership-wrangler.toml` (binding name `MEMBERSHIPS`). Save the value to `.site-config` as `MEMBERSHIP_KV_ID=<id>` for future reference.
 
-**Fallback — wrangler CLI:**
+**Fallback — wrangler CLI** (use only if no `kv_namespace_create` tool is available):
 
 ```sh
 npx wrangler kv namespace create MEMBERSHIPS

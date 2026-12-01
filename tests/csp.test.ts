@@ -15,6 +15,7 @@ import {
   buildCSP,
   buildAllowedScripts,
   generateHeadersContent,
+  syncHeadersCSP,
 } from "../template/scripts/csp.js";
 
 // ---------------------------------------------------------------------------
@@ -696,4 +697,89 @@ describe("csp.ts provider-module decoupling (#364)", () => {
       expect(source).not.toContain(mod);
     });
   }
+});
+
+// ---------------------------------------------------------------------------
+// syncHeadersCSP — in-place sync of the shipped public/_headers
+// ---------------------------------------------------------------------------
+
+describe("syncHeadersCSP", () => {
+  const shipped = readFileSync(resolve(__dirname, "../template/public/_headers"), "utf-8");
+  const cspOf = (content: string) =>
+    content.split("\n").find((line) => line.includes("Content-Security-Policy:")) ?? "";
+  const directive = (content: string, name: string) =>
+    cspOf(content)
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${name} `) || part.includes(`: ${name} `)) ?? "";
+
+  it("leaves the shipped file untouched when no provider is configured", () => {
+    const result = syncHeadersCSP(shipped, parseProviders(""));
+    expect(result.content).toBe(shipped);
+    expect(result.added).toEqual({});
+    expect(result.removed).toEqual({});
+  });
+
+  it("adds a configured provider's domains to each directive", () => {
+    const result = syncHeadersCSP(shipped, parseProviders("ECOMMERCE_PROVIDER=polar"));
+    expect(result.added).toEqual({
+      "script-src": ["cdn.polar.sh"],
+      "connect-src": ["api.polar.sh"],
+      "frame-src": ["buy.polar.sh"],
+    });
+    expect(directive(result.content, "script-src")).toContain("cdn.polar.sh");
+    expect(directive(result.content, "frame-src")).toContain("www.openstreetmap.org");
+  });
+
+  it("preserves custom sources and every other line of the file", () => {
+    const custom = shipped.replace(
+      "form-action 'self'",
+      "form-action 'self' https://contact-form.acct.workers.dev",
+    );
+    const result = syncHeadersCSP(custom, parseProviders("COMMENTS_PROVIDER=giscus"));
+    expect(cspOf(result.content)).toContain(
+      "form-action 'self' https://contact-form.acct.workers.dev",
+    );
+    const otherLines = (content: string) =>
+      content.split("\n").filter((line) => !line.includes("Content-Security-Policy:"));
+    expect(otherLines(result.content)).toEqual(otherLines(custom));
+  });
+
+  it("is idempotent", () => {
+    const providers = parseProviders("ECOMMERCE_PROVIDER=snipcart\nBOOKING_PROVIDER=cal");
+    const once = syncHeadersCSP(shipped, providers);
+    const twice = syncHeadersCSP(once.content, providers);
+    expect(twice.content).toBe(once.content);
+    expect(twice.added).toEqual({});
+  });
+
+  it("creates a missing directive with 'self' ahead of frame-ancestors", () => {
+    const noFrameSrc = shipped.replace("frame-src 'self' www.openstreetmap.org; ", "");
+    const result = syncHeadersCSP(noFrameSrc, parseProviders("PODCAST_VIDEO=youtube"));
+    expect(cspOf(result.content)).toContain(
+      "frame-src 'self' www.youtube-nocookie.com; frame-ancestors 'none'",
+    );
+  });
+
+  it("only removes stale provider domains when prune is set", () => {
+    const withGiscus = syncHeadersCSP(shipped, parseProviders("COMMENTS_PROVIDER=giscus")).content;
+    const turnstile = parseProviders("");
+
+    const kept = syncHeadersCSP(withGiscus, turnstile);
+    expect(directive(kept.content, "script-src")).toContain("giscus.app");
+    expect(kept.removed).toEqual({});
+
+    const pruned = syncHeadersCSP(withGiscus, turnstile, { prune: true });
+    expect(pruned.removed).toEqual({ "script-src": ["giscus.app"], "frame-src": ["giscus.app"] });
+    expect(cspOf(pruned.content)).not.toContain("giscus.app");
+    expect(directive(pruned.content, "frame-src")).toContain("www.openstreetmap.org");
+    expect(directive(pruned.content, "script-src")).toContain("challenges.cloudflare.com");
+    expect(directive(pruned.content, "script-src")).toContain("static.cloudflareinsights.com");
+  });
+
+  it("throws when there is no Content-Security-Policy line", () => {
+    expect(() => syncHeadersCSP("/*\n  X-Frame-Options: DENY\n", parseProviders(""))).toThrow(
+      /No Content-Security-Policy/,
+    );
+  });
 });

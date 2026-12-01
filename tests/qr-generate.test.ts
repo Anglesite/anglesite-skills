@@ -10,6 +10,7 @@ import {
   formatQrReport,
   VALID_MEDIUMS,
   type UtmParams,
+  parseQrArgs,
 } from "../template/scripts/qr-generate.js";
 
 // ---------------------------------------------------------------------------
@@ -337,5 +338,37 @@ describe("formatQrReport", () => {
   it("handles empty list", () => {
     const report = formatQrReport([]);
     expect(report.toLowerCase()).toContain("no qr");
+  });
+});
+
+describe("parseQrArgs", () => {
+  it("defaults to the homepage", () => {
+    expect(parseQrArgs([])).toEqual({ path: "/", label: "homepage" });
+  });
+
+  it("takes a page path and a label", () => {
+    expect(parseQrArgs(["--path", "/menu", "--label", "Table Tent"])).toEqual({
+      path: "/menu",
+      label: "table-tent",
+    });
+  });
+
+  it("derives the label from the path when none is given", () => {
+    expect(parseQrArgs(["--path", "services/catering/"]).label).toBe("services-catering");
+  });
+
+  it("keeps a label for the homepage", () => {
+    expect(parseQrArgs(["--label", "business-card"])).toEqual({ path: "/", label: "business-card" });
+  });
+
+  it("sanitizes the label so it is safe as a file name", () => {
+    expect(parseQrArgs(["--label", "../../etc/passwd"]).label).toBe("etcpasswd");
+  });
+
+  it("rejects unknown flags, missing values, and empty labels", () => {
+    expect(() => parseQrArgs(["--size", "9"])).toThrow(/Unknown argument/);
+    expect(() => parseQrArgs(["--path"])).toThrow(/needs a value/);
+    expect(() => parseQrArgs(["--path", "--label"])).toThrow(/needs a value/);
+    expect(() => parseQrArgs(["--label", "!!!"])).toThrow(/letters or numbers/);
   });
 });

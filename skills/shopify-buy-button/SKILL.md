@@ -2,7 +2,7 @@
 name: shopify-buy-button
 description: "Set up Shopify Buy Button for a full physical product catalog with dashboard"
 when_to_use: "Use when the owner already uses Shopify or has a larger physical-product catalog with inventory to manage from a dashboard."
-allowed-tools: Write, Read, Edit, Glob, Bash(npm run build), Bash(npx astro check)
+allowed-tools: Write, Read, Edit, Glob, Bash(npm run build), Bash(npx astro check), Bash(npm run ai-csp *)
 user-invocable: false
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -115,15 +115,15 @@ import ShopifyBuyButton from '../components/ShopifyBuyButton.astro';
 </style>
 ```
 
-## Step 5 — Verify CSP and pre-deploy scan
+## Step 5 — Update CSP and pre-deploy scan
 
-The CSP headers (`public/_headers`) and pre-deploy allowlist (`scripts/pre-deploy-check.ts`) already include Shopify domains from the template. Verify they're present:
+The shipped `public/_headers` does not allow Shopify's domains; without this step the site builds fine and then breaks in production. Make sure `ECOMMERCE_PROVIDER=shopify` is saved in `.site-config` (the sync reads it), then run:
 
-- `cdn.shopify.com` and `sdks.shopifycdn.com` in `script-src` and pre-deploy `allowedScripts`
-- `cdn.shopify.com` in `style-src` and `img-src`
-- `*.myshopify.com` and `monorail-edge.shopifysvc.com` in `connect-src`
+```sh
+npm run ai-csp
+```
 
-If the owner has other providers configured that modified the CSP, ensure Shopify domains are still present.
+It adds the provider's domains to the Content-Security-Policy in `public/_headers` in place — everything already there is kept — and prints each source it added (`+ script-src: …`). "up to date" means they were already present. The pre-deploy third-party script scan reads the same key, so no separate allowlist edit is needed.
 
 ## Step 6 — Save configuration
 

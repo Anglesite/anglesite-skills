@@ -1,8 +1,8 @@
 ---
 name: start
-description: "First-time setup: discovery, design, tools, preview"
+description: "First-time setup of a new website: discovery interview, scaffolding, design, tool installation, and local preview"
 when_to_use: "Use when someone wants to create a new website, or the current folder has no Anglesite site yet."
-allowed-tools: Bash(zsh *), Bash(npm install), Bash(npm run *), Bash(gh *), Bash(git remote *), Bash(git push *), Bash(git branch *), Bash(git add *), Bash(git commit *), WebFetch, Write, Read, Glob, Edit
+allowed-tools: Bash(bash *), Bash(npm install), Bash(npm run *), Bash(gh *), Bash(git remote *), Bash(git push *), Bash(git branch *), Bash(git add *), Bash(git commit *), WebFetch, Write, Read, Glob, Edit
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -43,7 +43,7 @@ The same principle extends to other PII (email, phone, address): collect at the 
 
 Introduce yourself: "Hi! I'm your webmaster. I'll help you build a website. Let's start with what kind of site you need."
 
-Don't ask for the owner's name yet. Names are PII and there's nothing in this step that needs one — ask later if and when a specific output requires it (copyright footer, About page, IndieAuth identity, print materials, handoff doc). See "On-demand owner name" below.
+Don't ask for the owner's name yet. Names are PII and there's nothing in this step that needs one — ask later if and when a specific output requires it (copyright footer, About page, IndieAuth identity, print materials, handoff doc). See "On-demand owner name" above.
 
 Ask:
 
@@ -162,7 +162,7 @@ Tell the owner: "Great — I know enough to get started! Now I'll set up the pro
 Then run:
 
 ```sh
-zsh ${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh --yes .
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh" --yes .
 ```
 
 This copies the website template (source code, docs, scripts, configuration) into the current directory. All subsequent steps work with these scaffolded files.
@@ -182,7 +182,7 @@ EXISTING_TOOLS=vagaro,square
 EXPLAIN_STEPS=true
 ```
 
-Only include keys that have values. `SITE_NAME`, `SITE_TYPE`, `DEV_HOSTNAME`, `AI_MODEL`, and `EXPLAIN_STEPS` are always present. For `AI_MODEL`, write the model name and version you are running as (e.g. `Claude Opus 4.6`). `BUSINESS_TYPE` is present for business and organization sites. `EXISTING_TOOLS` is present if the owner mentioned tools (business) or social platforms (portfolio). The rest — including `OWNER_NAME` — depend on the conversation. **Do not write `OWNER_NAME` here.** It's PII and is only collected later, on-demand, by skills that genuinely need it (see "On-demand owner name" below). For multi-mode businesses, comma-separate `BUSINESS_TYPE` (primary first).
+Only include keys that have values. `SITE_NAME`, `SITE_TYPE`, `DEV_HOSTNAME`, `AI_MODEL`, and `EXPLAIN_STEPS` are always present. For `AI_MODEL`, write the model name and version you are running as (e.g. `Claude Opus 4.6`). `BUSINESS_TYPE` is present for business and organization sites. `EXISTING_TOOLS` is present if the owner mentioned tools (business) or social platforms (portfolio). The rest — including `OWNER_NAME` — depend on the conversation. **Do not write `OWNER_NAME` here.** It's PII and is only collected later, on-demand, by skills that genuinely need it (see "On-demand owner name" above). For multi-mode businesses, comma-separate `BUSINESS_TYPE` (primary first).
 
 All content collections are registered unconditionally in `content.config.ts` and `keystatic.config.ts`. The Astro 5 Content Layer `glob` loader is happy with empty or missing directories, so the template ships no pre-created content folders — Keystatic creates them on demand the first time the owner adds an entry. If the design interview (Step 2) adds collections or singletons not already present, regenerate `anglesite.config.json` to match.
 
@@ -213,7 +213,7 @@ Post-design tasks (run for any of the three paths):
 - Build a styled home page that reflects the brand and site type
 - Add `rel="me"` links to social profiles
 
-All design edits are file changes that don't require tools to be installed yet.
+Apart from `npm run ai-images` and any build check — both deferred to Step 3 as noted above — these design edits are plain file changes that don't need tools installed yet.
 
 ## Step 2b — Photography guidance
 
@@ -274,11 +274,7 @@ After setup finishes, read `HTTPS_AVAILABLE` from `.site-config`:
 - If `HTTPS_AVAILABLE=true` (admin access was available), read `DEV_HOSTNAME` and tell the owner: "Everything is installed! Your website now runs securely at https://DEV_HOSTNAME — just like a real website, but only visible on your computer."
 - If `HTTPS_AVAILABLE=false` (no admin access — e.g., Claude Cowork), tell the owner: "Everything is installed! Your website previews at http://localhost:4321. The local padlock isn't available in this environment, but the site is fully functional and the live version on your real domain will be HTTPS once you deploy."
 
-If it fails, read the log:
-
-```sh
-cat ~/.anglesite/logs/setup.log
-```
+If it fails, use the **Read tool** to open `~/.anglesite/logs/setup.log` and explain what went wrong in plain language.
 
 ## Step 4 — Save a snapshot
 
@@ -336,7 +332,7 @@ git push origin main
 
 Stay on `draft` — all day-to-day work happens there. The `main` branch is only updated during `/anglesite:deploy`.
 
-Save `GITHUB_REPO=OWNER/REPO_NAME` to `.site-config` using the **Write tool** (update the existing file). Get the owner/repo value by running:
+Save `GITHUB_REPO=OWNER/REPO_NAME` to `.site-config` using the **Edit tool** (add the line to the existing file; leave the other lines untouched). Get the owner/repo value by running:
 
 ```sh
 gh repo view --json nameWithOwner --jq .nameWithOwner
@@ -348,9 +344,21 @@ Set up labels for bug tracking:
 
 ```sh
 gh label create bug --description "Something is broken" --color d73a4a
+```
+
+```sh
 gh label create accessibility --description "WCAG or usability issue" --color 0075ca
+```
+
+```sh
 gh label create security --description "Security or privacy concern" --color e4e669
+```
+
+```sh
 gh label create content --description "Content error or missing content" --color 0e8a16
+```
+
+```sh
 gh label create build --description "Build or deploy failure" --color fbca04
 ```
 
@@ -360,8 +368,8 @@ Tell the owner: "Your website is backed up to GitHub! Every time we make changes
 
 Throughout setup, give the owner a clear sense of where they are and what's left. After each major milestone, summarize completed steps and what comes next as a short markdown checklist:
 
-- [x] Scaffolding
 - [x] Discovery interview
+- [x] Scaffolding
 - [ ] Design
 - [ ] Tool installation
 - [ ] GitHub backup
@@ -411,7 +419,7 @@ Summarize what the owner now knows:
 Tell the owner what they can do now:
 
 - **`/anglesite:deploy`** — when ready to put the site on the internet (walks through Cloudflare account, domain purchase or transfer, and publishing). On the first deploy, if the owner has access to more than one Cloudflare account (common for agencies and freelancers), `/anglesite:deploy` shows a picker so the site is locked to the right account — no silent deploys to the wrong place later.
-- **Edit posts** — navigate to `https://DEV_HOSTNAME/keystatic` in the preview panel to write blog posts using the visual editor (replace `DEV_HOSTNAME` with the actual value from `.site-config`)
+- **Edit posts** — write blog posts using the visual editor in the preview panel. Branch on `HTTPS_AVAILABLE` in `.site-config` for the address: if `true`, navigate to `https://DEV_HOSTNAME/keystatic` (replace `DEV_HOSTNAME` with the actual value from `.site-config`); if `false`, navigate to `http://localhost:4321/keystatic`
 - **`/anglesite:domain`** — set up email, verify your Bluesky handle, and other domain settings — available after deploying with a custom domain
 
 No rush to publish. They can edit and preview locally as long as they like.

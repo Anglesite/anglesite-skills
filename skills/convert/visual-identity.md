@@ -1,5 +1,13 @@
 # Step 1.5 — Extract visual identity
 
+### Contents
+
+- 1.5a — Find and read source CSS
+- 1.5b — Read layout templates
+- 1.5c — Read data/config files
+- 1.5d — Copy static assets
+- 1.5e — Apply extracted design to Anglesite
+
 Tell the owner:
 > "Before converting your content, I'm reading your site's design — colors, fonts,
 > logo, and layout — so the converted site keeps your existing look and feel."
@@ -105,11 +113,12 @@ Look for:
 
 ### 1.5d — Copy static assets
 
-Use Glob to find logo files, favicons, and avatar images in the source project:
+Use Glob to find logo files, favicons, and avatar images in the source project, with these patterns (ignore anything under `node_modules/`, `_site/`, or `dist/`):
 
-```sh
-find . -maxdepth 4 -type f \( -name "logo.*" -o -name "favicon.*" -o -name "avatar.*" -o -name "apple-touch-icon.*" \) -not -path "*/node_modules/*" -not -path "*/_site/*" -not -path "*/dist/*"
-```
+- `**/logo.*`
+- `**/favicon.*`
+- `**/avatar.*`
+- `**/apple-touch-icon.*`
 
 Copy found assets to `public/`:
 
@@ -138,9 +147,12 @@ Anglesite tokens:
 | `--font-body` | Body font-family |
 | `--max-width` | Content max-width (convert to rem if in px: divide by 16) |
 
-If the source uses external fonts (Google Fonts), download the font files and
-add `@font-face` declarations at the top of `global.css` with the files in
-`public/fonts/`. Never link to external font services (ADR-0008).
+If the source project already contains its font files (self-hosted `.woff2` /
+`.woff`), copy them to `public/fonts/` and add `@font-face` declarations at the
+top of `global.css`. If the fonts are loaded from an external service (Google
+Fonts), don't download them — substitute the closest system font stack
+(ADR-0005) and tell the owner which font was swapped. Never link to external
+font services (ADR-0008).
 
 If the source has dark mode support, add a `@media (prefers-color-scheme: dark)`
 block after the `:root` block with the dark palette mapped to the same tokens.

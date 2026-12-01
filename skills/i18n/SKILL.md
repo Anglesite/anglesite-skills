@@ -10,13 +10,12 @@ metadata:
   internal: true
 ---
 
-Add multi-language support to the site. Called during the design interview when the owner indicates they serve a multilingual community — not invoked directly.
+Add multi-language support to the site. Not invoked directly by the owner.
 
-Utilities are in `${CLAUDE_PLUGIN_ROOT}/template/scripts/i18n.ts`. Read them for the full API.
+`${CLAUDE_PLUGIN_ROOT}/template/scripts/i18n.ts` holds reference implementations of the config, hreflang tags, and language switcher described below — read it for the exact output. A skill cannot call those functions, so write the equivalent config and markup by hand as each step shows.
 
 ## When to invoke this skill
 
-- During `/anglesite:start` or design interview when the owner mentions multiple languages
 - When the owner asks to add a language to their site
 - Business types that commonly need i18n: restaurant, salon, healthcare, house-of-worship, social-services, childcare, cleaning, laundry
 
@@ -42,7 +41,7 @@ DEFAULT_LANGUAGE=en
 
 ## Step 2 — Configure Astro i18n
 
-Update `astro.config.ts` to add the i18n configuration. Use `generateAstroI18nConfig()` to get the config object:
+Use the Edit tool to add an `i18n` block to the existing `defineConfig({ ... })` call in `astro.config.ts`, built from `DEFAULT_LANGUAGE` and `SITE_LANGUAGES`. Leave the rest of the config untouched:
 
 ```typescript
 export default defineConfig({
@@ -75,13 +74,25 @@ src/content/services/es/ ← Spanish services
 
 Each translated entry has the same filename as its English counterpart. This allows matching content across languages.
 
+Astro loads everything under `src/content/posts/` — subfolders included — into the one `posts` collection (see `src/content.config.ts`). A Spanish entry gets the id `es/<filename>` and would otherwise show up in the English blog and feed. Keep the languages apart by id prefix everywhere a translated collection is queried.
+
+In the existing English pages — `src/pages/blog/index.astro`, `src/pages/blog/archive.astro`, `src/pages/blog/[slug].astro`, `src/pages/rss.xml.ts`, and any page that lists another translated collection — use the Edit tool to extend the `getCollection` filter so it also drops entries from the other locales, keeping the filter that is already there:
+
+```typescript
+const otherLocales = ["es"]; // every non-default locale
+const posts = await getCollection("posts", ({ id, data }) => {
+  if (otherLocales.some((locale) => id.startsWith(`${locale}/`))) return false;
+  return import.meta.env.PROD ? !data.draft : true;
+});
+```
+
 ## Step 4 — Update BaseLayout
 
-Add to `BaseLayout.astro`:
+Use the Edit tool to add to `src/layouts/BaseLayout.astro`:
 
 1. **Dynamic `lang` attribute** — change `<html lang="en">` to use the current locale from `Astro.currentLocale` or the URL path.
 
-2. **Hreflang tags** — add in the `<head>` section. Use `generateHreflangTags()`:
+2. **Hreflang tags** — add in the `<head>` section: one `<link rel="alternate">` per language for the current page, plus an `x-default` pointing at the default-language URL:
 
 ```html
 <!-- Hreflang for SEO -->
@@ -90,7 +101,7 @@ Add to `BaseLayout.astro`:
 <link rel="alternate" hreflang="x-default" href="https://example.com/blog/post" />
 ```
 
-3. **Language switcher** — add in the header or footer. Use `generateLanguageSwitcherHtml()`:
+3. **Language switcher** — add in the header or footer: one link per language to the same page, with `aria-current="page"` on the current one:
 
 ```html
 <nav aria-label="Language" class="language-switcher">
@@ -109,12 +120,12 @@ src/pages/es/blog/index.astro
 src/pages/es/blog/[slug].astro
 ```
 
-These mirror the English pages but query content from the locale-specific collection subdirectory.
+These mirror the English pages, but their `getCollection` filter keeps only entries whose `id` starts with the locale prefix (`es/`), and the `slug` param is the id with that prefix removed — so `src/content/posts/es/hello.mdoc` is served at `/es/blog/hello`.
 
 ## Step 6 — Language-specific RSS feeds
 
 Create RSS feeds per language:
-- `/rss.xml` — English posts
+- `/rss.xml` — English posts (already filtered in Step 3)
 - `/es/rss.xml` — Spanish posts
 
 Update the RSS title and description for each language.
@@ -141,6 +152,8 @@ npm run build
 ```sh
 npx astro check
 ```
+
+Then confirm the languages stayed apart: use Glob on `dist/blog/es/**` — it must match nothing. Translated posts belong only under `dist/es/`. If it matches, a page from Step 3 is still missing the locale filter.
 
 Tell the owner: "Your site now supports [languages]. Here's how it works:"
 - `example.com` — English version (default)

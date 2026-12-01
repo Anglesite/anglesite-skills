@@ -29,6 +29,7 @@
     "ai-seo": "tsx scripts/seo-audit.ts",
     "ai-cf": "tsx scripts/cf-api.ts",
     "ai-experiment": "tsx scripts/ab-cli.ts",
+    "ai-csp": "tsx scripts/sync-headers.ts",
     "ai-premium-build": "node scripts/build-premium-routes.mjs",
     "predeploy": "tsx scripts/pre-deploy-check.ts",
     "lint:css": "stylelint 'src/**/*.css'",
