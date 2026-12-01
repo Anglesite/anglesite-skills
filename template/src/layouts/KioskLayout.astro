@@ -20,10 +20,18 @@ interface Props {
   themeColor?: string;
   jsonLd?: Record<string, unknown>;
   siteName?: string;
+  /**
+   * The public path this page is served under, when that differs from where
+   * the file lives. A/B variant pages (src/pages/ab/…) set it to the page
+   * they stand in for, so canonical, og:url, and the OG image stay the
+   * control page's.
+   */
+  canonicalPath?: string;
 }
 
-const { title, description, image, themeColor, jsonLd, siteName: propSiteName } = Astro.props;
-const canonicalUrl = new URL(Astro.url.pathname, Astro.site);
+const { title, description, image, themeColor, jsonLd, siteName: propSiteName, canonicalPath } = Astro.props;
+const pagePath = canonicalPath ?? Astro.url.pathname;
+const canonicalUrl = new URL(pagePath, Astro.site);
 
 // Mirror BaseLayout's OG resolution: custom image > per-page generated > site-wide default.
 // Per-page images are emitted by `npm run ai-og`; the site-wide fallback by `npm run ai-images`.
@@ -32,7 +40,7 @@ function resolveOgImage(pathname: string, customImage?: string): string {
   const slug = pathname.replace(/^\/+|\/+$/g, "") || "index";
   return `/images/og/${slug}.png`;
 }
-const ogImage = new URL(resolveOgImage(Astro.url.pathname, image), Astro.site).toString();
+const ogImage = new URL(resolveOgImage(pagePath, image), Astro.site).toString();
 
 const configPath = resolve(process.cwd(), ".site-config");
 const configContent = existsSync(configPath)

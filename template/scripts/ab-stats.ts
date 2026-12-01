@@ -165,7 +165,15 @@ export function formatExperimentResult(
   result: ABTestResult,
 ): string {
   const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
-  const confPct = `${Math.round(result.probabilityBeatControl * 100)}%`;
+  // Confidence in the stated winner: P(variant > control) when the variant
+  // leads, its complement when the original does.
+  const confidence =
+    result.winner === "control"
+      ? 1 - result.probabilityBeatControl
+      : result.probabilityBeatControl;
+  // Never claim certainty: a simulation that never saw the other side win
+  // still only supports "more than 99%".
+  const confPct = confidence > 0.99 ? "more than 99%" : `${Math.round(confidence * 100)}%`;
   const liftRounded = Math.round(Math.abs(result.liftPct));
   const rates = `Original: ${pct(result.controlRate)} · Variant: ${pct(result.variantRate)}`;
 
@@ -190,4 +198,33 @@ export function formatExperimentResult(
     `${result.winner} is outperforming the original by about ${liftRounded}%. We're ${confPct} confident this is a real difference.`,
     rates,
   ].join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Sample ratio mismatch
+// ---------------------------------------------------------------------------
+
+// Chi-square critical values at p = 0.001, indexed by degrees of freedom.
+const SRM_CRITICAL = [0, 10.83, 13.82, 16.27, 18.47];
+
+/**
+ * Detect sample ratio mismatch: a traffic split that differs from the
+ * configured weights by more than chance allows (chi-square, p < 0.001).
+ * A mismatch usually means a technical problem, so the result should not be
+ * trusted until it is explained.
+ * @param impressions - Observed impressions per variant
+ * @param weights - Configured weights, same order
+ * @returns true when the split is suspicious
+ */
+export function hasSampleRatioMismatch(impressions: number[], weights: number[]): boolean {
+  const total = impressions.reduce((sum, n) => sum + n, 0);
+  const weightTotal = weights.reduce((sum, w) => sum + w, 0);
+  if (total === 0 || weightTotal === 0 || impressions.length < 2) return false;
+  let chiSquare = 0;
+  impressions.forEach((observed, i) => {
+    const expected = (total * weights[i]) / weightTotal;
+    if (expected > 0) chiSquare += (observed - expected) ** 2 / expected;
+  });
+  const critical = SRM_CRITICAL[impressions.length - 1] ?? SRM_CRITICAL[SRM_CRITICAL.length - 1];
+  return chiSquare > critical;
 }

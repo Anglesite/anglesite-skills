@@ -38,6 +38,16 @@ export function slugToOgPath(slug: string): string {
   return `images/og/${filename}.png`;
 }
 
+/**
+ * Whether a file under `src/pages` (path relative to it) should get its own
+ * OG image. Skips dynamic routes and special pages, and A/B variant pages
+ * (`ab/…`), which reuse the image of the page they stand in for.
+ */
+export function isStaticPageCandidate(file: string): boolean {
+  if (file.includes("[") || file === "404.astro" || file === "rss.xml.ts") return false;
+  return !/^ab[\\/]/.test(file);
+}
+
 /** Determine whether a page needs a generated OG image. */
 export function needsOgImage(page: PageInfo): boolean {
   if (page.draft) return false;
@@ -123,9 +133,7 @@ async function main() {
   if (existsSync(pagesDir)) {
     const astroFiles = globSync("**/*.astro", { cwd: pagesDir });
     for (const file of astroFiles) {
-      // Skip dynamic routes and special pages
-      if (file.includes("[") || file === "404.astro" || file === "rss.xml.ts")
-        continue;
+      if (!isStaticPageCandidate(file)) continue;
 
       const content = readFileSync(resolve(pagesDir, file), "utf8");
       // Static .astro files may have title in frontmatter or as a prop
