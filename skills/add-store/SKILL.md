@@ -127,18 +127,9 @@ After the ecommerce sub-skill completes, set up the webhook worker so the site c
    npx wrangler deploy --config worker/wrangler-ecommerce.toml
    ```
 
-2. **Set the webhook secret** for the chosen provider. Only set the secret for the provider in use:
+   Wrangler prints the Worker URL (e.g., `https://ecommerce-webhooks.ACCOUNT.workers.dev`). Save it to `.site-config` as `ECOMMERCE_WEBHOOK_URL=https://...`.
 
-   | Provider | Secret command |
-   |---|---|
-   | Snipcart | `npx wrangler secret put SNIPCART_SECRET_KEY --config worker/wrangler-ecommerce.toml` |
-   | Stripe | `npx wrangler secret put STRIPE_WEBHOOK_SECRET --config worker/wrangler-ecommerce.toml` |
-   | Shopify | `npx wrangler secret put SHOPIFY_WEBHOOK_SECRET --config worker/wrangler-ecommerce.toml` |
-   | Polar | `npx wrangler secret put POLAR_WEBHOOK_SECRET --config worker/wrangler-ecommerce.toml` |
-   | Lemon Squeezy | `npx wrangler secret put LS_WEBHOOK_SECRET --config worker/wrangler-ecommerce.toml` |
-   | Paddle | `npx wrangler secret put PADDLE_WEBHOOK_SECRET --config worker/wrangler-ecommerce.toml` |
-
-3. **Register the webhook URL** with the provider. The URL is `https://ecommerce-webhooks.<CF_ACCOUNT_SUBDOMAIN>.workers.dev/webhook/<provider>`. Guide the owner to their platform's webhook settings:
+2. **Register the webhook URL** with the provider. The URL is `<ECOMMERCE_WEBHOOK_URL>/webhook/<provider>`. Guide the owner to their platform's webhook settings, and ask them to share the signing secret the provider shows once the webhook is created:
 
    | Provider | Where to register |
    |---|---|
@@ -149,11 +140,16 @@ After the ecommerce sub-skill completes, set up the webhook worker so the site c
    | Lemon Squeezy | https://app.lemonsqueezy.com/settings/webhooks |
    | Paddle | https://vendors.paddle.com/notifications |
 
-4. **Save the webhook URL** to `.site-config`:
+3. **Set the webhook secret** for the provider in use — only that one — by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` with `--config worker/wrangler-ecommerce.toml`:
 
-   ```
-   ECOMMERCE_WEBHOOK_URL=https://ecommerce-webhooks.<subdomain>.workers.dev
-   ```
+   | Provider | Secret name |
+   |---|---|
+   | Snipcart | `SNIPCART_SECRET_KEY` |
+   | Stripe | `STRIPE_WEBHOOK_SECRET` |
+   | Shopify | `SHOPIFY_WEBHOOK_SECRET` |
+   | Polar | `POLAR_WEBHOOK_SECRET` |
+   | Lemon Squeezy | `LS_WEBHOOK_SECRET` |
+   | Paddle | `PADDLE_WEBHOOK_SECRET` |
 
 Tell the owner: "I've set up revenue tracking for your store. This lets me give you accurate cost comparisons if your business grows and a different platform would save you money."
 

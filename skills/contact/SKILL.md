@@ -63,33 +63,19 @@ Tell the owner: "I'll need to save the secret key securely in Cloudflare — it 
 
 Tell the owner: "I'm setting up the server that will receive contact form submissions and forward them to your email."
 
-First, store the secrets:
-
-```sh
-npx wrangler secret put TURNSTILE_SECRET_KEY --name contact-form
-```
-
-Tell the owner to paste the secret key when prompted.
-
-```sh
-npx wrangler secret put CONTACT_EMAIL --name contact-form
-```
-
-Tell the owner to paste their contact email when prompted.
-
-Set the site domain:
-
-```sh
-npx wrangler secret put SITE_DOMAIN --name contact-form
-```
-
-Tell the owner to paste their domain (e.g., `example.com`) when prompted.
-
-Deploy the Worker:
+Deploy the Worker first — secrets attach to an existing Worker:
 
 ```sh
 npx wrangler deploy --config worker/wrangler.toml
 ```
+
+Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` with `--config worker/wrangler.toml`. `wrangler secret put` cannot be used here: it prompts for input the shell can't supply.
+
+| Secret | Value |
+|---|---|
+| `TURNSTILE_SECRET_KEY` | the Secret Key the owner shared in Step 2 |
+| `CONTACT_EMAIL` | the address messages are forwarded to, from Step 1 |
+| `SITE_DOMAIN` | `SITE_DOMAIN` from `.site-config` (e.g., `example.com`) |
 
 After deployment, Wrangler prints the Worker URL (e.g., `https://contact-form.ACCOUNT.workers.dev`). Save it to `.site-config` as `CONTACT_WORKER_URL=https://...` using the Write tool.
 

@@ -2,7 +2,7 @@
 name: forms
 description: "Build custom forms (RSVP, lead capture, survey, callback) with Keystatic-defined fields, Turnstile, and per-form rate limiting"
 when_to_use: "Use when the owner needs a form beyond a basic contact form — RSVPs, lead capture, surveys, callback requests, or custom fields."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Write, Read, Glob
+allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Write, Read, Glob, Bash(npm run ai-forms-build)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -145,7 +145,19 @@ Every field has: `name`, `label`, `type`, `required` (bool), `placeholder?`, `he
 
 The `lead` template includes hidden fields for `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `utm_term`. The page-side script reads `URLSearchParams` on load and writes matching values into the hidden inputs before submit. The Worker accepts (but does not require) these fields and includes them in the forwarded email.
 
-## Step 6 — Verify the form schema and build
+## Step 6 — Rebuild the Worker's form catalog, then build
+
+The Worker validates submissions against `worker/forms.json`, which is generated from the `forms` collection — it does not read the collection at runtime. After **every** new or changed form (including the first one, and when Step 0 sent you straight to Step 5), regenerate the catalog and redeploy the Worker, or the Worker rejects the form as unknown:
+
+```sh
+npm run ai-forms-build
+```
+
+```sh
+npx wrangler deploy --config worker/forms-wrangler.toml
+```
+
+Confirm `worker/forms.json` contains the new slug before moving on.
 
 Run `npm run build` to compile the site. The dynamic form page at `src/pages/forms/[slug].astro` will render every record in the `forms` collection.
 

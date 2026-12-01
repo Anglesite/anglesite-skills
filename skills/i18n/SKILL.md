@@ -3,7 +3,7 @@ name: i18n
 description: "Set up multi-language support with localized routes, hreflang, and language switcher"
 when_to_use: "Use when the site needs content in more than one language, translated pages, or a language switcher."
 user-invocable: false
-allowed-tools: Bash(npm run build), Bash(npx astro check), Write, Read, Glob
+allowed-tools: Bash(npm run build), Bash(npx astro check), Write, Read, Glob, Edit
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:

@@ -1,8 +1,8 @@
 ---
 name: design-import
-description: "Import design tokens and page layouts from a Canva site, Figma file, or freedesignmd system to build your Astro site"
-when_to_use: "Use when the owner already has a design in Canva, Figma, or a freedesignmd system and wants the site to match its colors, fonts, and layouts."
-argument-hint: "[Canva site URL, Figma file URL, or freedesignmd.com system URL]"
+description: "Import design tokens and page layouts from a Canva site or freedesignmd system to build the Astro site"
+when_to_use: "Use when the owner already has a design in Canva or a freedesignmd system and wants the site to match its colors, fonts, and layouts."
+argument-hint: "[Canva site URL or freedesignmd.com system URL]"
 allowed-tools: ["Bash(node *)", "Bash(npx sharp-cli *)", "Bash(npx playwright install *)", "Bash(npm install *)", "Bash(npm run dev *)", "Bash(npm run build)", "Bash(mkdir *)", "Bash(curl *)", "Bash(git add *)", "Bash(git commit *)", "Bash(git push *)", "Bash(ls *)", "Bash(npm ls *)", "Bash(grep *)", "WebFetch", "Write", "Read", "Edit", "Glob"]
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
@@ -12,7 +12,7 @@ metadata:
 ---
 
 Import design tokens (colors, fonts, spacing) and page layouts from a Canva
-published site, Figma file, or [freedesignmd.com](https://freedesignmd.com)
+published site or [freedesignmd.com](https://freedesignmd.com)
 design system to build an Astro site that matches. Extracts the visual identity
 automatically so the owner doesn't have to describe it manually.
 
@@ -33,7 +33,7 @@ what you're about to do and why. The owner is non-technical.
 If the owner provided a URL as an argument, use it. Otherwise ask:
 
 > "What's the URL of your design? I can import from a Canva site
-> (`something.my.canva.site`), a Figma file (`figma.com`), or a freedesignmd
+> (`something.my.canva.site`) or a freedesignmd
 > system (`freedesignmd.com/system/...`)."
 
 Normalize: strip trailing slashes, ensure `https://`. Store as SOURCE_URL.
@@ -51,11 +51,10 @@ Set SOURCE to `canva`. Continue to Step 0c.
 **Figma** — if SOURCE_URL contains `figma.com/design/` or `figma.com/file/`:
 Tell the owner:
 
-> "Figma import is coming soon! In the meantime, here are two options:
-> 1. If your designer can export a PDF, I can extract colors, fonts, and layout from that
-> 2. Or we can build your design from scratch — just say `/anglesite:design-interview`"
+> "I can't import from Figma yet. I can build your design with you instead — a short
+> conversation about your brand, colors, and fonts. Want to do that?"
 
-Stop and wait for the owner's response.
+If yes, read and follow `${CLAUDE_PLUGIN_ROOT}/skills/design-interview/SKILL.md`. Otherwise stop.
 
 **Claude Design / opendesign / open-design** — if SOURCE_URL is a `claude.ai` share link, an opendesign `localhost:8289` URL, or any other AI design-tool mockup URL:
 Tell the owner:
@@ -75,7 +74,6 @@ Tell the owner:
 > "I don't recognize that link. Could you double-check the URL? It should be one
 > of:
 > - `https://something.my.canva.site` for a Canva site
-> - `https://figma.com/design/...` for a Figma file
 > - `https://freedesignmd.com/system/...` for a freedesignmd design system"
 
 Wait for a corrected URL.

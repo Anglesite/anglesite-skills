@@ -2,7 +2,7 @@
 name: membership
 description: "Gate premium content with newsletter (free) or Stripe (paid) — signed-cookie unlocks at the edge"
 when_to_use: "Use when the owner wants members-only content, paywalled posts, or a free-signup gate on premium pages."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Bash(node *), Write, Read, Edit, Glob, mcp__cloudflare__kv_namespace_create, mcp__cloudflare__kv_namespace_get, mcp__cloudflare__kv_namespaces_list, mcp__cloudflare__accounts_list
+allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Bash(node *), Write, Read, Edit, Glob, mcp__cloudflare__kv_namespace_create, mcp__cloudflare__kv_namespace_get, mcp__cloudflare__kv_namespaces_list, mcp__cloudflare__accounts_list, Bash(npm run ai-premium-build), mcp__cloudflare__set_active_account
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -31,7 +31,7 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 - Owner wants to reward subscribers with bonus posts behind a free email gate
 - Owner mentions "paywall", "premium content", "members only", "subscribers only"
 
-If they only need a one-time purchase (an ebook, a download, a print), route to `/anglesite:buy-button` instead — membership is for recurring access to evolving content.
+If they only need a one-time purchase (an ebook, a download, a print), route to `/anglesite:add-store` instead — membership is for recurring access to evolving content.
 
 ## Step 0 — Check prerequisites
 
@@ -102,98 +102,13 @@ Save to `.site-config`:
 
 The owner provides their **secret key** (Stripe Dashboard → Developers → API keys → Secret key, starts with `sk_live_` or `sk_test_`). It's stored as a Cloudflare Worker secret, never in the codebase.
 
-Also generate a **webhook signing secret** in Step 4d below — the Worker uses it to verify Stripe webhook events that mark a subscription as active or canceled.
+Also generate a **webhook signing secret** in Step 4c below — the Worker uses it to verify Stripe webhook events that mark a subscription as active or canceled.
 
 ## Step 4 — Deploy the membership Worker
 
 Tell the owner: "I'm deploying the server that handles the unlock — it verifies the email or payment, signs a cookie, and sends the visitor back to the page they were trying to read."
 
-### 4a — Generate the cookie signing secret
-
-The Worker signs unlock cookies with HMAC. Generate a 32-byte random key:
-
-```sh
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-Copy the printed hex string — you'll paste it as `MEMBERSHIP_SIGNING_KEY` next.
-
-### 4b — Set Worker secrets
-
-```sh
-npx wrangler secret put MEMBERSHIP_SIGNING_KEY --config worker/membership-wrangler.toml
-```
-
-Paste the hex from 4a when prompted.
-
-The site Worker (the one in `wrangler.jsonc`) also needs to verify cookies issued by the membership Worker, so set the **same** signing key on it:
-
-```sh
-npx wrangler secret put MEMBERSHIP_SIGNING_KEY
-```
-
-Paste the same hex value. If the site Worker doesn't have this secret, premium routes will be served publicly — the gate silently no-ops.
-
-If you set `MEMBERSHIP_PREVIEW_TOKEN` in `.site-config` for owner-preview links, mirror that to the site Worker too:
-
-```sh
-npx wrangler secret put MEMBERSHIP_PREVIEW_TOKEN
-```
-
-```sh
-npx wrangler secret put SITE_DOMAIN --config worker/membership-wrangler.toml
-```
-
-Paste the value of `SITE_DOMAIN` from `.site-config`.
-
-```sh
-npx wrangler secret put MEMBERSHIP_TIERS --config worker/membership-wrangler.toml
-```
-
-Paste the value of `MEMBERSHIP_TIERS` (e.g., `free,paid`).
-
-If free tier is enabled, also set:
-
-```sh
-npx wrangler secret put NEWSLETTER_API_KEY --config worker/membership-wrangler.toml
-npx wrangler secret put NEWSLETTER_PLATFORM --config worker/membership-wrangler.toml
-```
-
-If using Mailchimp:
-
-```sh
-npx wrangler secret put MAILCHIMP_LIST_ID --config worker/membership-wrangler.toml
-```
-
-If paid tier is enabled, also set:
-
-```sh
-npx wrangler secret put STRIPE_SECRET_KEY --config worker/membership-wrangler.toml
-npx wrangler secret put STRIPE_WEBHOOK_SECRET --config worker/membership-wrangler.toml
-```
-
-(For `STRIPE_WEBHOOK_SECRET`, finish step 4d first, then come back and run this command.)
-
-### 4c — Deploy
-
-```sh
-npx wrangler deploy --config worker/membership-wrangler.toml
-```
-
-Capture the printed Worker URL (e.g., `https://anglesite-membership.ACCOUNT.workers.dev`). Save it to `.site-config` as `MEMBERSHIP_WORKER_URL=https://...`.
-
-### 4d — Stripe webhook (paid tier only)
-
-1. Stripe Dashboard → Developers → Webhooks → Add endpoint
-2. Endpoint URL: `<MEMBERSHIP_WORKER_URL>/webhook/stripe`
-3. Events: `checkout.session.completed`, `customer.subscription.deleted`, `customer.subscription.updated`
-4. Copy the **signing secret** (starts with `whsec_`)
-5. Run the `STRIPE_WEBHOOK_SECRET` command from 4b with this value
-6. Re-run `npx wrangler deploy --config worker/membership-wrangler.toml`
-
-Webhooks are how the Worker knows when a subscription becomes active. The Worker stores active subscriber identifiers in KV (`MEMBERSHIPS` namespace).
-
-### 4e — KV namespace
+### 4a — KV namespace
 
 Create the KV namespace and bind it to the Worker.
 
@@ -211,11 +126,59 @@ npx wrangler kv namespace create MEMBERSHIPS
 
 Copy the `id` value from the output and paste it into `worker/membership-wrangler.toml` under `[[kv_namespaces]]`.
 
-Re-deploy after the binding is wired:
+Confirm `worker/membership-wrangler.toml` no longer contains `REPLACE_WITH_KV_NAMESPACE_ID` — the deploy in 4b fails while the placeholder is there.
+
+### 4b — Deploy
 
 ```sh
 npx wrangler deploy --config worker/membership-wrangler.toml
 ```
+
+Capture the printed Worker URL (e.g., `https://anglesite-membership.ACCOUNT.workers.dev`). Save it to `.site-config` as `MEMBERSHIP_WORKER_URL=https://...`.
+
+### 4c — Stripe webhook (paid tier only)
+
+1. Stripe Dashboard → Developers → Webhooks → Add endpoint
+2. Endpoint URL: `<MEMBERSHIP_WORKER_URL>/webhook/stripe`
+3. Events: `checkout.session.completed`, `customer.subscription.deleted`, `customer.subscription.updated`
+4. Ask the owner to share the **signing secret** (starts with `whsec_`) — it becomes `STRIPE_WEBHOOK_SECRET` in 4e
+
+Webhooks are how the Worker knows when a subscription becomes active. The Worker stores active subscriber identifiers in KV (`MEMBERSHIPS` namespace).
+
+### 4d — Generate the cookie signing secret
+
+The Worker signs unlock cookies with HMAC. Generate a 32-byte random key:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+The printed hex string is `MEMBERSHIP_SIGNING_KEY`.
+
+### 4e — Set Worker secrets
+
+Set secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` — `wrangler secret put` prompts for input the shell can't supply. Two Workers need secrets; run the procedure once per Worker.
+
+**Membership Worker** (`--config worker/membership-wrangler.toml`):
+
+| Secret | Value | When |
+|---|---|---|
+| `MEMBERSHIP_SIGNING_KEY` | hex from 4d | always |
+| `SITE_DOMAIN` | `SITE_DOMAIN` from `.site-config` | always |
+| `MEMBERSHIP_TIERS` | `MEMBERSHIP_TIERS` from `.site-config` (e.g., `free,paid`) | always |
+| `NEWSLETTER_API_KEY`, `NEWSLETTER_PLATFORM` | from the newsletter setup | free tier |
+| `MAILCHIMP_LIST_ID` | the Mailchimp audience ID | free tier on Mailchimp |
+| `STRIPE_SECRET_KEY` | the key from 3d | paid tier |
+| `STRIPE_WEBHOOK_SECRET` | the `whsec_` value from 4c | paid tier |
+
+**Site Worker** (the one in `wrangler.jsonc` — omit `--config`):
+
+| Secret | Value | When |
+|---|---|---|
+| `MEMBERSHIP_SIGNING_KEY` | the **same** hex from 4d | always |
+| `MEMBERSHIP_PREVIEW_TOKEN` | `MEMBERSHIP_PREVIEW_TOKEN` from `.site-config` | only if set there |
+
+The site Worker verifies cookies issued by the membership Worker. If it doesn't have `MEMBERSHIP_SIGNING_KEY`, premium routes are served publicly — the gate silently no-ops. Check `npx wrangler secret list` (no `--config`) shows it before continuing.
 
 ## Step 5 — Mark pages as `tier: premium`
 
@@ -307,5 +270,5 @@ For instant revocation, the Worker stores active subscriber hashes in KV (`MEMBE
 - No third-party JS — both unlock paths are plain HTML forms / external redirects
 - Owners can preview gated content while logged out by appending `?preview=<MEMBERSHIP_PREVIEW_TOKEN>` (set in `.site-config`); the middleware accepts it as a one-time bypass
 - For analytics, gated views count as a single edge request — `/anglesite:stats` reports unlock events from the Worker logs (issue #194 inbox will surface them long-term)
-- If the owner cancels Stripe and just wants free-tier later, set `MEMBERSHIP_TIERS=free` in `.site-config`, re-run Step 4b for `MEMBERSHIP_TIERS`, and redeploy. The middleware will stop expecting `tier=paid` cookies
+- If the owner cancels Stripe and just wants free-tier later, set `MEMBERSHIP_TIERS=free` in `.site-config`, re-run Step 4e for `MEMBERSHIP_TIERS`, and redeploy. The middleware will stop expecting `tier=paid` cookies
 - The pre-deploy security scan flags the membership Worker URL — that's expected; it's a first-party Cloudflare Worker on the owner's account

@@ -108,14 +108,14 @@ if (isDirectRun) {
     console.log(`  ${file}: ${old} → ${next}`);
   }
 
-  // Update CLAUDE.md
-  const claudeMdPath = join(root, "CLAUDE.md");
+  // Update .claude/CLAUDE.md
+  const claudeMdPath = join(root, ".claude", "CLAUDE.md");
   updateClaudeMdVersion(claudeMdPath, next);
-  console.log(`  CLAUDE.md: → ${next}`);
+  console.log(`  .claude/CLAUDE.md: → ${next}`);
 
   // Commit and tag
   const tag = `v${next}`;
-  run(`git add ${MANIFEST_FILES.join(" ")} CLAUDE.md`);
+  run(`git add ${MANIFEST_FILES.join(" ")} .claude/CLAUDE.md`);
   run(`git commit -m "chore: release ${tag}"`);
   // Annotated tag with a message: a lightweight `git tag <name>` fails with
   // "no tag message?" when the releaser has tag.gpgSign enabled.

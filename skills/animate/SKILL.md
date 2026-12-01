@@ -3,7 +3,7 @@ name: animate
 description: "Design CSS animations: hover effects, scroll reveals, page transitions"
 when_to_use: "Use when the owner asks for motion — hover effects, fade-ins on scroll, page transitions, or making the site feel more lively — while respecting reduced-motion preferences."
 user-invocable: false
-allowed-tools: Write, Read, Glob
+allowed-tools: Write, Read, Glob, Edit, Bash(npm run build), Bash(rm public/_animation-preview.html)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -40,8 +40,10 @@ You have the full power of modern CSS. Use these techniques to create award-qual
 
 ## Escalation: the baked-in component library
 
-The site template ships `@astroanimate/core` (see `integrations/docs/animations.md`
-in the site for the curated list). Vanilla CSS remains your default craft. Reach for
+This section applies only if `@astroanimate/core` is listed in the site's
+`package.json` **and** `integrations/docs/animations.md` exists in the site (it holds
+the curated component list). If either is missing, skip this section and use
+hand-written CSS. Vanilla CSS remains your default craft either way. Reach for
 a library component only when it beats hand-written CSS for the request — marquees,
 typewriter/staggered text, card-stack effects, loaders — and then:
 
@@ -105,7 +107,7 @@ After approval:
 
 4. **For scroll-driven animations** — prefer CSS `animation-timeline: scroll()` over `IntersectionObserver`. If browser support requires a fallback, the fallback is "no animation" (progressive enhancement).
 
-5. **For page transitions** — use Astro's built-in `<ViewTransitions />` component and `transition:name` directive. Read the Astro docs if needed.
+5. **For page transitions** — use Astro's built-in `<ClientRouter />` component (from `astro:transitions`) and `transition:name` directive. Read the Astro docs if needed.
 
 6. **Delete the preview** — remove `public/_animation-preview.html`
 

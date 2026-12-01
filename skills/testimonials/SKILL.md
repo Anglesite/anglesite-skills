@@ -26,37 +26,19 @@ Set up customer testimonial collection and display. Called when the owner asks a
 
 ## Step 1 — Deploy the review Worker
 
-Same pattern as the contact form Worker. Store secrets:
-
-```sh
-npx wrangler secret put TURNSTILE_SECRET_KEY --name review-form
-```
-
-```sh
-npx wrangler secret put CONTACT_EMAIL --name review-form
-```
-
-```sh
-npx wrangler secret put SITE_DOMAIN --name review-form
-```
-
-Create `worker/review-wrangler.toml` if needed:
-
-```toml
-name = "review-form"
-main = "review-worker.js"
-compatibility_date = "2024-01-01"
-
-[observability]
-enabled = true
-head_sampling_rate = 1.0
-```
-
-Deploy:
+`worker/review-wrangler.toml` ships with the template. Deploy the Worker first — secrets attach to an existing Worker:
 
 ```sh
 npx wrangler deploy --config worker/review-wrangler.toml
 ```
+
+Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` with `--config worker/review-wrangler.toml` (`wrangler secret put` prompts for input the shell can't supply):
+
+| Secret | Value |
+|---|---|
+| `TURNSTILE_SECRET_KEY` | the Turnstile Secret Key. The owner has it from the contact-form setup (Cloudflare dashboard → Turnstile → the site → Settings); ask them to share it again — it is not stored in the project |
+| `CONTACT_EMAIL` | where new reviews are sent for approval. Use `CONTACT_EMAIL` from `.site-config` if set; otherwise ask: "Which email address should new reviews go to so you can approve them?" and save it there |
+| `SITE_DOMAIN` | `SITE_DOMAIN` from `.site-config` |
 
 Save the Worker URL to `.site-config` as `REVIEW_WORKER_URL`.
 

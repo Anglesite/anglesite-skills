@@ -2,7 +2,7 @@
 name: booking
 description: "Embed appointment scheduling (Cal.com or Calendly) into the site"
 when_to_use: "Use when the owner wants customers to book appointments, classes, or consultations online, or mentions Cal.com or Calendly."
-allowed-tools: Write, Read, Glob, Bash(npm run build), Bash(npx astro check)
+allowed-tools: Write, Read, Glob, Bash(npm run build), Bash(npx astro check), Edit
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).

@@ -20,6 +20,7 @@ import {
   shellRootRefs,
 } from "../bin/build-agent-skills.ts";
 import { buildPublishTree } from "./helpers/agent-skills-build.ts";
+import { SKILL_GROUPS, checkGroups, renderSkillsShConfig } from "../bin/agent-skills-groups.ts";
 
 const ROOT = resolve(__dirname, "..");
 const SKILLS_DIR = join(ROOT, "skills");
@@ -318,6 +319,37 @@ describe("emitSkill", () => {
 // .mjs/.js/.ts file must resolve within the same references/ tree.
 // ---------------------------------------------------------------------------
 
+describe("skills.sh groupings", () => {
+  const groups = [
+    { title: "A", description: "a", skills: ["x", "y"] },
+    { title: "B", description: "b", skills: ["y", "ghost"] },
+  ];
+
+  it("flags duplicates, unknown names, and ungrouped skills", () => {
+    const problems = checkGroups(groups, ["x", "y", "z"]);
+    expect(problems.some((p) => p.includes("y is in both"))).toBe(true);
+    expect(problems.some((p) => p.includes("unknown skill ghost"))).toBe(true);
+    expect(problems.some((p) => p.includes("z is in no group"))).toBe(true);
+  });
+
+  it("places every real skill in exactly one group, within the schema's limits", () => {
+    const names = readdirSync(SKILLS_DIR, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && existsSync(join(SKILLS_DIR, e.name, "SKILL.md")))
+      .map((e) => e.name);
+    expect(checkGroups(SKILL_GROUPS, names)).toEqual([]);
+    expect(SKILL_GROUPS.length).toBeLessThanOrEqual(50);
+    for (const g of SKILL_GROUPS) {
+      expect(g.title.length).toBeLessThanOrEqual(120);
+      expect(g.description.length).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it("renders the spec's top-level shape", () => {
+    const config = JSON.parse(renderSkillsShConfig(groups));
+    expect(Object.keys(config).sort()).toEqual(["$schema", "groupings", "notGrouped"]);
+  });
+});
+
 describe("shellRootRefs", () => {
   it("finds braced and bare $PLUGIN_ROOT paths", () => {
     expect(shellRootRefs('a="${PLUGIN_ROOT}/template"\nb=$PLUGIN_ROOT/package.json')).toEqual([
@@ -377,10 +409,16 @@ describe("publish tree", () => {
     expect(PUBLISHED.warnings).toBe(0);
   });
 
-  it("carries the index and license at the repo root", () => {
+  it("carries the index, license, and skills.sh config at the repo root", () => {
     expect(existsSync(join(PUBLISHED.outRoot, "README.md"))).toBe(true);
     expect(existsSync(join(PUBLISHED.outRoot, "LICENSE"))).toBe(true);
+    const config = JSON.parse(readFileSync(join(PUBLISHED.outRoot, "skills.sh.json"), "utf-8"));
+    expect(config.$schema).toBe("https://skills.sh/schemas/skills.sh.schema.json");
+    // No `paths`: the published skills/ is a standard location.
+    expect(config.paths).toBeUndefined();
+    expect(config.groupings[0].skills[0]).toBe("start");
   });
+
 
   const skillNames = readdirSync(SKILLS_DIR, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(SKILLS_DIR, e.name, "SKILL.md")))

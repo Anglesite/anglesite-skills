@@ -33,6 +33,7 @@ import {
   rmSync,
 } from "node:fs";
 import { join, resolve, dirname, relative } from "node:path";
+import { SKILL_GROUPS, checkGroups, renderSkillsShConfig } from "./agent-skills-groups.ts";
 
 const PLUGIN_VAR = "${CLAUDE_PLUGIN_ROOT}";
 
@@ -603,6 +604,12 @@ export function buildAll({ root, outRoot, only = [], log = () => {} }: BuildAllO
   if (only.length === 0) {
     writeFileSync(join(outRoot, "README.md"), renderIndex(built, version) + "\n");
     cpSync(join(root, "LICENSE"), join(outRoot, "LICENSE"));
+    // skills.sh repo-page sections; every skill must sit in exactly one group.
+    writeFileSync(join(outRoot, "skills.sh.json"), renderSkillsShConfig(SKILL_GROUPS));
+    for (const w of checkGroups(SKILL_GROUPS, names)) {
+      log(`⚠ ${w}`);
+      totalWarnings++;
+    }
   }
 
   return { names, warnings: totalWarnings };

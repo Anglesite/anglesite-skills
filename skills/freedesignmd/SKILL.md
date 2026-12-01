@@ -3,7 +3,7 @@ name: freedesignmd
 description: "Browse, fetch, and apply a design system from freedesignmd.com to the project"
 when_to_use: "Use when the owner wants to browse ready-made design systems or mentions freedesignmd.com."
 user-invocable: false
-allowed-tools: WebFetch, Write, Read, Edit, Glob
+allowed-tools: WebFetch, Write, Read, Edit, Glob, Bash(npm run build)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -60,7 +60,7 @@ If the response looks truncated or doesn't contain markdown sections, retry once
 
 ## Step 3 — Save the DESIGN.md
 
-Write the fetched markdown to `src/design/DESIGN.md` using the **Write tool**. Create the directory first if needed.
+Write the fetched markdown to `src/design/DESIGN.md` using the **Write tool**.
 
 This file becomes ongoing guidance for Claude when generating new pages, components, or animations. It does not participate in the build.
 

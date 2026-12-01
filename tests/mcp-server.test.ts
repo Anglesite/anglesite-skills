@@ -186,6 +186,7 @@ describe("MCP annotation server", () => {
         "create_page",
         "create_post",
         "get_component_model",
+        "get_file_version",
         "get_page_model",
         "list_annotations",
         "list_content",
@@ -803,9 +804,21 @@ describe("MCP annotation server", () => {
       });
       sendNotification(proc, { jsonrpc: "2.0", method: "notifications/initialized" });
 
-      const editResponse = await sendMessage(proc, {
+      // #443: learn global.css's baseVersion over MCP rather than computing it client-side.
+      const versionResponse = await sendMessage(proc, {
         jsonrpc: "2.0",
         id: 2,
+        method: "tools/call",
+        params: { name: "get_file_version", arguments: { path: "src/styles/global.css" } },
+      });
+      const versionResult = versionResponse.result as { content: { text: string }[]; isError?: boolean };
+      expect(versionResult.isError).toBeFalsy();
+      const version = JSON.parse(versionResult.content[0].text);
+      expect(version).toEqual({ type: "anglesite:file-version", path: "src/styles/global.css", version: fileVersionOf(css) });
+
+      const editResponse = await sendMessage(proc, {
+        jsonrpc: "2.0",
+        id: 3,
         method: "tools/call",
         params: {
           name: "apply_edit",
@@ -815,7 +828,7 @@ describe("MCP annotation server", () => {
             op: "setDesignToken",
             component: {
               path: "src/styles/global.css",
-              baseVersion: fileVersionOf(css),
+              baseVersion: version.version,
               token: "--color-primary",
               tokenValue: "#111111",
             },

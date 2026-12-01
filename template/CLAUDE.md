@@ -289,7 +289,7 @@ The owner uses commands provided by the Anglesite plugin, invoked as slash comma
 | Install ad pixels (Meta, Google Ads, GA4, LinkedIn, TikTok, Pinterest, X) | `/anglesite:tracking` |
 | Make the site installable / work offline (PWA) | `/anglesite:pwa` |
 | Add a native share button | `/anglesite:share` |
-| Import a design from Canva or Figma | `/anglesite:design-import` |
+| Import a design from Canva or freedesignmd | `/anglesite:design-import` |
 
 For everything else — adding a page, changing the design, adding animations, updating dependencies — the owner just asks in plain English. You handle it.
 

@@ -10,7 +10,7 @@ metadata:
   internal: true
 ---
 
-Generate print-ready marketing materials that match the site's visual identity. Produces PDF files for print (business cards, flyers, door hangers) and PNG files for digital (social media cards). Called when the owner asks about print materials, marketing collateral, or physical handouts — not invoked directly.
+Generate print-ready marketing materials that match the site's visual identity. Produces print-ready HTML files (business cards, flyers, door hangers, social media cards) that the owner saves as PDF or PNG from their browser. Called when the owner asks about print materials, marketing collateral, or physical handouts — not invoked directly.
 
 ## Architecture decisions
 
@@ -95,10 +95,10 @@ Generate each requested material as a self-contained HTML file, then describe ho
 
 ### Output location
 
-All generated materials go in `public/print/`:
+All generated materials go in `print/` at the project root — **not** under `public/`. Everything in `public/` is deployed, and these files carry the owner's name, phone, email, and address; keeping them outside the build means they are never published and never trip the pre-deploy PII scan:
 
 ```
-public/print/
+print/
 ├── business-card.html
 ├── business-card-back.html
 ├── flyer.html
@@ -209,10 +209,10 @@ Tell the owner: "I generated a QR code for your business card that tracks visits
 Tell the owner how to get print-ready files from the HTML:
 
 **For PDF (print materials):**
-> "Open `public/print/business-card.html` in your browser, then use File → Print → Save as PDF. Set margins to 'None' and scale to 100%. The file is already sized correctly for printing."
+> "Open `print/business-card.html` in your browser, then use File → Print → Save as PDF. Set margins to 'None' and scale to 100%. The file is already sized correctly for printing."
 
 **For PNG (social media):**
-> "Open `public/print/instagram-post.html` in your browser and take a screenshot, or use File → Print → Save as PDF, then convert to PNG. The dimensions are set for Instagram's square format."
+> "Open `print/instagram-post.html` in your browser and take a screenshot, or use File → Print → Save as PDF, then convert to PNG. The dimensions are set for Instagram's square format."
 
 **For professional printing:**
 > "Take the PDF files to any print shop (Staples, FedEx Office, local printer). Tell them:
@@ -230,12 +230,12 @@ If the owner asks for a "print kit" or "all materials", generate the full set:
 4. Instagram post
 5. Facebook cover
 
-Create an index file at `public/print/index.html` that links to all materials with thumbnails and print instructions.
+Create an index file at `print/index.html` that links to all materials with thumbnails and print instructions.
 
-Tell the owner: "Your complete print kit is ready in `public/print/`. Open `public/print/index.html` to see all your materials and print instructions."
+Tell the owner: "Your complete print kit is ready in `print/`. Open `print/index.html` to see all your materials and print instructions."
 
 ## Keep docs in sync
 
 After generating materials, update:
-- `docs/architecture.md` — note the print materials in `public/print/`
-- Add `public/print/` to the site's directory structure documentation
+- `docs/architecture.md` — note the print materials in `print/`
+- Add `print/` to the site's directory structure documentation

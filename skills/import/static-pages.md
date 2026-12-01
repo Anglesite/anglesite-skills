@@ -124,11 +124,15 @@ and event features have industry-appropriate alternatives in `${CLAUDE_PLUGIN_RO
 
 ### 3d — Create the homepage
 
-If `index` is in PROTECTED_PAGES, do NOT overwrite the homepage. Add the
-extracted homepage content to SKIPPED_PAGES so the owner can review it in
-the summary.
+`index` is always in PROTECTED_PAGES because the scaffold ships a placeholder
+homepage. Compare `src/pages/index.astro` with
+`${CLAUDE_PLUGIN_ROOT}/template/src/pages/index.astro`:
 
-If `index` is not in PROTECTED_PAGES, create `src/pages/index.astro` with
+- **Different** — the owner (or an earlier step) has customized the homepage.
+  Do NOT overwrite it. Add the extracted homepage content to SKIPPED_PAGES so
+  the owner can review it in the summary.
+- **Identical, or `index` is not in PROTECTED_PAGES** — it is still the
+  placeholder; replace it. Create `src/pages/index.astro` with
 the actual homepage content. Use `BaseLayout`, include the site name as a
 heading, and convert the extracted content to Astro-compatible HTML.
 
