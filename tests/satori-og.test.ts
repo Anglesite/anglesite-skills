@@ -7,7 +7,9 @@ const { mockSatori, mockRender, MockResvg, mockDecompress, FAKE_FONT_PATH } =
     return {
       mockSatori: vi.fn(),
       mockRender,
-      MockResvg: vi.fn().mockImplementation(() => ({ render: mockRender })),
+      MockResvg: vi.fn(function () {
+        return { render: mockRender };
+      }),
       mockDecompress: vi.fn(),
       FAKE_FONT_PATH: "/__mocked__/inter-latin-400-normal.woff2",
     };
