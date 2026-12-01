@@ -52,8 +52,14 @@ export function extractOutboundLinksFromEntry(html: string, permalink: string): 
   }
 
   const entry = items.find((item: { type?: string[] }) => item.type?.includes("h-entry"));
-  const contentHtml: string | undefined =
-    entry?.properties?.content?.[0]?.html ?? entry?.properties?.content?.[0]?.value;
+  // Prefer e-content's `html`; fall back to a string `value` (e.g. a nested
+  // h-* root). A bare p-content string carries no markup, so it yields nothing.
+  const content = entry?.properties?.content?.[0];
+  let contentHtml: string | undefined;
+  if (typeof content === "object") {
+    if ("html" in content) contentHtml = content.html;
+    else if (typeof content.value === "string") contentHtml = content.value;
+  }
   if (!contentHtml) return [];
 
   const siteOrigin = new URL(permalink).origin;

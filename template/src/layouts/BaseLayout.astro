@@ -69,7 +69,9 @@ const indieauthPaths = {
 };
 if (indieauthEnabled) {
   try {
-    const mod = await import("@dwk/indieauth");
+    // Current releases don't export path defaults; probe in case a later one does.
+    type PathDefaults = Partial<typeof indieauthPaths>;
+    const mod = (await import("@dwk/indieauth")) as unknown as { defaults?: PathDefaults; config?: PathDefaults };
     const defaults = mod.defaults ?? mod.config ?? {};
     if (defaults.metadata) indieauthPaths.metadata = defaults.metadata;
     if (defaults.authorization) indieauthPaths.authorization = defaults.authorization;

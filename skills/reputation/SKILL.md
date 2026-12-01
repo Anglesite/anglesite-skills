@@ -10,7 +10,7 @@ metadata:
   internal: true
 ---
 
-Coach the owner on online reputation — Google reviews, competitor activity, and review response. Called during `/anglesite:check`, quarterly reviews, or when the owner asks about reviews, reputation, or competitors. Not invoked directly by the owner.
+Coach the owner on online reputation — Google reviews, competitor activity, and review response. Called during `/anglesite:check`, or when the owner asks about reviews, reputation, or competitors. Not invoked directly by the owner.
 
 ## Architecture decisions
 
@@ -25,8 +25,6 @@ Coach the owner on online reputation — Google reviews, competitor activity, an
 
 - During `/anglesite:check` — add a "Reputation" section to the health report
 - When the owner asks "how are my reviews?" or "what are competitors doing?"
-- During quarterly reviews (aligned with `/anglesite:update`)
-- After `/anglesite:testimonials` setup — remind the owner to also monitor platform reviews
 
 Present suggestions as coaching, not commands. The owner should feel supported, not overwhelmed.
 
@@ -35,7 +33,7 @@ Present suggestions as coaching, not commands. The owner should feel supported, 
 Read `.site-config` for:
 - `BUSINESS_TYPE` — determines which review platforms and competitive factors matter
 - `SITE_NAME` — for personalized suggestions
-- `SITE_URL` — to check if Google Business Profile link exists on the site
+- `SITE_DOMAIN` — the site's own domain, for review-link suggestions
 - `REVIEW_PLATFORMS` — comma-separated platform slugs (google, yelp, fresha, etc.)
 - `GOOGLE_REVIEW_URL` — direct link to Google review form (if available)
 
@@ -121,15 +119,15 @@ If the owner has few reviews, suggest these low-effort strategies:
 3. **Add a review link to the website** — a simple "Leave us a review" link in the footer or contact page. Check if this already exists.
 4. **Follow up** — for service businesses, a thank-you email a day after service with a review link converts well.
 5. **Never incentivize** — offering discounts for reviews violates Google's policies and erodes trust.
-6. **QR code** — Invoke the `qr` skill to generate a QR code for the Google review link. The owner can print it on receipts, table tents, or business cards. (The `qr` skill is model-only — invoke it directly, do not present it as a slash command to the owner.)
+6. **QR code** — read and follow `${CLAUDE_PLUGIN_ROOT}/skills/qr/SKILL.md` to generate a QR code for the Google review link. The owner can print it on receipts, table tents, or business cards. (The `qr` skill is model-only — do not present it as a slash command to the owner.)
 
-Check if the site already has a Google review link by scanning `src/` for review-related URLs or text. If not, suggest adding one.
+Check if the site already has a Google review link by searching `src/` with Grep for review-related URLs or text (e.g., `writereview`, `g.page`, "Leave us a review"). If not, suggest adding one.
 
 ## Step 5 — Competitive context
 
 Reference the guidance in `${CLAUDE_PLUGIN_ROOT}/docs/smb/competitor-awareness.md`. This is a light check, not a deep analysis.
 
-If the owner named competitors during `/anglesite:design-interview` (check `.site-config` for `COMPETITORS`), briefly note:
+Check `.site-config` for `COMPETITORS`. If it is set, briefly note:
 - "Last time you mentioned [competitor]. Have they changed anything on their site?"
 - "Are customers mentioning other businesses when they come to you?"
 
@@ -150,9 +148,9 @@ Present actions in plain English. No jargon, no marketing terminology. Frame eac
 ## Integration with other skills
 
 - **`/anglesite:check`** — include a "Reputation" section with review coaching tips
-- **`/anglesite:testimonials`** — if the testimonials system is set up, remind the owner that platform reviews (Google, Yelp) and on-site testimonials serve different purposes: platform reviews help new customers find the business; on-site testimonials help visitors who already found it
-- **`/anglesite:seasonal`** — holiday seasons often bring more reviews; suggest monitoring more actively during peak periods
-- **`/anglesite:business-info`** — ensure Google Business Profile hours, phone, and address match the website
+- **`testimonials` skill** (model-only) — if the testimonials system is set up, remind the owner that platform reviews (Google, Yelp) and on-site testimonials serve different purposes: platform reviews help new customers find the business; on-site testimonials help visitors who already found it
+- **`seasonal` skill** (model-only) — holiday seasons often bring more reviews; suggest monitoring more actively during peak periods
+- **`business-info` skill** (model-only) — ensure Google Business Profile hours, phone, and address match the website
 
 ## Keep docs in sync
 

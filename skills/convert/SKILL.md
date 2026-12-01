@@ -2,7 +2,7 @@
 name: convert
 description: "Convert an existing static site generator project (Hugo, Jekyll, Next.js, Gatsby, Nuxt, Docusaurus, VuePress, MkDocs, Eleventy, Hexo) to Anglesite/Astro"
 when_to_use: "Use when the owner has the source folder of an existing static-site-generator project and wants it moved to Anglesite."
-allowed-tools: ["Bash(npm run build)", "Bash(npm install)", "Bash(npm run ai-alt)", "Bash(zsh *)", "Bash(node *)", "Bash(npx sharp-cli *)", "Bash(mkdir *)", "Bash(git add *)", "Bash(git commit *)", "Bash(ls *)", "Bash(wc *)", "Bash(cp *)", "Bash(find src/content/posts *)", "Bash(find public/images *)", "Bash(find */images *)", "Bash(find */public *)", "Bash(find */static *)", "Bash(find */source *)", "Bash(find */content *)", "Bash(find */docs *)", "Bash(find */_posts *)", "Bash(find */layouts *)", "Bash(find */templates *)", "Bash(find */_includes *)", "Write", "Read", "Glob", "Edit", "Bash(find src/pages *)"]
+allowed-tools: ["Bash(npm run build)", "Bash(npm install)", "Bash(npm run ai-alt)", "Bash(bash *)", "Bash(npx sharp-cli *)", "Bash(mkdir *)", "Bash(git rev-parse *)", "Bash(git checkout draft)", "Bash(git checkout -b draft)", "Bash(git add *)", "Bash(git commit *)", "Bash(git log *)", "Bash(wc *)", "Bash(cp *)", "Bash(find src/pages *)", "Write", "Read", "Glob", "Edit"]
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -80,7 +80,6 @@ Use Glob to check for these config files in the current directory:
 | `mkdocs.yml` | MkDocs |
 | `.eleventy.js`, `eleventy.config.js`, `eleventy.config.ts`, `eleventy.config.mjs`, or `eleventy.config.cjs` | Eleventy |
 | `_config.yml` AND `package.json` containing `"hexo"` | Hexo |
-| `astro.config.mjs`, `astro.config.ts`, or `astro.config.js` (without Anglesite/Keystatic) | Non-Anglesite Astro |
 
 If no SSG is detected, tell the owner:
 
@@ -106,7 +105,7 @@ Store the detected platform as PLATFORM.
 ### 0c — Scaffold Anglesite
 
 ```sh
-zsh ${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh --yes .
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh" --yes .
 ```
 
 Ask the essentials (normally gathered by `/anglesite:start`):
@@ -115,7 +114,7 @@ Ask the essentials (normally gathered by `/anglesite:start`):
 
 Don't ask for the owner's name here — convert doesn't need it upfront. The footer (Step 7's copyright line) and any About-page work will prompt for it on-demand if `OWNER_NAME` isn't already in `.site-config`. See "On-demand owner name" in `${CLAUDE_PLUGIN_ROOT}/skills/start/SKILL.md`.
 
-Save to `.site-config` using the **Write tool**:
+The scaffold has already created `.site-config` and stamped `ANGLESITE_VERSION` into it. Read the file, then add these keys with the **Edit tool**, keeping the existing `ANGLESITE_VERSION` line untouched:
 
 ```
 SITE_TYPE=blog
@@ -307,7 +306,7 @@ without the `.astro` extension). For example, `src/pages/contact.astro` becomes
 If the owner chose "Everything", process STATIC_PAGES.
 
 For each page, read the source file and convert the content to clean Markdown
-(same template syntax stripping as Step 2a).
+(same template syntax stripping as Step 2).
 
 Before writing, check if the target slug is in PROTECTED_PAGES. If the page
 already exists, do NOT overwrite it. Add it to SKIPPED_PAGES with the converted
@@ -404,6 +403,26 @@ page was preserved:
 > know if you'd like me to add any of that."
 
 ## Step 7 — Save a snapshot
+
+Snapshots go on the `draft` branch — never commit to `main`. An existing project usually has its own git history on another branch, so check first:
+
+```sh
+git rev-parse --abbrev-ref HEAD
+```
+
+If the command fails because this folder isn't a git repository yet, skip this step and tell the owner the conversion hasn't been snapshotted yet. If it prints anything other than `draft`, switch to `draft` (your uncommitted changes come along):
+
+```sh
+git checkout draft
+```
+
+If that fails because `draft` doesn't exist yet, create it:
+
+```sh
+git checkout -b draft
+```
+
+Then save:
 
 ```sh
 git add -A

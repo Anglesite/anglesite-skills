@@ -2,7 +2,7 @@
 name: snipcart
 description: "Set up Snipcart ecommerce for a small physical product catalog"
 when_to_use: "Use when the owner has a small catalog of physical products and wants a lightweight cart without a full commerce platform."
-allowed-tools: Write, Read, Edit, Glob, Bash(npm run build), Bash(npx astro check)
+allowed-tools: Write, Read, Edit, Glob, Bash(npm run build), Bash(npx astro check), Bash(npm run ai-csp *)
 user-invocable: false
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -16,7 +16,7 @@ This skill is invoked by `/anglesite:add-store` when the owner is selling physic
 
 ## Architecture decisions
 
-- [ADR-0008 No third-party JS](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0008-no-third-party-javascript.md) — Snipcart is a sanctioned exception; CSP and pre-deploy scan are already configured
+- [ADR-0008 No third-party JS](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0008-no-third-party-javascript.md) — Snipcart is a sanctioned exception; Step 8 adds its domains to the CSP and the pre-deploy scan allows them once `ECOMMERCE_PROVIDER=snipcart` is set
 - [ADR-0009 Industry tools first](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0009-industry-tools-over-custom-code.md) — use Snipcart rather than building custom cart logic
 
 Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before every tool call that will trigger a permission prompt. If `false`, proceed without pre-announcing.
@@ -197,12 +197,13 @@ Add a cart summary button to the site header or navigation:
 
 ## Step 8 — Update CSP and pre-deploy scan
 
-The CSP headers (`public/_headers`) and pre-deploy allowlist (`scripts/pre-deploy-check.ts`) already include Snipcart domains from the template. Verify they're present:
+The shipped `public/_headers` does not allow Snipcart's domains; without this step the site builds fine and then breaks in production. Make sure `ECOMMERCE_PROVIDER=snipcart` is saved in `.site-config` (the sync reads it), then run:
 
-- `cdn.snipcart.com` in `script-src`, `style-src`, and pre-deploy `allowedScripts`
-- `app.snipcart.com` in `connect-src` and `frame-src`
+```sh
+npm run ai-csp
+```
 
-If the owner added a booking widget or other providers that modified the CSP, ensure Snipcart domains are still present.
+It adds the provider's domains to the Content-Security-Policy in `public/_headers` in place — everything already there is kept — and prints each source it added (`+ script-src: …`). "up to date" means they were already present. The pre-deploy third-party script scan reads the same key, so no separate allowlist edit is needed.
 
 ## Step 9 — Save configuration
 

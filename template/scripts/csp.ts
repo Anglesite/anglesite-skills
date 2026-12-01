@@ -320,13 +320,8 @@ function mergeDirectives(...sources: CSPDirectives[]): CSPDirectives {
   return merged;
 }
 
-/**
- * Build a full CSP header string from active providers.
- *
- * Base policy always includes 'self' and Cloudflare Analytics.
- * Provider domains are added only when that provider is configured.
- */
-export function buildCSP(providers: SiteProviders): string {
+/** Every directive the configured providers need, merged. */
+function collectProviderDirectives(providers: SiteProviders): CSPDirectives {
   const providerCSPs: CSPDirectives[] = [];
 
   // Ecommerce provider
@@ -368,7 +363,17 @@ export function buildCSP(providers: SiteProviders): string {
     providerCSPs.push(buildTrackingCSP(providers.tracking));
   }
 
-  const extra = mergeDirectives(...providerCSPs);
+  return mergeDirectives(...providerCSPs);
+}
+
+/**
+ * Build a full CSP header string from active providers.
+ *
+ * Base policy always includes 'self' and Cloudflare Analytics.
+ * Provider domains are added only when that provider is configured.
+ */
+export function buildCSP(providers: SiteProviders): string {
+  const extra = collectProviderDirectives(providers);
 
   const scriptSrc = ["'self'", "static.cloudflareinsights.com", ...(extra["script-src"] ?? [])];
   const styleSrc = ["'self'", "'unsafe-inline'", ...(extra["style-src"] ?? [])];
@@ -477,4 +482,115 @@ export function generateHeadersContent(providers: SiteProviders): string {
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
 `;
+}
+
+// ---------------------------------------------------------------------------
+// In-place sync of an existing public/_headers
+// ---------------------------------------------------------------------------
+
+const SYNCED_DIRECTIVES = ["script-src", "style-src", "img-src", "connect-src", "frame-src"] as const;
+
+type SyncedDirective = (typeof SYNCED_DIRECTIVES)[number];
+
+/** Sources added to or removed from each directive by {@link syncHeadersCSP}. */
+export type CSPChanges = Partial<Record<SyncedDirective, string[]>>;
+
+/** Result of syncing a `_headers` file against the configured providers. */
+export interface HeadersSyncResult {
+  content: string;
+  added: CSPChanges;
+  removed: CSPChanges;
+}
+
+/**
+ * Every domain an optional provider can emit — the set `prune` may remove.
+ * Turnstile is left out on purpose: `challenges.cloudflare.com` ships in the
+ * base `_headers`, so pruning must never take it away.
+ */
+function knownProviderDirectives(): CSPDirectives {
+  const tracking: TrackingPixels = {
+    meta: true,
+    ga4: true,
+    googleAds: true,
+    linkedin: true,
+    tiktok: true,
+    pinterest: true,
+    x: true,
+    clarity: true,
+  };
+  return mergeDirectives(
+    buildPolarCSP(),
+    buildSnipcartCSP(),
+    buildShopifyCSP(),
+    buildPaddleCSP(),
+    buildLemonSqueezyCSP(),
+    buildBookingCSP("cal"),
+    buildBookingCSP("calendly"),
+    buildGiscusCSP(),
+    buildPodcastYouTubeCSP(),
+    buildTrackingCSP(tracking),
+  );
+}
+
+/**
+ * Bring the Content-Security-Policy line of an existing `_headers` file in
+ * line with the configured providers, without regenerating the file.
+ *
+ * Sources that are already there are kept — including ones the provider
+ * config knows nothing about, such as Worker URLs in `form-action` or the
+ * OpenStreetMap embed in `frame-src`. Missing provider domains are appended.
+ * With `prune`, domains that belong to a provider which is no longer
+ * configured are removed; nothing else is ever removed.
+ *
+ * @throws Error when the content has no Content-Security-Policy line.
+ */
+export function syncHeadersCSP(
+  headers: string,
+  providers: SiteProviders,
+  options: { prune?: boolean } = {},
+): HeadersSyncResult {
+  const linePattern = /^([ \t]*Content-Security-Policy:[ \t]*)(.*)$/m;
+  const match = headers.match(linePattern);
+  if (!match) throw new Error("No Content-Security-Policy line found");
+
+  const directives = match[2]
+    .split(";")
+    .map((part) => part.trim().split(/\s+/))
+    .filter((tokens) => tokens[0] !== "")
+    .map(([name, ...sources]) => ({ name, sources }));
+
+  const required = collectProviderDirectives(providers);
+  const known = knownProviderDirectives();
+  const added: CSPChanges = {};
+  const removed: CSPChanges = {};
+
+  for (const name of SYNCED_DIRECTIVES) {
+    const needed = [...new Set(required[name] ?? [])];
+    let directive = directives.find((d) => d.name === name);
+
+    if (directive && options.prune) {
+      const stale = directive.sources.filter(
+        (source) => (known[name] ?? []).includes(source) && !needed.includes(source),
+      );
+      if (stale.length > 0) {
+        removed[name] = stale;
+        directive.sources = directive.sources.filter((source) => !stale.includes(source));
+      }
+    }
+
+    const missing = needed.filter((source) => !directive?.sources.includes(source));
+    if (missing.length === 0) continue;
+    if (!directive) {
+      // An absent directive falls back to default-src 'self'; keep 'self'
+      // so adding the directive does not block same-origin content.
+      directive = { name, sources: ["'self'"] };
+      const anchor = directives.findIndex((d) => d.name === "frame-ancestors");
+      directives.splice(anchor === -1 ? directives.length : anchor, 0, directive);
+    }
+    directive.sources.push(...missing);
+    added[name] = missing;
+  }
+
+  const policy = directives.map((d) => [d.name, ...d.sources].join(" ")).join("; ");
+  return { content: headers.replace(linePattern, () => `${match[1]}${policy}`), added, removed };
 }

@@ -10,7 +10,7 @@ import type { EcommerceProvider } from "./ecommerce-revenue.js";
 
 /** Compute HMAC-SHA256 and return the raw ArrayBuffer */
 async function hmacSha256(
-  key: ArrayBuffer | Uint8Array,
+  key: ArrayBuffer | Uint8Array<ArrayBuffer>,
   message: string,
 ): Promise<ArrayBuffer> {
   const cryptoKey = await crypto.subtle.importKey(

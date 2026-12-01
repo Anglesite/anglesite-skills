@@ -17,7 +17,7 @@ export interface MembershipPayload {
   exp: number;
 }
 
-function base64urlDecode(str: string): Uint8Array {
+function base64urlDecode(str: string): Uint8Array<ArrayBuffer> {
   const padded = str.replace(/-/g, "+").replace(/_/g, "/");
   const pad = padded.length % 4 ? "=".repeat(4 - (padded.length % 4)) : "";
   const bin = atob(padded + pad);
@@ -26,7 +26,7 @@ function base64urlDecode(str: string): Uint8Array {
   return out;
 }
 
-function hexToBytes(hex: string): Uint8Array {
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) {
     out[i] = parseInt(hex.substr(i * 2, 2), 16);
@@ -60,7 +60,7 @@ export async function verifyMembershipCookie(
   const sigHex = value.slice(dot + 1);
   if (!/^[0-9a-f]+$/i.test(sigHex)) return null;
 
-  let payloadBytes: Uint8Array;
+  let payloadBytes: Uint8Array<ArrayBuffer>;
   try {
     payloadBytes = base64urlDecode(payloadB64);
   } catch {

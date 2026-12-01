@@ -3,7 +3,7 @@ name: email
 description: "Set up business email: Apple-first provider recommendation, DNS pre-fill, tier routing"
 when_to_use: "Use when the owner wants a professional email address at their own domain or needs help choosing an email provider."
 user-invocable: false
-allowed-tools: Bash(npm run ai-cf *), Write, Read
+allowed-tools: Bash(npm run ai-cf *), Write, Read, Edit
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -18,11 +18,15 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, tell the owner w
 
 ## Returning users
 
-Read `EMAIL_PROVIDER` from `.site-config`. If already set, skip the recommendation flow. Instead offer contextual actions:
+Read `EMAIL_PROVIDER` and `EMAIL_PROVIDER_PENDING` from `.site-config`.
+
+`EMAIL_PROVIDER_PENDING` without `EMAIL_PROVIDER` means an earlier setup was started but never finished. Do not report email as set up. Tell the owner: "We started setting up email with [provider] but didn't finish. Want to pick up where we left off?" If yes, list the MX and TXT records with the two `GET` commands in "Confirm and persist" to see which records already exist, then resume the matching path (Apple or other provider) at the first missing piece — never add a record that is already there. If they'd rather choose again, go to Step 2.
+
+If `EMAIL_PROVIDER` is set, setup was completed. Skip the recommendation flow. Instead offer contextual actions:
 
 "Your email is set up with [provider]. Need to add another mailbox, update records, or switch providers?"
 
-If switching providers, warn: "I'll remove the old email records before adding new ones. Your email will be interrupted during the switch." Then remove old MX/SPF/DKIM records and restart the appropriate setup path.
+If switching providers, warn: "I'll remove the old email records before adding new ones. Your email will be interrupted during the switch." Then remove old MX/SPF/DKIM records, remove the `EMAIL_PROVIDER` line from `.site-config` with the **Edit tool** (it is written again once the new provider's records are verified), and restart at Step 2.
 
 ## First-time setup
 
@@ -32,7 +36,7 @@ Read `.site-config` for `EDUCATION_EMAIL_NOT_AUTOMATIC`. If not set to `shown`, 
 
 "Having a domain doesn't automatically give you email. Email needs its own setup — DNS records that point to a mail provider. Let's get that set up now."
 
-Write `EDUCATION_EMAIL_NOT_AUTOMATIC=shown` to `.site-config` using the **Write tool**.
+Add `EDUCATION_EMAIL_NOT_AUTOMATIC=shown` to `.site-config` using the **Edit tool**.
 
 ### Step 2 — Provider recommendation
 
@@ -45,9 +49,11 @@ Ask:
 
 | Answer | Action |
 |--------|--------|
-| Yes | Write `EMAIL_PROVIDER=apple` to `.site-config`. Continue to **Apple path** below. |
-| No / mixed | Write `EMAIL_PROVIDER=other` to `.site-config`. Read `${CLAUDE_PLUGIN_ROOT}/docs/email-setup.md`. Recommend **Fastmail** as the simplest cross-platform option. Show the other providers (Google Workspace, Proton Mail, Zoho Mail) as alternatives. Once the owner picks one, proceed to **Other provider path** below. |
-| Already have a provider | Write `EMAIL_PROVIDER=other` to `.site-config`. Ask which provider. If it's in the reference doc, use those records. If not, ask the owner for the DNS records from their provider's setup instructions. Proceed to **Other provider path** below. |
+| Yes | Write `EMAIL_PROVIDER_PENDING=apple` to `.site-config`. Continue to **Apple path** below. |
+| No / mixed | Write `EMAIL_PROVIDER_PENDING=other` to `.site-config`. Read `${CLAUDE_PLUGIN_ROOT}/docs/email-setup.md`. Recommend **Fastmail** as the simplest cross-platform option. Show the other providers (Google Workspace, Proton Mail, Zoho Mail) as alternatives. Once the owner picks one, proceed to **Other provider path** below. |
+| Already have a provider | Write `EMAIL_PROVIDER_PENDING=other` to `.site-config`. Ask which provider. If it's in the reference doc, use those records. If not, ask the owner for the DNS records from their provider's setup instructions. Proceed to **Other provider path** below. |
+
+`EMAIL_PROVIDER_PENDING` only records the choice. The final `EMAIL_PROVIDER` key is written in "Confirm and persist", after the DNS records exist — that is how a later run tells an abandoned setup from a finished one.
 
 ## Apple path
 
@@ -161,7 +167,27 @@ Replace `DKIM_HOSTNAME`, `DKIM_TARGET`, and `VERIFICATION_VALUE` with the values
 
 ### Confirm and persist
 
-Tell the owner:
+First list the records back from Cloudflare to confirm they were really created. MX records:
+
+```sh
+npm run ai-cf -- GET "/zones/{CF_ZONE_ID}/dns_records?type=MX&name={SITE_DOMAIN}"
+```
+
+TXT records (SPF and the Apple verification value):
+
+```sh
+npm run ai-cf -- GET "/zones/{CF_ZONE_ID}/dns_records?type=TXT&name={SITE_DOMAIN}"
+```
+
+CNAME records (DKIM):
+
+```sh
+npm run ai-cf -- GET "/zones/{CF_ZONE_ID}/dns_records?type=CNAME"
+```
+
+Check `result` for both MX records, exactly one TXT whose `content` starts with `v=spf1`, the `apple-domain-verification=` TXT, and the DKIM CNAME. If anything is missing, go back and add it before continuing — do not write `EMAIL_PROVIDER` yet.
+
+Once every record is listed, tell the owner:
 
 "All done — here's what I set up:
 - **Mail routing:** Two MX records pointing to Apple's mail servers
@@ -173,7 +199,8 @@ DNS changes take a few minutes to propagate. Try sending yourself a test email i
 
 Ask the owner for their new email address (e.g., `hello@yourdomain.com`).
 
-Write to `.site-config` using the **Write tool**:
+Update `.site-config` using the **Edit tool**:
+- Replace the `EMAIL_PROVIDER_PENDING=apple` line with `EMAIL_PROVIDER=apple` — this is what marks email as set up
 - `SITE_EMAIL=hello@yourdomain.com`
 
 Update `docs/cloudflare.md` with the records that were added.
@@ -188,8 +215,8 @@ Follow the same pattern as the Apple path:
 3. Add SPF record (new or merged)
 4. For DKIM: if the reference doc lists exact CNAME values (e.g., Fastmail), add them directly. If the provider generates unique values (e.g., Google Workspace, Proton Mail), walk the owner through copying them from the provider's admin interface.
 5. Add DMARC record from the reference doc
-6. Confirm all records, suggest test email in 15 minutes
-7. Ask for the new email address and write `SITE_EMAIL` to `.site-config`
+6. List the MX, TXT, and CNAME records back with the `GET` commands from "Confirm and persist" and check every record you added is there; then confirm to the owner and suggest a test email in 15 minutes
+7. Ask for the new email address. In `.site-config`, replace the `EMAIL_PROVIDER_PENDING=other` line with `EMAIL_PROVIDER=other` and write `SITE_EMAIL`
 8. Update `docs/cloudflare.md`
 
 ## DNS record explanations

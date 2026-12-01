@@ -3,24 +3,18 @@ name: business-info
 description: "Collect and display business hours, address, phone, and LocalBusiness JSON-LD"
 when_to_use: "Use when the site needs business hours, an address, phone number, map, or LocalBusiness structured data, or that information has changed."
 user-invocable: false
-allowed-tools: Write, Read, Glob
+allowed-tools: Write, Read, Edit, Glob, Bash(npm run build)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
   internal: true
 ---
 
-Collect business hours, address, and phone number, then generate LocalBusiness structured data and a location page. Called by the start and design-interview skills when business info is provided — not invoked directly.
+Collect business hours, address, and phone number, then generate LocalBusiness structured data and a location page. Not invoked directly by the owner.
 
 ## Architecture decisions
 
 - [ADR-0008 No third-party JS](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0008-no-third-party-javascript.md) — OpenStreetMap embed via iframe, not Google Maps JavaScript API
-
-## When to invoke this skill
-
-- During `/anglesite:start` when the owner provides address/hours/phone
-- During `/anglesite:design-interview` when collecting business details
-- When the owner asks to update their hours, address, or location page
 
 ## Step 1 — Collect business info
 
@@ -37,7 +31,7 @@ Hours format supports:
 - Closed days: `Sun Closed`
 - Full names: `Monday-Friday 9am-5pm`
 
-Save all values to `.site-config` using the Write tool.
+Save all values to `.site-config` with the Edit tool, keeping every other line (use Write only if the file doesn't exist yet).
 
 Add the phone number to the PII allowlist so the pre-deploy scan doesn't flag it:
 - If `PII_PHONE_ALLOW` exists in `.site-config`, append the phone number (comma-separated)
@@ -63,35 +57,21 @@ Build a LocalBusiness JSON-LD object. The `@type` should match the business type
 
 Update the home page (`src/pages/index.astro`) to pass the JSON-LD object as the `jsonLd` prop to `<BaseLayout>`. If there's already a `jsonLd` prop, replace it.
 
-## Step 3 — Create or update the location page
+## Step 3 — Set up the location page and map
 
-Create `src/pages/location.astro` with:
+`src/pages/location.astro` ships with the site. It reads `SITE_ADDRESS`, `SITE_PHONE`, `SITE_HOURS`, and `OSM_EMBED_URL` from `.site-config` and shows each section only when its value is set, so Step 1 already filled in the address, phone, and hours. Do not recreate the page. Only if the file is missing (an older site), copy it from `${CLAUDE_PLUGIN_ROOT}/template/src/pages/location.astro`.
 
-1. **Address** — displayed with `itemprop` microdata attributes
-2. **Phone** — displayed as a `tel:` link
-3. **Hours** — formatted as a readable table, grouped by day range
-4. **Map** — OpenStreetMap embed (iframe, no JavaScript):
+The one thing left is the map (an OpenStreetMap iframe, no JavaScript). Ask the owner to get the embed link:
 
-```html
-<iframe
-  title="Map"
-  width="100%"
-  height="400"
-  style="border: 0; border-radius: var(--radius-md);"
-  loading="lazy"
-  src="https://www.openstreetmap.org/export/embed.html?bbox=BBOX&layer=mapnik&marker=LAT,LON">
-</iframe>
-```
+1. Open `https://www.openstreetmap.org` and search for the business address
+2. Click **Share** (the arrow icon on the right edge of the map), tick **Include marker**, and choose **HTML**
+3. Copy the code shown there and paste it into the chat
 
-To get coordinates, tell the owner: "I'll search for your address on OpenStreetMap to embed a map. Is that OK?" Then construct the embed URL using the Nominatim search (no API key needed):
+Take the `src` value from the pasted `<iframe>` (it starts with `https://www.openstreetmap.org/export/embed.html?bbox=`), change every `&amp;` to `&`, and save it to `.site-config` as `OSM_EMBED_URL=<that URL>`. If the owner would rather not have a map, skip this — the page simply leaves the map section out.
 
-The coordinates can be found by the owner pasting their address into openstreetmap.org. Store the map URL in `.site-config` as `OSM_EMBED_URL`.
+The shipped `public/_headers` already allows `www.openstreetmap.org` in `frame-src`. Read the file to confirm; only if that source is missing, add it to `frame-src` with the Edit tool.
 
-## Step 4 — Update CSP for OpenStreetMap
-
-Read `public/_headers`. The `frame-src` directive needs to include `https://www.openstreetmap.org` for the map embed. Update it.
-
-## Step 5 — Update the footer
+## Step 4 — Update the footer
 
 Add hours and address to the site footer in `src/layouts/BaseLayout.astro` so they appear on every page. Keep it compact:
 
@@ -105,7 +85,7 @@ Add hours and address to the site footer in `src/layouts/BaseLayout.astro` so th
 
 Read the values from `.site-config` at build time (same pattern as SITE_NAME).
 
-## Step 6 — Verify
+## Step 5 — Verify
 
 Run `npm run build` to confirm the structured data is valid and the location page renders.
 

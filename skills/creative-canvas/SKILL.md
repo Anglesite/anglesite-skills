@@ -4,7 +4,7 @@ description: "Add interactive visual effects and creative coding to any page"
 when_to_use: "Use when the owner wants something visually striking — generative art, particle effects, interactive backgrounds, or other creative coding on a page."
 user-invocable: false
 argument-hint: "[effect description or library name]"
-allowed-tools: Bash(npm install *), Bash(npm run dev), Bash(npm run build), Write, Read, Glob
+allowed-tools: Bash(npm install *), Bash(npm run build), Write, Read, Edit, Glob
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -86,41 +86,31 @@ A complete creative portfolio site where interactive experiments are the product
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/docs/smb/web-artist.md` for design and structure guidance
 2. Install the artist's preferred library or libraries
-3. Create the immersive infrastructure:
+3. Check the immersive infrastructure. The template already ships most of it — use Glob to confirm each file exists, read it, and leave it as it is. Only create a file that is missing (older sites), and use Edit rather than Write for any adjustment to one that exists:
 
-   **`src/layouts/ImmersiveLayout.astro`** — full-viewport layout for experiments:
-   - No header or footer (clean canvas)
-   - Dark background (`background: #000; color: #e0e0e0;`)
-   - `<main>` fills the viewport (`width: 100vw; height: 100dvh; overflow: hidden;`)
-   - `<slot />` for experiment content
-   - Info overlay in corner (title, description, back-to-lab link) — toggles on click/tap
-   - `prefers-reduced-motion`: show static fallback image + description
-   - `<noscript>`: show description + static image
-   - SEO: title, description, og:image, canonical URL via props
-   - Import `src/styles/immersive.css`
+   **`src/layouts/ImmersiveLayout.astro`** (shipped) — full-viewport layout for experiments: no header or footer, dark background, `<main>` fills the viewport, `<slot />` for experiment content, an info overlay (title, description, back-to-lab link) that toggles on click/tap, and `title` / `description` / `image` props for SEO. It imports `src/styles/immersive.css` (also shipped).
 
-   **`src/pages/lab/index.astro`** — experiment gallery:
-   - Uses `BaseLayout` (with navigation)
-   - Grid of experiment cards: thumbnail, title, date, tags
-   - Dark background variant
-   - Links to individual experiment pages under `/lab/<slug>`
-   - Reads from `experiments` content collection
+   **`src/pages/lab/index.astro`** (shipped) — experiment gallery: uses `BaseLayout`, reads the `experiments` content collection, and links each card to `/lab/<slug>`.
 
-   **`src/pages/lab/[slug].astro`** — individual experiment pages:
+   **`src/pages/lab/[slug].astro`** (not shipped — create it) — individual experiment pages:
    - Uses `ImmersiveLayout`
-   - Dynamic route from experiments collection
+   - Dynamic route from the experiments collection
    - Each experiment's client-side code in a `<script>` tag
    - Canvas fills viewport with `ResizeObserver` for responsive sizing
+   - `prefers-reduced-motion` and `<noscript>`: show a static fallback image + description
 
-4. Add `experiments` collection to `keystatic.config.ts` and `src/content.config.ts`:
-   - Fields: title, description, date, tags, library, thumbnail, draft
-   - Slug-based routing
-   - Thumbnail stored in `public/images/experiments/`
+4. Confirm the `experiments` collection is registered in both `keystatic.config.ts` and `src/content.config.ts` (the template ships it — fields: title, description, date, tags, library, thumbnail, draft; thumbnails live in `public/images/experiments/`). Add it with Edit only if it is missing.
 
 5. Create the first experiment as a starter template:
    - Use the artist's chosen library
    - Simple but visually interesting (e.g., flowing particles for p5.js, rotating geometry for Three.js)
    - Demonstrates the render loop, resize handling, and reduced-motion patterns
+
+After either mode, confirm the site still builds:
+
+```sh
+npm run build
+```
 
 ## Accessibility requirements (all modes)
 

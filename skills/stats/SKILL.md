@@ -1,6 +1,6 @@
 ---
 name: stats
-description: "Show site analytics in plain language"
+description: "Report site traffic, top pages, referrers, and form or signup conversions from Cloudflare analytics in plain language"
 when_to_use: "Use when the owner asks how many visitors they get, which pages are popular, where traffic comes from, or how the site is doing."
 allowed-tools: Bash(npm run ai-cf *), Bash(grep *), Bash(git log *), Bash(cat perf-trend.json), Write, Edit, Read, Glob
 disable-model-invocation: true

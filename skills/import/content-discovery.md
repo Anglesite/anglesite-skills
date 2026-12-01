@@ -1,5 +1,24 @@
 # Step 1b — Platform-specific content discovery
 
+## Contents
+
+- WordPress
+- Squarespace
+- Wix
+- Ghost
+- Medium
+- Substack
+- Blogger
+- Shopify
+- Weebly
+- Tumblr
+- Webflow
+- GoDaddy Website Builder
+- Carrd
+- Micro.blog
+- WriteFreely / Write.as
+- Unknown platform
+
 Use the instructions below for the detected PLATFORM. Each section describes how
 to fetch blog posts and static pages. Build BLOG_POSTS and STATIC_PAGES lists
 from the results.
@@ -181,8 +200,8 @@ USE_WIX_MCP=true (the MCP path already covers this).
 script to get structured metadata (JSON-LD and OG tags):
 
 ```sh
-curl -sL "POST_URL" > /tmp/wix-post.html
-node ${CLAUDE_PLUGIN_ROOT}/scripts/import/wix/wix-extract.mjs meta /tmp/wix-post.html
+curl -sL --create-dirs -o .anglesite/tmp/wix-post.html "POST_URL"
+node ${CLAUDE_PLUGIN_ROOT}/scripts/import/wix/wix-extract.mjs meta .anglesite/tmp/wix-post.html
 ```
 
 This returns `{title, date, description, author, image}` — more accurate than

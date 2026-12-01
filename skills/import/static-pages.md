@@ -1,5 +1,13 @@
 # Step 3 — Handle static pages
 
+### Contents
+
+- 3a — Extract homepage branding
+- 3b — Extract content from every page
+- 3c — Categorize and create pages
+- 3d — Create the homepage
+- 3e — Generate navigation
+
 Process STATIC_PAGES.
 
 ### 3a — Extract homepage branding
@@ -53,8 +61,8 @@ If the rendered backend fails on a specific page (Playwright timeout/crash, or
 a Safari NDJSON line with `"error"`), fall back to curl + regex for that page:
 
 ```sh
-curl -sL "PAGE_URL" > /tmp/wix-page.html
-node ${CLAUDE_PLUGIN_ROOT}/scripts/import/wix/wix-extract.mjs page /tmp/wix-page.html
+curl -sL --create-dirs -o .anglesite/tmp/wix-page.html "PAGE_URL"
+node ${CLAUDE_PLUGIN_ROOT}/scripts/import/wix/wix-extract.mjs page .anglesite/tmp/wix-page.html
 ```
 
 Both methods strip navigation and footer boilerplate automatically.
