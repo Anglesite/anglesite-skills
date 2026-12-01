@@ -22,6 +22,18 @@ import { glob } from "astro/loaders";
 const contentLoader = (name: string) =>
   glob({ pattern: "**/*.{mdoc,mdx,md}", base: `./src/content/${name}` });
 
+/**
+ * A frontmatter date string (as Keystatic writes it, e.g. `2026-06-09` or an
+ * ISO timestamp) parsed to a `Date`. Rejects unparseable strings so a typo
+ * fails content validation with the entry's file path, instead of producing
+ * an Invalid Date that throws later (e.g. in `toISOString()`) mid-render.
+ */
+const dateString = () =>
+  z
+    .string()
+    .refine((str) => !Number.isNaN(Date.parse(str)), { message: "Invalid date" })
+    .transform((str) => new Date(str));
+
 /** Blog posts stored in `src/content/posts/` as `.mdx` / `.mdoc` files. */
 const posts = defineCollection({
   loader: contentLoader("posts"),
@@ -31,7 +43,7 @@ const posts = defineCollection({
     /** Short summary for search engines and social sharing. */
     description: z.string(),
     /** ISO date string, transformed to a `Date` object at build time. */
-    publishDate: z.string().transform((str) => new Date(str)),
+    publishDate: dateString(),
     /** Path relative to `public/` (e.g. `/images/blog/photo.webp`). */
     image: z.string().optional(),
     /** Alt text for the post image — required if `image` is set. */
@@ -58,7 +70,7 @@ const notes = defineCollection({
   loader: contentLoader("notes"),
   schema: z.object({
     slug: z.string(),
-    publishDate: z.string().transform((str) => new Date(str)),
+    publishDate: dateString(),
     title: z.string().optional(),
     image: z.string().optional(),
     imageAlt: z.string().optional(),
@@ -120,7 +132,7 @@ const testimonials = defineCollection({
     /** Author's business name or role for attribution. */
     attribution: z.string().optional(),
     /** Date the testimonial was given. */
-    date: z.string().transform((str) => new Date(str)).optional(),
+    date: dateString().optional(),
     /** Star rating (1–5). */
     rating: z.number().min(1).max(5).optional(),
   }),
@@ -150,7 +162,7 @@ const events = defineCollection({
     /** Event title. */
     title: z.string(),
     /** Event date as ISO string. */
-    date: z.string().transform((str) => new Date(str)),
+    date: dateString(),
     /** Start time (e.g. "7:00 PM"). */
     time: z.string().optional(),
     /** End time (e.g. "9:00 PM"). */
@@ -291,7 +303,7 @@ const episodes = defineCollection({
     /** Short description for listings, RSS, and search engines. */
     description: z.string(),
     /** Publish date as ISO string. */
-    publishDate: z.string().transform((str) => new Date(str)),
+    publishDate: dateString(),
     /** Path to the audio file relative to `public/` (e.g. `/audio/ep-01.mp3`)
      *  or an absolute URL when audio is hosted off-site (Buzzsprout, S3). */
     audioUrl: z.string(),
@@ -333,7 +345,7 @@ const experiments = defineCollection({
     /** Short description for the gallery listing. */
     description: z.string(),
     /** Date the experiment was created. */
-    date: z.string().transform((str) => new Date(str)),
+    date: dateString(),
     /** Tags for categorization (e.g., "p5.js", "Three.js", "audio"). */
     tags: z.array(z.string()).default([]),
     /** Library or framework used. */
