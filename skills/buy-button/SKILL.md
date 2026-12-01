@@ -3,7 +3,7 @@ name: buy-button
 description: "Add a buy button to sell a product, service, or digital good (Stripe or Polar)"
 when_to_use: "Use when the owner wants to sell a single product, service, or download with a simple pay button rather than a full store, or mentions Stripe Payment Links or Polar."
 user-invocable: false
-allowed-tools: Bash(npm run build), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run build), Write, Read, Edit, Glob, Bash(npm run ai-csp *)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -154,7 +154,19 @@ Place the button in context — near the product description, pricing section, o
 
 ---
 
-## Step 4 — Verify
+## Step 4 — Allow the checkout script (Polar path only)
+
+Skip this step for Stripe Payment Links — they are plain links and need no CSP change.
+
+The shipped `public/_headers` does not allow Polar's domains (`cdn.polar.sh`, `api.polar.sh`, `buy.polar.sh`); without this step the site builds fine and then breaks in production. Make sure `ECOMMERCE_PROVIDER=polar` is saved in `.site-config` (the sync reads it), then run:
+
+```sh
+npm run ai-csp
+```
+
+It adds the provider's domains to the Content-Security-Policy in `public/_headers` in place — everything already there is kept — and prints each source it added (`+ script-src: …`). "up to date" means they were already present. The pre-deploy third-party script scan reads the same key, so no separate allowlist edit is needed.
+
+## Step 5 — Verify
 
 Run `npm run build` to confirm the site builds cleanly with the new component.
 
@@ -162,7 +174,7 @@ Run `npm run build` to confirm the site builds cleanly with the new component.
 
 - Stripe Payment Links handle the entire checkout flow — no server routes, no API keys in the codebase, no PII concerns
 - The Stripe button is a plain `<a>` tag with `target="_blank"` — accessible, works without JavaScript, prints cleanly
-- The Polar checkout overlay loads a single script from `cdn.polar.sh` — approved in ADR-0008 and the pre-deploy allowlist
+- The Polar checkout overlay loads a single script from `cdn.polar.sh` — approved in ADR-0008; Step 4 allows it in the CSP and the pre-deploy scan
 - Polar acts as Merchant of Record, handling global VAT and sales tax — critical for owners selling internationally
 - If the owner later needs a full catalog or cart, suggest upgrading to Snipcart or Shopify Buy Button (see issue #96)
 - After setup, the `/anglesite:add-store` skill deploys the ecommerce webhook worker for revenue tracking. If this skill was invoked directly (not via add-store), remind the agent to set up the webhook for the chosen provider (Stripe or Polar) — see `worker/wrangler-ecommerce.toml` for details.

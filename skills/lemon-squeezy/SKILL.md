@@ -3,7 +3,7 @@ name: lemon-squeezy
 description: "Add a Lemon Squeezy checkout overlay for digital product sales (alternative to Polar)"
 when_to_use: "Use when the owner wants to sell digital products with Lemon Squeezy, or needs merchant-of-record tax handling for downloads."
 user-invocable: false
-allowed-tools: Bash(npm run build), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run build), Write, Read, Edit, Glob, Bash(npm run ai-csp *)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -75,13 +75,23 @@ The component renders a checkout overlay that opens on the current page — the 
 
 Place the button in context — near the product description, pricing section, or call-to-action area. Don't drop it in isolation.
 
-## Step 4 — Verify
+## Step 4 — Allow the checkout script
+
+The shipped `public/_headers` does not allow Lemon Squeezy's domains; without this step the site builds fine and then breaks in production. Make sure `ECOMMERCE_PROVIDER=lemonsqueezy` is saved in `.site-config` (the sync reads it), then run:
+
+```sh
+npm run ai-csp
+```
+
+It adds the provider's domains to the Content-Security-Policy in `public/_headers` in place — everything already there is kept — and prints each source it added (`+ script-src: …`). "up to date" means they were already present. The pre-deploy third-party script scan reads the same key, so no separate allowlist edit is needed.
+
+## Step 5 — Verify
 
 Run `npm run build` to confirm the site builds cleanly with the new component.
 
 ## Notes
 
-- Lemon Squeezy's checkout overlay loads a single script from `assets.lemonsqueezy.com` — approved in ADR-0008 and the pre-deploy allowlist
+- Lemon Squeezy's checkout overlay loads a single script from `assets.lemonsqueezy.com` — approved in ADR-0008; Step 4 allows it in the CSP and the pre-deploy scan
 - Lemon Squeezy acts as Merchant of Record, handling global VAT and sales tax — critical for owners selling internationally
 - Lemon Squeezy is now part of Stripe but operates as a separate product with its own dashboard and pricing
 - If the owner later needs a full catalog or cart, suggest upgrading to Snipcart or Shopify Buy Button

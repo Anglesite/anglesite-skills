@@ -2,7 +2,7 @@
 name: booking
 description: "Embed appointment scheduling (Cal.com or Calendly) into the site"
 when_to_use: "Use when the owner wants customers to book appointments, classes, or consultations online, or mentions Cal.com or Calendly."
-allowed-tools: Write, Read, Glob, Bash(npm run build), Bash(npx astro check), Edit
+allowed-tools: Write, Read, Glob, Bash(npm run build), Edit, Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -10,7 +10,7 @@ metadata:
   internal: true
 ---
 
-Embed a booking widget into the site so visitors can schedule appointments directly. Supports Cal.com (default, open-source) and Calendly as providers. Generates a reusable `BookingWidget.astro` component, wires it into the appropriate page(s), applies the site's brand color, injects Schema.org structured data, and updates CSP headers.
+Embed a booking widget into the site so visitors can schedule appointments directly. Supports Cal.com (default, open-source) and Calendly as providers. Uses the site's `BookingWidget.astro` component, wires it into the appropriate page(s), applies the site's brand color, injects Schema.org structured data, and updates CSP headers.
 
 ## Architecture decisions
 
@@ -84,15 +84,13 @@ Loop until the owner is done. Store as a comma-separated list.
 
 ## Step 2 — Extract brand color
 
-Read `src/styles/global.css` and extract `--color-primary` using the logic from `${CLAUDE_PLUGIN_ROOT}/template/scripts/booking.ts:extractBrandColor()`. Fall back to `#000000` if not found.
+Read `src/styles/global.css` and take the value of `--color-primary` (the text between `--color-primary:` and the next `;`, trimmed). Fall back to `#000000` if not found.
 
-## Step 3 — Generate the component
+## Step 3 — Check the component
 
-Use the pre-built component at `${CLAUDE_PLUGIN_ROOT}/template/src/components/BookingWidget.astro` together with its loader `${CLAUDE_PLUGIN_ROOT}/template/src/scripts/booking-widget.ts` — copy **both** to the site (`src/components/` and `src/scripts/`) if they are missing or out of date. The component:
+Every site ships `src/components/BookingWidget.astro` together with its loader `src/scripts/booking-widget.ts`. The component accepts the props `provider`, `username`, `eventSlug`, `style`, `buttonText`, and `brandColor`, renders an element whose `data-*` attributes carry those settings, and loads the bundled first-party loader — so the owner's settings are passed as props in Step 4. Do not regenerate or rewrite either file.
 
-1. Accepts props: `provider`, `username`, `eventSlug`, `style`, `buttonText`, `brandColor`
-2. Renders an element whose `data-booking` attribute names the variant (`cal-inline`, `cal-floating`, `cal-button`, `calendly-floating`, `calendly-button`) and whose other `data-*` attributes carry the settings — the same markup the `buildCalEmbed()` / `buildCalendlyEmbed()` helpers in `${CLAUDE_PLUGIN_ROOT}/template/scripts/booking.ts` produce
-3. Loads the bundled first-party loader with a plain `<script>` that imports `initBookingWidgets` from `../scripts/booking-widget`
+Use Glob to confirm both files exist. If either is missing or predates the loader (an older site — the component has a `<script is:inline>` with a body, or `src/scripts/booking-widget.ts` is absent), Read both from `${CLAUDE_PLUGIN_ROOT}/template/src/components/BookingWidget.astro` and `${CLAUDE_PLUGIN_ROOT}/template/src/scripts/booking-widget.ts` and Write them unchanged to the same paths in the site.
 
 **No inline scripts.** The site's CSP has no `'unsafe-inline'` (ADR-0008), so Cal.com's and Calendly's copy-paste snippets — and any `<script is:inline>` / `define:vars` body or `onclick=` attribute — are blocked on the deployed site even though they work in `npm run dev`. Never paste a provider snippet into a page, and never "fix" a blocked widget by adding `'unsafe-inline'` to the CSP. The only `is:inline` script in the component is Calendly's external `widget.js` (`<script is:inline src=… async>`), which has no body.
 
@@ -148,7 +146,23 @@ Insert a `<BookingWidget style="button">` at the target location in the specifie
 
 ## Step 5 — Inject Schema.org structured data
 
-Generate `ReserveAction` JSON-LD using `buildReserveAction()` from `${CLAUDE_PLUGIN_ROOT}/template/scripts/booking.ts`.
+Write one `ReserveAction` JSON-LD entry per event type (or a single entry for the profile page if no event types were given). The booking URL is `https://cal.com/{username}/{eventSlug}` for Cal.com or `https://calendly.com/{username}/{eventSlug}` for Calendly — drop the `/{eventSlug}` part for the profile page:
+
+```json
+{
+  "@type": "ReserveAction",
+  "target": {
+    "@type": "EntryPoint",
+    "urlTemplate": "https://cal.com/janedoe/30min",
+    "inLanguage": "en-US",
+    "actionPlatform": [
+      "https://schema.org/DesktopWebPlatform",
+      "https://schema.org/MobileWebPlatform"
+    ]
+  },
+  "result": { "@type": "Reservation", "name": "Appointment" }
+}
+```
 
 Add the `potentialAction` entries to the existing LocalBusiness JSON-LD if present, or create a standalone `<script type="application/ld+json">` block in the `<head>` of the page(s) where the widget appears.
 
@@ -156,22 +170,15 @@ For floating style (site-wide), add the structured data to the root layout or ho
 
 ## Step 6 — Update CSP and pre-deploy scan
 
-### Content Security Policy
+Save `BOOKING_PROVIDER` to `.site-config` first (Step 7 lists the other keys) — both the CSP sync and the pre-deploy scan read it.
 
-Read `public/_headers` and update the CSP to allow the provider's domains. Use `buildBookingCSP()` from `${CLAUDE_PLUGIN_ROOT}/template/scripts/csp.ts` to get the required domains:
+The shipped `public/_headers` does not allow the booking provider's domains (Cal.com: `app.cal.com`; Calendly: `assets.calendly.com` and `calendly.com`); without this step the site builds fine and then breaks in production. Make sure `BOOKING_PROVIDER` is saved in `.site-config` (the sync reads it), then run:
 
-**Cal.com:** Add `app.cal.com` to `script-src`, `style-src`, and `frame-src`.
+```sh
+npm run ai-csp
+```
 
-**Calendly:** Add `assets.calendly.com` to `script-src`, `style-src`, and `img-src` (the popup's close icon). Add `calendly.com` to `frame-src`.
-
-### Pre-deploy scan
-
-The pre-deploy scan blocks third-party scripts by default. Update `scripts/pre-deploy-check.ts` (or `.site-config`) to allowlist the provider's script domains:
-
-- Cal.com: `SCRIPT_ALLOW=app.cal.com`
-- Calendly: `SCRIPT_ALLOW=assets.calendly.com`
-
-Add to `.site-config` as a comma-separated allowlist if multiple providers are configured.
+It adds the provider's domains to the Content-Security-Policy in `public/_headers` in place — everything already there is kept — and prints each source it added (`+ script-src: …`). "up to date" means they were already present. The pre-deploy third-party script scan reads the same key, so no separate allowlist edit is needed.
 
 ## Step 7 — Save configuration
 
@@ -200,7 +207,7 @@ If `/anglesite:booking` is run again on a site that already has a booking widget
 
 1. Read existing config from `.site-config`
 2. Ask what the owner wants to change
-3. Update the component, page placement, CSP, and config as needed
+3. Update the widget's props, page placement, CSP, and config as needed
 4. Re-build to verify
 
 The command is idempotent — running it again with the same settings should produce the same result.

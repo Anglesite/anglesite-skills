@@ -3,7 +3,7 @@ name: testimonials
 description: "Set up customer review collection, moderation, and display with star ratings"
 when_to_use: "Use when the owner wants to collect, approve, and show customer reviews or testimonials on the site."
 user-invocable: false
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Write, Read, Glob
+allowed-tools: Bash(npm run build), Bash(npx wrangler *), Write, Read, Edit, Glob
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -24,6 +24,10 @@ Set up customer testimonial collection and display. Called when the owner asks a
 3. **Testimonials page** (`/testimonials`) — displays approved reviews with CSS-only star ratings
 4. **AggregateRating JSON-LD** — for Google rich results (star ratings in search results)
 
+## Step 0 — Check the spam-protection key
+
+Read `.site-config` for `TURNSTILE_SITE_KEY` — the `/review` page reads it to show the Turnstile spam check, and leaves the check out when it is missing (the Worker then rejects every submission). If it is not set, create the Turnstile widget first by following Step 2 of `${CLAUDE_PLUGIN_ROOT}/skills/contact/SKILL.md`, which saves the site key and has the owner share the Secret Key needed below.
+
 ## Step 1 — Deploy the review Worker
 
 `worker/review-wrangler.toml` ships with the template. Deploy the Worker first — secrets attach to an existing Worker:
@@ -40,11 +44,11 @@ Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secre
 | `CONTACT_EMAIL` | where new reviews are sent for approval. Use `CONTACT_EMAIL` from `.site-config` if set; otherwise ask: "Which email address should new reviews go to so you can approve them?" and save it there |
 | `SITE_DOMAIN` | `SITE_DOMAIN` from `.site-config` |
 
-Save the Worker URL to `.site-config` as `REVIEW_WORKER_URL`.
+Wrangler prints the Worker URL when it deploys (e.g., `https://review-form.ACCOUNT.workers.dev`). Save it to `.site-config` as `REVIEW_WORKER_URL=https://...` with the Edit tool.
 
 ## Step 2 — Update CSP
 
-Update `public/_headers` `form-action` to include the review Worker URL.
+Read `public/_headers`. With the Edit tool, add the review Worker URL to the `form-action` directive of the Content-Security-Policy line, keeping the sources already there (e.g., `form-action 'self' https://review-form.ACCOUNT.workers.dev`).
 
 ## Step 3 — Verify the pages
 
@@ -54,13 +58,15 @@ Build the site:
 npm run build
 ```
 
-Tell the owner: "Your review system is ready! Here's how it works:"
+If the build succeeds, tell the owner: "Your review system is set up! Here's how it works:"
 
 - Customers visit `/review` and submit their rating and review
 - You get an email with the submission
 - To approve a review, add it as a testimonial in Keystatic (or ask me to add it)
 - Approved reviews appear on `/testimonials` with star ratings
 - Google can show your star rating in search results
+
+The form only works on the published site. Ask the owner to run `/anglesite:deploy`, then send one test review from `/review` and confirm the email arrives. Don't call the review system finished until it does. If no email arrives, re-check the three secrets (`npx wrangler secret list --config worker/review-wrangler.toml`) and the `form-action` entry from Step 2.
 
 ## Step 4 — Approving reviews
 
@@ -69,10 +75,6 @@ When the owner receives a review email, they can:
 2. Or tell the agent: "Add this review: [paste email content]"
 
 The agent creates a new file in `src/content/testimonials/` with the review data.
-
-## Prompting the owner
-
-During `/anglesite:check`, if there are few or no testimonials, suggest: "Would you like to set up a review page so customers can share their experience? It helps with Google search results too."
 
 ## Keep docs in sync
 

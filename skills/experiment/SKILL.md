@@ -36,6 +36,14 @@ Experiments run in three layers:
 | Active experiment config | KV | Low-latency edge reads, mutable without rebuild |
 | Experiment outcomes + learning history | D1 | Relational storage, queried for long-term pattern learning |
 
+## Step 0 — Check that edge routing is provisioned
+
+Variants are only served if the site Worker has its experiment bindings. Read `wrangler.jsonc` and look for a KV binding named `EXPERIMENTS` and an Analytics Engine binding named `ANALYTICS`.
+
+If either is missing, **stop before creating any variant**. The shipped `wrangler.jsonc` does not declare them, and this skill has no verified provisioning steps yet, so a test set up now would never reach visitors. Tell the owner plainly: "A/B testing isn't switched on for your site yet — the part that shows different versions to different visitors still needs to be set up. I can suggest and make the improvement directly instead, and we can compare your numbers before and after in `/anglesite:stats`." Offer that path and do not claim a test is running.
+
+Continue to Step 1 only when both bindings are present.
+
 ## Step 1 — Propose a hypothesis
 
 Analyze the page the owner wants to test. Consider:
@@ -83,7 +91,7 @@ Once the owner approves the variants:
    src/pages/index.variant-a.astro  ← treatment
    ```
 
-2. **Update experiment config** — Write the experiment definition to KV via the Cloudflare API:
+2. **Update experiment config** — The Worker reads the KV key `active-experiments` in the `EXPERIMENTS` namespace, whose value is a JSON **array** of definitions like this one:
    ```json
    {
      "id": "homepage-hero",
@@ -99,13 +107,13 @@ Once the owner approves the variants:
 
 4. **Build and deploy** — Run `npm run build` to generate variant HTML files, then deploy via `/anglesite:deploy`. The middleware will start routing traffic immediately.
 
-Tell the owner: "The test is live. I'll check the results periodically and let you know when we have enough data to make a decision."
+Tell the owner: "The test is live. Ask me 'how is the test going?' any time and I'll check the numbers — I can't watch it on my own between our conversations."
 
 ## Step 4 — Monitor results
 
-Query Analytics Engine via the SQL API to check experiment progress. Use `template/scripts/ab-analytics.ts:buildConversionQuery()` to build the query.
+Query Analytics Engine via the SQL API to check experiment progress. Use `scripts/ab-analytics.ts:buildConversionQuery()` to build the query.
 
-Feed the per-variant impression and conversion counts into `template/scripts/ab-stats.ts:bayesianABTest()` for statistical analysis.
+Feed the per-variant impression and conversion counts into `scripts/ab-stats.ts:bayesianABTest()` for statistical analysis.
 
 Format the result using `formatExperimentResult()` and share with the owner in plain language:
 
@@ -126,7 +134,7 @@ When confidence reaches the threshold (default 95%):
 1. Replace the control page with the winning variant's content
 2. Remove the variant file (e.g., `index.variant-a.astro`)
 3. Remove the experiment from KV (set `active: false`)
-4. Record the outcome in D1 via `template/scripts/ab-outcomes.ts:buildInsertOutcomeSQL()`
+4. Record the outcome in D1 via `scripts/ab-outcomes.ts:buildInsertOutcomeSQL()`
 5. Deploy the updated site
 
 Tell the owner: "Version B won! I've made it the new default and cleaned up the test files."

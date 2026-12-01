@@ -1,9 +1,9 @@
 ---
 name: import
-description: "Import content from a website URL (WordPress, Squarespace, Wix, Webflow, GoDaddy, Ghost, Medium, Substack, Blogger, Shopify, Weebly, Tumblr, Micro.blog, WriteFreely, Carrd) or static site generator project"
+description: "Import content from a website URL (WordPress, Squarespace, Wix, Webflow, GoDaddy, Ghost, Medium, Substack, Blogger, Shopify, Weebly, Tumblr, Micro.blog, WriteFreely, Carrd)"
 when_to_use: "Use when the owner already has a website on another platform and wants its posts, pages, and images moved into Anglesite."
-argument-hint: "[website URL or local path]"
-allowed-tools: ["WebFetch", "Bash(curl *)", "Bash(npx sharp-cli *)", "Bash(mkdir *)", "Bash(npm run build)", "Bash(npm install)", "Bash(npm run ai-alt)", "Bash(zsh *)", "Bash(node *)", "Bash(git add *)", "Bash(git commit *)", "Bash(git push *)", "Bash(ls *)", "Bash(wc *)", "Bash(grep *)", "Bash(find src/content/posts *)", "Bash(find public/images *)", "Bash(find */images *)", "Bash(find */public *)", "Bash(find */static *)", "Bash(find */source *)", "Bash(find */content *)", "Bash(find */docs *)", "Bash(find */_posts *)", "Bash(cp *)", "Write", "Read", "Glob", "Edit", "Bash(find src/pages *)", "Bash(npm ls playwright)", "Bash(npm install playwright)", "Bash(npx playwright install *)"]
+argument-hint: "[website URL]"
+allowed-tools: ["WebFetch", "Bash(curl *)", "Bash(npx sharp-cli *)", "Bash(mkdir *)", "Bash(npm run build)", "Bash(npm install)", "Bash(npm run ai-alt)", "Bash(npm ls playwright)", "Bash(npm install playwright)", "Bash(npx playwright install *)", "Bash(bash *)", "Bash(node *)", "Bash(git rev-parse *)", "Bash(git checkout draft)", "Bash(git checkout -b draft)", "Bash(git add *)", "Bash(git commit *)", "Bash(git push *)", "Bash(wc *)", "Bash(grep *)", "Bash(cp *)", "Bash(find src/content/posts *)", "Bash(find src/pages *)", "Bash(find public/images *)", "Write", "Read", "Glob", "Edit"]
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -95,12 +95,12 @@ Stop.
 **If the directory is essentially empty** (only dotfiles like `.git`), scaffold:
 
 ```sh
-zsh ${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh --yes .
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh" --yes .
 ```
 
 No questions yet — the site name will be detected from the homepage in Step 3a, and the owner's name is collected later only if a downstream output needs it (see "On-demand owner name" in `${CLAUDE_PLUGIN_ROOT}/skills/start/SKILL.md`).
 
-Save the minimum to `.site-config` using the **Write tool**:
+The scaffold has already created `.site-config` and stamped `ANGLESITE_VERSION` into it. Read the file, then add the minimum with the **Edit tool**, keeping the existing `ANGLESITE_VERSION` line untouched:
 
 ```
 SITE_TYPE=blog
@@ -296,8 +296,9 @@ Tell the owner:
 > These have been applied to your new site's stylesheet."
 
 If the rendered backend failed on the homepage and no tokens were captured,
-skip this step. The owner can set up colors and fonts later via
-`/anglesite:design-interview`.
+skip this step. The owner can set up colors and fonts later by asking you to
+change the design — when they do, read and follow
+`${CLAUDE_PLUGIN_ROOT}/skills/design-interview/SKILL.md`.
 
 This step now applies to Squarespace imports too — extract homepage tokens
 with `--styles-only` via RENDER_BACKEND when available.
@@ -326,7 +327,9 @@ Give the owner a plain-English summary:
 > **Images:** 19 downloaded and optimized
 > **Redirects:** 27 redirect rules added
 > **Pages imported:** 4 with full content (About, FAQ, Services, Contact)
-> **Homepage:** Updated with your actual content and branding
+> **Homepage:** Updated with your actual content and branding *(say this only
+> if Step 3d replaced the placeholder — if the existing homepage was kept,
+> report it with the other SKIPPED_PAGES below instead)*
 > **Navigation:** Set up with links to all your pages
 >
 > **A couple of things to know:**
@@ -361,6 +364,26 @@ For each APP_PAGES entry, suggest a replacement:
 - Forum/members → "This would need a separate platform — let's discuss options."
 
 ## Step 8 — Save a snapshot
+
+Snapshots go on the `draft` branch — never commit to `main`. Check the current branch first:
+
+```sh
+git rev-parse --abbrev-ref HEAD
+```
+
+If the command fails because this folder isn't a git repository yet, skip this step and tell the owner the import hasn't been snapshotted yet. If it prints anything other than `draft`, switch to `draft` (your uncommitted changes come along):
+
+```sh
+git checkout draft
+```
+
+If that fails because `draft` doesn't exist yet, create it:
+
+```sh
+git checkout -b draft
+```
+
+Then save:
 
 ```sh
 git add -A

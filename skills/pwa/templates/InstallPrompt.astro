@@ -1,0 +1,68 @@
+---
+interface Props {
+  appName?: string;
+}
+const { appName = "this site" } = Astro.props;
+---
+
+<div class="install-prompt" hidden>
+  <p>Add <strong>{appName}</strong> to your home screen for quick access.</p>
+  <div class="install-prompt-actions">
+    <button class="install-prompt-action" data-action="install" type="button">Install</button>
+    <button class="install-prompt-action" data-action="dismiss" type="button">Not now</button>
+  </div>
+</div>
+
+<style>
+  .install-prompt {
+    position: fixed;
+    bottom: var(--space-md);
+    left: var(--space-md);
+    right: var(--space-md);
+    max-width: 28rem;
+    margin-inline: auto;
+    padding: var(--space-md);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+    z-index: 900;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+  .install-prompt p {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: var(--font-size-sm);
+  }
+  .install-prompt-actions {
+    display: flex;
+    gap: var(--space-sm);
+    margin-inline-start: auto;
+  }
+  .install-prompt-action[data-action="install"] {
+    background: var(--color-primary);
+    color: #fff;
+    border: none;
+    padding: var(--space-xs) var(--space-md);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--font-size-sm);
+  }
+  .install-prompt-action[data-action="dismiss"] {
+    background: none;
+    border: none;
+    color: var(--color-muted);
+    cursor: pointer;
+    font: inherit;
+    font-size: var(--font-size-sm);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .install-prompt { animation: none; }
+  }
+</style>
+
+<script is:inline defer src="/install-prompt.js"></script>

@@ -1,5 +1,15 @@
 # Step 1 — Detect platform and discover content
 
+### Contents
+
+- 1a — Detect the platform
+- 1a.1 — Wix MCP server detection (Wix only)
+- 1a.2 — Rendered-page backend detection (Wix and Squarespace)
+- 1b — Platform-specific content discovery
+- 1c — Check for existing content
+- 1c.2 — Check for existing pages
+- 1d — Present the inventory
+
 Tell the owner:
 > "I'm going to look at your existing website to see what content is there and
 > figure out the best way to import it. This takes about a minute."

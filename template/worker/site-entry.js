@@ -294,6 +294,10 @@ const worker = {
 
     // 1. Membership gate — runs before A/B assignment so non-members never
     //    see (or get counted in the impressions for) gated variants.
+    //    `gated` marks a response that only a member (or owner preview) may
+    //    see, so it is sent `private, no-store` and never kept by a shared
+    //    cache or by the PWA service worker after the membership lapses.
+    let gated = false;
     if (
       isHtmlRequest &&
       env.MEMBERSHIP_SIGNING_KEY &&
@@ -316,6 +320,7 @@ const worker = {
           return unlockRedirect(url.pathname, url.search);
         }
       }
+      gated = true;
     }
 
     // 2. A/B test variant routing
@@ -433,10 +438,10 @@ const worker = {
       }
     }
 
-    if (setCookieHeader) {
+    if (setCookieHeader || gated) {
       const headers = new Headers(response.headers);
-      headers.append("Set-Cookie", setCookieHeader);
-      headers.set("Cache-Control", "no-store");
+      if (setCookieHeader) headers.append("Set-Cookie", setCookieHeader);
+      headers.set("Cache-Control", gated ? "private, no-store" : "no-store");
       response = new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

@@ -143,10 +143,7 @@ const shareUrl = url ?? Astro.url.pathname;
 
 **For blog posts (option 1):**
 
-Find the blog post template. Check for files matching these patterns:
-- `src/pages/blog/[slug].astro`
-- `src/pages/blog/[...slug].astro`
-- `src/pages/posts/[slug].astro`
+The blog post template is `src/pages/blog/[slug].astro`. If the site has moved it, find it with Glob (`src/pages/**/*slug*.astro`).
 
 Read the file. Add the ShareButton import and render it after the post content, before the closing layout tag:
 
@@ -155,14 +152,16 @@ import ShareButton from "../../components/ShareButton.astro";
 ```
 
 ```html
-<ShareButton title={entry.data.title} text={entry.data.description ?? ""} />
+<ShareButton title={post.data.title} text={post.data.description ?? ""} />
 ```
+
+`post` is the variable the shipped template uses (`const { post } = Astro.props;`). If the file names it differently, use that name instead.
 
 Place it after the post body and any existing metadata (date, tags, author). If there's a post footer section, add it there. If not, wrap it in a `<footer>` with a class:
 
 ```html
 <footer class="post-footer">
-  <ShareButton title={entry.data.title} text={entry.data.description ?? ""} />
+  <ShareButton title={post.data.title} text={post.data.description ?? ""} />
 </footer>
 ```
 
@@ -197,7 +196,7 @@ Add the import and component to each page the owner specified. Use the page's `t
 
 ## Step 4 — Save configuration
 
-Append to `.site-config`:
+Add to `.site-config` with the Edit tool:
 
 ```
 SHARE_ENABLED=true
@@ -225,5 +224,5 @@ If `/anglesite:share` runs on a site that already has share buttons:
 2. Ask what the owner wants to change:
    - **Placement** — move from blog-only to all pages, or vice versa
    - **Style** — adjust button appearance (size, position, label)
-   - **Remove** — delete the component and imports, set `SHARE_ENABLED=false`
+   - **Remove** — remove every `ShareButton` import and usage from the pages and layout, and set `SHARE_ENABLED=false`. Leave `src/components/ShareButton.astro` in place — an unused component adds nothing to the built site
 3. Rebuild and verify
