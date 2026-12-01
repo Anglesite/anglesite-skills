@@ -44,7 +44,7 @@
     "@dwk/webauthn": "1.0.0-beta.2",
     "@dwk/webmention": "1.0.0-beta.3",
     "@keystatic/astro": "6.0.0",
-    "@keystatic/core": "0.5.50",
+    "@keystatic/core": "0.6.10",
     "astro": "7.4.13",
     "astro-pagefind": "^2.0.1",
     "microformats-parser": "2.0.4",
