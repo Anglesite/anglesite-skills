@@ -94,7 +94,7 @@ Versions must stay in sync across three files:
 - `.claude-plugin/plugin.json`
 - `template/package.json`
 
-Use `bin/release.ts` to bump all at once. It also bumps the version recorded in `package-lock.json` and `template/package-lock.json` (otherwise the next `npm install` rewrites them), and creates a git tag (`v*`) which triggers the CI release workflow. `tests/release.test.ts` asserts each lockfile matches its `package.json`.
+Use `bin/release.ts` to bump all at once. It also bumps the version recorded in `package-lock.json` and `template/package-lock.json` where they exist (otherwise the next `npm install` rewrites them), and creates a git tag (`v*`) which triggers the CI release workflow. `tests/release.test.ts` asserts each npm lockfile present matches its `package.json`. A `pnpm-lock.yaml` does not record the package's own version, so a pnpm-managed package has no lockfile to bump.
 
 The MCP server version reported on `initialize` is **not** a fourth file to bump — `server/index-tools.mjs` reads it from `.claude-plugin/plugin.json` at startup, so it tracks the plugin version automatically.
 

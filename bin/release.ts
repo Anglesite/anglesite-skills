@@ -10,7 +10,7 @@
  *   npx tsx bin/release.ts major    # 0.15.0 → 1.0.0
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -25,11 +25,14 @@ const MANIFEST_FILES = [
 ];
 
 /**
- * Lockfiles record their package's own version (top-level `version` and
+ * npm lockfiles record their package's own version (top-level `version` and
  * `packages[""].version`). Each must be bumped with its manifest, or the next
  * `npm install` rewrites it and leaves the working tree dirty.
+ *
+ * These are optional: a `pnpm-lock.yaml` does not record the package's own
+ * version, so a pnpm-managed package has nothing to bump here.
  */
-const LOCKFILES = ["package-lock.json", "template/package-lock.json"];
+const NPM_LOCKFILES = ["package-lock.json", "template/package-lock.json"];
 
 // ---------------------------------------------------------------------------
 // Helpers (exported for testing)
@@ -86,6 +89,11 @@ export function updateLockfileVersion(filePath: string, version: string): void {
   writeFileSync(filePath, JSON.stringify(lock, null, 2) + "\n");
 }
 
+/** The npm lockfiles that exist under `projectRoot`, as root-relative paths. */
+export function findNpmLockfiles(projectRoot: string): string[] {
+  return NPM_LOCKFILES.filter((file) => existsSync(join(projectRoot, file)));
+}
+
 // ---------------------------------------------------------------------------
 // Main — only runs when executed directly
 // ---------------------------------------------------------------------------
@@ -132,8 +140,9 @@ if (isDirectRun) {
     console.log(`  ${file}: ${old} → ${next}`);
   }
 
-  // Update each lockfile's own version to match its manifest
-  for (const file of LOCKFILES) {
+  // Update each npm lockfile's own version to match its manifest
+  const lockfiles = findNpmLockfiles(root);
+  for (const file of lockfiles) {
     updateLockfileVersion(join(root, file), next);
     console.log(`  ${file}: → ${next}`);
   }
@@ -145,7 +154,7 @@ if (isDirectRun) {
 
   // Commit and tag
   const tag = `v${next}`;
-  run(`git add ${[...MANIFEST_FILES, ...LOCKFILES].join(" ")} .claude/CLAUDE.md`);
+  run(`git add ${[...MANIFEST_FILES, ...lockfiles].join(" ")} .claude/CLAUDE.md`);
   run(`git commit -m "chore: release ${tag}"`);
   // Annotated tag with a message: a lightweight `git tag <name>` fails with
   // "no tag message?" when the releaser has tag.gpgSign enabled.

@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   bump,
   isValidSemver,
+  findNpmLockfiles,
   updateClaudeMdVersion,
   updateLockfileVersion,
 } from "../bin/release.js";
@@ -156,12 +157,26 @@ describe("updateLockfileVersion", () => {
     expect(() => updateLockfileVersion(path, "1.0.1")).toThrow(/root package entry/);
   });
 
+  it("finds only the npm lockfiles that exist", () => {
+    expect(findNpmLockfiles(tmpDir)).toEqual([]);
+    mkdirSync(join(tmpDir, "template"));
+    writeFileSync(join(tmpDir, "template", "package-lock.json"), "{}");
+    writeFileSync(join(tmpDir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    expect(findNpmLockfiles(tmpDir)).toEqual(["template/package-lock.json"]);
+    writeFileSync(join(tmpDir, "package-lock.json"), "{}");
+    expect(findNpmLockfiles(tmpDir)).toEqual(["package-lock.json", "template/package-lock.json"]);
+  });
+
+  const root = join(import.meta.dirname, "..");
+
+  // Skipped for a package with no npm lockfile (e.g. pnpm-managed): a
+  // pnpm-lock.yaml does not record the package's own version.
   it.each(["package-lock.json", "template/package-lock.json"])(
     "keeps %s in sync with its package.json (real project)",
     (lockPath) => {
+      if (!existsSync(join(root, lockPath))) return;
       // Regression test: a release that bumps package.json but not its
       // lockfile leaves every later `npm install` with a dirty working tree.
-      const root = join(import.meta.dirname, "..");
       const pkg = JSON.parse(
         readFileSync(join(root, lockPath.replace("package-lock.json", "package.json")), "utf-8"),
       );
