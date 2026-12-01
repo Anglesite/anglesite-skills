@@ -30,61 +30,76 @@ const calendlyUrl = eventSlug
   : `https://calendly.com/${username}?primary_color=${colorHex}`;
 ---
 
+{/*
+  No inline scripts: the site CSP has no 'unsafe-inline' (ADR-0008), so the
+  providers' copy-paste snippets would be blocked. Each variant renders an
+  element whose data-* attributes carry the settings; the bundled first-party
+  script at the bottom of this file reads them.
+*/}
+
 {/* ── Cal.com ── */}
 
 {provider === "cal" && style === "inline" && (
-  <div id="booking-cal"></div>
-  <script is:inline define:vars={{ calLink, colorHex }}>
-    (function(C,A,L){let p=function(a,ar){a.q.push(ar)};let d=C.document;C.Cal=C.Cal||function(){let cal=C.Cal;let ar=arguments;if(!cal.loaded){cal.ns={};cal.q=cal.q||[];d.head.appendChild(d.createElement("script")).src=A;cal.loaded=true}if(ar[0]===L){const api=function(){p(api,arguments)};const namespace=ar[1];api.q=api.q||[];typeof namespace==="string"?(cal.ns[namespace]=api)&&p(api,ar):p(cal,ar);return}p(cal,ar)}})(window,"https://app.cal.com/embed/embed.js","init");
-    Cal("init",{origin:"https://cal.com"});
-    Cal("inline",{elementOrSelector:"#booking-cal",calLink:calLink,config:{theme:"auto",brandColor:colorHex}});
-  </script>
+  <div id="booking-cal" data-booking="cal-inline" data-cal-link={calLink} data-brand-color={colorHex}></div>
 )}
 
 {provider === "cal" && style === "floating" && (
-  <script is:inline define:vars={{ calLink, colorHex, buttonText }}>
-    (function(C,A,L){let p=function(a,ar){a.q.push(ar)};let d=C.document;C.Cal=C.Cal||function(){let cal=C.Cal;let ar=arguments;if(!cal.loaded){cal.ns={};cal.q=cal.q||[];d.head.appendChild(d.createElement("script")).src=A;cal.loaded=true}if(ar[0]===L){const api=function(){p(api,arguments)};const namespace=ar[1];api.q=api.q||[];typeof namespace==="string"?(cal.ns[namespace]=api)&&p(api,ar):p(cal,ar);return}p(cal,ar)}})(window,"https://app.cal.com/embed/embed.js","init");
-    Cal("init",{origin:"https://cal.com"});
-    Cal("floatingButton",{calLink:calLink,buttonText:buttonText,config:{theme:"auto",brandColor:colorHex}});
-  </script>
+  <div
+    hidden
+    data-booking="cal-floating"
+    data-cal-link={calLink}
+    data-brand-color={colorHex}
+    data-button-text={buttonText}
+  >
+  </div>
 )}
 
 {provider === "cal" && style === "button" && (
-  <button class="booking-button" data-cal-link={calLink}>{buttonText}</button>
-  <script is:inline define:vars={{ calLink, colorHex }}>
-    (function(C,A,L){let p=function(a,ar){a.q.push(ar)};let d=C.document;C.Cal=C.Cal||function(){let cal=C.Cal;let ar=arguments;if(!cal.loaded){cal.ns={};cal.q=cal.q||[];d.head.appendChild(d.createElement("script")).src=A;cal.loaded=true}if(ar[0]===L){const api=function(){p(api,arguments)};const namespace=ar[1];api.q=api.q||[];typeof namespace==="string"?(cal.ns[namespace]=api)&&p(api,ar):p(cal,ar);return}p(cal,ar)}})(window,"https://app.cal.com/embed/embed.js","init");
-    Cal("init",{origin:"https://cal.com"});
-    Cal("pop",{calLink:calLink,config:{theme:"auto",brandColor:colorHex}});
-  </script>
+  <button
+    class="booking-button"
+    data-booking="cal-button"
+    data-cal-link={calLink}
+    data-cal-config={JSON.stringify({ theme: "auto", brandColor: colorHex })}
+  >
+    {buttonText}
+  </button>
 )}
 
 {/* ── Calendly ── */}
 
-{provider === "calendly" && style === "inline" && (
+{provider === "calendly" && (
   <link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet" />
+)}
+
+{provider === "calendly" && style === "inline" && (
   <div class="calendly-inline-widget" data-url={calendlyUrl} style="min-width:320px;height:700px;"></div>
-  <script src="https://assets.calendly.com/assets/external/widget.js" async></script>
 )}
 
 {provider === "calendly" && style === "floating" && (
-  <link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet" />
-  <script is:inline define:vars={{ calendlyUrl, buttonText, brandColor: `#${colorHex}` }}>
-    window.onload=function(){Calendly.initBadgeWidget({url:calendlyUrl,text:buttonText,color:brandColor,textColor:'#ffffff'})};
-  </script>
-  <script src="https://assets.calendly.com/assets/external/widget.js" async></script>
+  <div
+    hidden
+    data-booking="calendly-floating"
+    data-url={calendlyUrl}
+    data-brand-color={`#${colorHex}`}
+    data-button-text={buttonText}
+  >
+  </div>
 )}
 
 {provider === "calendly" && style === "button" && (
-  <link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet" />
-  <button class="booking-button" id="booking-calendly-btn">{buttonText}</button>
-  <script is:inline define:vars={{ calendlyUrl }}>
-    document.getElementById('booking-calendly-btn').addEventListener('click', function(e) {
-      e.preventDefault();
-      Calendly.initPopupWidget({url: calendlyUrl});
-    });
-  </script>
-  <script src="https://assets.calendly.com/assets/external/widget.js" async></script>
+  <button class="booking-button" id="booking-calendly-btn" data-booking="calendly-button" data-url={calendlyUrl}>
+    {buttonText}
+  </button>
 )}
+
+{provider === "calendly" && (
+  <script is:inline src="https://assets.calendly.com/assets/external/widget.js" async></script>
+)}
+
+<script>
+  import { initBookingWidgets } from "../scripts/booking-widget";
+  initBookingWidgets();
+</script>
 
 <style>
   .booking-button {

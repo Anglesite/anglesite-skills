@@ -81,7 +81,9 @@ If parsing fails, ask the owner to paste the code again. Common issues:
 
 ## Step 4 — Place the component
 
-Copy the `ShopifyBuyButton.astro` component from `${CLAUDE_PLUGIN_ROOT}/template/src/components/ShopifyBuyButton.astro` to the site's `src/components/`.
+Copy the `ShopifyBuyButton.astro` component from `${CLAUDE_PLUGIN_ROOT}/template/src/components/ShopifyBuyButton.astro` to the site's `src/components/`, **and** its loader from `${CLAUDE_PLUGIN_ROOT}/template/src/scripts/shopify-buy-button.ts` to the site's `src/scripts/` (skip either file if the site already has the current version).
+
+The component has no inline script: the site's CSP has no `'unsafe-inline'` (ADR-0008), so Shopify's copy-paste embed snippet would be blocked. Instead the props travel as `data-shopify-*` attributes on the product node and the bundled first-party loader reads them. Make sure the site's `astro.config.ts` has the `vite.build.assetsInlineLimit` setting from `${CLAUDE_PLUGIN_ROOT}/template/astro.config.ts` — without it Astro inlines small scripts into the page and the CSP blocks them. Never paste Shopify's raw `<script>` snippet into a page, and never "fix" a blocked button by adding `'unsafe-inline'` to the CSP.
 
 Create or update the page where the product should appear. For the first product, suggest a `/shop` or `/products` page:
 

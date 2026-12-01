@@ -104,15 +104,23 @@ describe("buildPaddleCSP", () => {
     const csp = buildPaddleCSP();
     expect(csp["frame-src"]).toContain("checkout.paddle.com");
     expect(csp["frame-src"]).toContain("sandbox-checkout.paddle.com");
+    // Paddle.js v2 frames the overlay from buy.paddle.com (observed in a browser).
+    expect(csp["frame-src"]).toContain("buy.paddle.com");
+    expect(csp["frame-src"]).toContain("sandbox-buy.paddle.com");
+  });
+
+  it("allows the overlay stylesheet Paddle.js injects from its CDN", () => {
+    const csp = buildPaddleCSP();
+    expect(csp["style-src"]).toContain("cdn.paddle.com");
+    expect(csp["style-src"]).toContain("sandbox-cdn.paddle.com");
   });
 
   it("includes log.paddle.com in connect-src for analytics", () => {
     expect(buildPaddleCSP()["connect-src"]).toContain("log.paddle.com");
   });
 
-  it("does not include style-src or img-src", () => {
+  it("does not include img-src", () => {
     const csp = buildPaddleCSP();
-    expect(csp["style-src"] ?? []).toEqual([]);
     expect(csp["img-src"] ?? []).toEqual([]);
   });
 });
@@ -156,6 +164,7 @@ describe("buildBookingCSP", () => {
     const csp = buildBookingCSP("calendly");
     expect(csp["script-src"]).toContain("assets.calendly.com");
     expect(csp["style-src"]).toContain("assets.calendly.com");
+    expect(csp["img-src"]).toContain("assets.calendly.com");
     expect(csp["frame-src"]).toContain("calendly.com");
   });
 });

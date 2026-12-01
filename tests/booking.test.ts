@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   buildCalUrl,
   buildCalendlyUrl,
@@ -156,32 +158,39 @@ describe("extractBrandColor", () => {
 // buildCalEmbed
 // ---------------------------------------------------------------------------
 
+/** The site CSP has no 'unsafe-inline' — embeds must be markup only. */
+function expectNoInlineScript(html: string) {
+  expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
+  expect(html).not.toMatch(/\son[a-z]+\s*=/i);
+}
+
 describe("buildCalEmbed", () => {
-  it("generates inline embed with element selector", () => {
+  it("generates inline embed as a data-attribute element", () => {
     const html = buildCalEmbed("janedoe", "30min", "inline", "#2563eb");
     expect(html).toContain('id="booking-cal"');
-    expect(html).toContain("Cal(");
-    expect(html).toContain("janedoe/30min");
-    expect(html).toContain("2563eb");
+    expect(html).toContain('data-booking="cal-inline"');
+    expect(html).toContain('data-cal-link="janedoe/30min"');
+    expect(html).toContain('data-brand-color="2563eb"');
   });
 
   it("generates floating embed with button text", () => {
     const html = buildCalEmbed("janedoe", "30min", "floating", "#2563eb", "Book Now");
-    expect(html).toContain("floatingButton");
-    expect(html).toContain("Book Now");
+    expect(html).toContain('data-booking="cal-floating"');
+    expect(html).toContain('data-button-text="Book Now"');
     expect(html).not.toContain('id="booking-cal"');
   });
 
-  it("generates button/popup embed", () => {
+  it("generates button/popup embed that Cal's embed.js picks up", () => {
     const html = buildCalEmbed("janedoe", "30min", "button", "#2563eb", "Schedule");
-    expect(html).toContain("pop");
-    expect(html).toContain("Schedule");
+    expect(html).toContain('data-booking="cal-button"');
+    expect(html).toContain('data-cal-link="janedoe/30min"');
+    expect(html).toContain("data-cal-config=");
+    expect(html).toContain(">Schedule</button>");
   });
 
   it("uses profile URL when no event slug", () => {
     const html = buildCalEmbed("janedoe", undefined, "inline", "#000");
-    expect(html).toContain("janedoe");
-    expect(html).not.toContain("janedoe/");
+    expect(html).toContain('data-cal-link="janedoe"');
   });
 
   it("defaults button text to Book Now", () => {
@@ -189,16 +198,21 @@ describe("buildCalEmbed", () => {
     expect(html).toContain("Book Now");
   });
 
-  it("escapes quotes in button text", () => {
-    const html = buildCalEmbed("janedoe", "30min", "floating", "#000", 'It\'s Free');
-    expect(html).toContain("It\\'s Free");
-    expect(html).not.toContain("It's Free");
+  it("HTML-escapes button text", () => {
+    const html = buildCalEmbed("janedoe", "30min", "floating", "#000", `It's <b>"Free"</b>`);
+    expect(html).toContain("It&#39;s &lt;b&gt;&quot;Free&quot;&lt;/b&gt;");
   });
 
-  it("escapes double quotes in calLink", () => {
+  it("HTML-escapes double quotes in calLink", () => {
     const html = buildCalEmbed('jane"doe', "30min", "inline", "#000");
-    expect(html).toContain('jane\\"doe');
+    expect(html).toContain("jane&quot;doe");
+    expect(html).not.toContain('jane"doe');
   });
+
+  it.each(["inline", "floating", "button"] as const)(
+    "emits no inline script or event handler (%s)",
+    (style) => expectNoInlineScript(buildCalEmbed("janedoe", "30min", style, "#000")),
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -214,17 +228,18 @@ describe("buildCalendlyEmbed", () => {
     expect(html).toContain("widget.css");
   });
 
-  it("generates floating embed with badge widget", () => {
+  it("generates floating embed as a data-attribute element", () => {
     const html = buildCalendlyEmbed("janedoe", "30min", "floating", "#2563eb", "Book Now");
-    expect(html).toContain("initBadgeWidget");
-    expect(html).toContain("Book Now");
+    expect(html).toContain('data-booking="calendly-floating"');
+    expect(html).toContain('data-button-text="Book Now"');
+    expect(html).toContain('data-brand-color="#2563eb"');
     expect(html).toContain("calendly.com/janedoe/30min");
   });
 
   it("generates button/popup embed", () => {
     const html = buildCalendlyEmbed("janedoe", "30min", "button", "#2563eb", "Schedule");
-    expect(html).toContain("initPopupWidget");
-    expect(html).toContain("Schedule");
+    expect(html).toContain('data-booking="calendly-button"');
+    expect(html).toContain(">Schedule</button>");
   });
 
   it("passes brand color to Calendly", () => {
@@ -232,9 +247,36 @@ describe("buildCalendlyEmbed", () => {
     expect(html).toContain("d97706");
   });
 
-  it("escapes quotes in button text", () => {
+  it("HTML-escapes button text", () => {
     const html = buildCalendlyEmbed("janedoe", "30min", "floating", "#000", "It's Free");
-    expect(html).toContain("It\\'s Free");
-    expect(html).not.toContain("text:'It's");
+    expect(html).toContain("It&#39;s Free");
+    expect(html).not.toContain("It's Free");
+  });
+
+  it.each(["inline", "floating", "button"] as const)(
+    "emits no inline script or event handler (%s)",
+    (style) => expectNoInlineScript(buildCalendlyEmbed("janedoe", "30min", style, "#000")),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// BookingWidget component
+// ---------------------------------------------------------------------------
+
+describe("BookingWidget component", () => {
+  const src = readFileSync(
+    resolve(import.meta.dirname!, "..", "template/src/components/BookingWidget.astro"),
+    "utf-8",
+  );
+
+  it.each(["cal-inline", "cal-floating", "cal-button", "calendly-floating", "calendly-button"])(
+    "renders a data-booking=%s element for the loader",
+    (variant) => expect(src).toContain(`data-booking="${variant}"`),
+  );
+
+  it("loads the bundled first-party loader instead of inline snippets", () => {
+    expect(src).toContain('from "../scripts/booking-widget"');
+    expect(src).not.toContain("define:vars");
+    expect(src).not.toMatch(/<script is:inline(?![^>]*\bsrc=)/);
   });
 });

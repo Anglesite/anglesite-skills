@@ -113,16 +113,24 @@ export function buildShopifyCSP(): CSPDirectives {
  * CSP directives for Paddle.js.
  *
  * Paddle.js loads from cdn.paddle.com (production) or sandbox-cdn.paddle.com
- * (sandbox); the checkout overlay uses checkout.paddle.com /
- * sandbox-checkout.paddle.com; telemetry goes to log.paddle.com. Both sandbox
+ * (sandbox) and injects its overlay stylesheet (`paddle.css`) from the same
+ * host; the checkout overlay is an iframe on buy.paddle.com /
+ * sandbox-buy.paddle.com (checkout.paddle.com / sandbox-checkout.paddle.com
+ * are kept for older Paddle.js builds); telemetry goes to log.paddle.com. Both sandbox
  * and production domains are included so sites work in test mode without CSP
  * changes.
  */
 export function buildPaddleCSP(): CSPDirectives {
   return {
     "script-src": ["cdn.paddle.com", "sandbox-cdn.paddle.com"],
+    "style-src": ["cdn.paddle.com", "sandbox-cdn.paddle.com"],
     "connect-src": ["log.paddle.com"],
-    "frame-src": ["checkout.paddle.com", "sandbox-checkout.paddle.com"],
+    "frame-src": [
+      "buy.paddle.com",
+      "sandbox-buy.paddle.com",
+      "checkout.paddle.com",
+      "sandbox-checkout.paddle.com",
+    ],
   };
 }
 
@@ -152,6 +160,8 @@ export function buildBookingCSP(provider: BookingProvider): CSPDirectives {
   return {
     "script-src": ["assets.calendly.com"],
     "style-src": ["assets.calendly.com"],
+    // The popup overlay's close icon is an <img> served from assets.calendly.com.
+    "img-src": ["assets.calendly.com"],
     "frame-src": ["calendly.com"],
   };
 }

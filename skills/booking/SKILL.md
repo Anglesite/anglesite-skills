@@ -88,9 +88,13 @@ Read `src/styles/global.css` and take the value of `--color-primary` (the text b
 
 ## Step 3 — Check the component
 
-Every site already ships `src/components/BookingWidget.astro`. It accepts the props `provider`, `username`, `eventSlug`, `style`, `buttonText`, and `brandColor` and renders the right Cal.com or Calendly embed for each combination, so the owner's settings are passed as props in Step 4 — do not regenerate or rewrite the component.
+Every site ships `src/components/BookingWidget.astro` together with its loader `src/scripts/booking-widget.ts`. The component accepts the props `provider`, `username`, `eventSlug`, `style`, `buttonText`, and `brandColor`, renders an element whose `data-*` attributes carry those settings, and loads the bundled first-party loader — so the owner's settings are passed as props in Step 4. Do not regenerate or rewrite either file.
 
-Use Glob to confirm the file exists. Only if it is missing (an older site), Read `${CLAUDE_PLUGIN_ROOT}/template/src/components/BookingWidget.astro` and Write it unchanged to `src/components/BookingWidget.astro`.
+Use Glob to confirm both files exist. If either is missing or predates the loader (an older site — the component has a `<script is:inline>` with a body, or `src/scripts/booking-widget.ts` is absent), Read both from `${CLAUDE_PLUGIN_ROOT}/template/src/components/BookingWidget.astro` and `${CLAUDE_PLUGIN_ROOT}/template/src/scripts/booking-widget.ts` and Write them unchanged to the same paths in the site.
+
+**No inline scripts.** The site's CSP has no `'unsafe-inline'` (ADR-0008), so Cal.com's and Calendly's copy-paste snippets — and any `<script is:inline>` / `define:vars` body or `onclick=` attribute — are blocked on the deployed site even though they work in `npm run dev`. Never paste a provider snippet into a page, and never "fix" a blocked widget by adding `'unsafe-inline'` to the CSP. The only `is:inline` script in the component is Calendly's external `widget.js` (`<script is:inline src=… async>`), which has no body.
+
+Make sure the site's `astro.config.ts` has the `vite.build.assetsInlineLimit` setting from `${CLAUDE_PLUGIN_ROOT}/template/astro.config.ts` — without it Astro inlines small bundled scripts into the page and the CSP blocks them.
 
 ## Step 4 — Place the widget
 

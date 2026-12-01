@@ -218,20 +218,16 @@ const hiddenFieldNames = form.fields
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   )}
 
-  {hiddenFieldNames.length > 0 && (
-    <script
-      type="module"
-      define:vars={{ hiddenFieldNames }}
-    >
-      {`
-      const params = new URLSearchParams(window.location.search);
-      for (const name of hiddenFieldNames) {
-        const value = params.get(name);
-        if (value == null) continue;
-        const input = document.querySelector(\`input[type="hidden"][name="\${name}"]\`);
-        if (input) input.value = value;
-      }
-    `}
-    </script>
-  )}
+  {/* Bundled (not inline + define:vars): the site CSP blocks inline scripts
+      (ADR-0008). The hidden inputs to prefill are tagged data-utm-passthrough. */}
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const inputs = document.querySelectorAll<HTMLInputElement>(
+      'input[type="hidden"][data-utm-passthrough]',
+    );
+    for (const input of inputs) {
+      const value = params.get(input.name);
+      if (value != null) input.value = value;
+    }
+  </script>
 </BaseLayout>
