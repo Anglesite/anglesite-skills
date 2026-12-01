@@ -3,7 +3,7 @@ name: optimize-images
 description: "Optimize images: resize, convert to WebP, strip EXIF, generate srcset variants"
 when_to_use: "Use when pages load slowly because of large photos, or the owner adds new images that need resizing, WebP conversion, or location data removed."
 user-invocable: false
-allowed-tools: Bash(npm run ai-optimize), Bash(npx wrangler r2 *), mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_bucket_get, mcp__cloudflare__r2_buckets_list, Write, Read, Edit, Glob
+allowed-tools: Bash(npm run ai-optimize), Write, Read, Edit, Glob, Bash(npm run ai-optimize *), Bash(npm run ai-alt)
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:

@@ -3,7 +3,7 @@ name: import
 description: "Import content from a website URL (WordPress, Squarespace, Wix, Webflow, GoDaddy, Ghost, Medium, Substack, Blogger, Shopify, Weebly, Tumblr, Micro.blog, WriteFreely, Carrd) or static site generator project"
 when_to_use: "Use when the owner already has a website on another platform and wants its posts, pages, and images moved into Anglesite."
 argument-hint: "[website URL or local path]"
-allowed-tools: ["WebFetch", "Bash(curl *)", "Bash(npx sharp-cli *)", "Bash(mkdir *)", "Bash(npm run build)", "Bash(npm install)", "Bash(npm run ai-alt)", "Bash(zsh *)", "Bash(node *)", "Bash(git add *)", "Bash(git commit *)", "Bash(git push *)", "Bash(ls *)", "Bash(wc *)", "Bash(grep *)", "Bash(find src/content/posts *)", "Bash(find public/images *)", "Bash(find */images *)", "Bash(find */public *)", "Bash(find */static *)", "Bash(find */source *)", "Bash(find */content *)", "Bash(find */docs *)", "Bash(find */_posts *)", "Bash(cp *)", "Write", "Read", "Glob", "Edit"]
+allowed-tools: ["WebFetch", "Bash(curl *)", "Bash(npx sharp-cli *)", "Bash(mkdir *)", "Bash(npm run build)", "Bash(npm install)", "Bash(npm run ai-alt)", "Bash(zsh *)", "Bash(node *)", "Bash(git add *)", "Bash(git commit *)", "Bash(git push *)", "Bash(ls *)", "Bash(wc *)", "Bash(grep *)", "Bash(find src/content/posts *)", "Bash(find public/images *)", "Bash(find */images *)", "Bash(find */public *)", "Bash(find */static *)", "Bash(find */source *)", "Bash(find */content *)", "Bash(find */docs *)", "Bash(find */_posts *)", "Bash(cp *)", "Write", "Read", "Glob", "Edit", "Bash(find src/pages *)", "Bash(npm ls playwright)", "Bash(npm install playwright)", "Bash(npx playwright install *)"]
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -124,7 +124,7 @@ Wait for guidance.
 
 ## Step 1 — Detect platform and discover content
 
-Detect the source platform, fetch its content inventory, and set PLATFORM, POSTS, STATIC_PAGES, and the other discovery variables used by the steps below. Read `${CLAUDE_PLUGIN_ROOT}/skills/import/platform-detection.md` and follow it.
+Detect the source platform, fetch its content inventory, and set PLATFORM, POSTS, STATIC_PAGES, and the other discovery variables used by the steps below. Read `${CLAUDE_PLUGIN_ROOT}/skills/import/platform-detection.md` and follow it; its Step 1b sends you to `${CLAUDE_PLUGIN_ROOT}/skills/import/content-discovery.md` for the detected platform — read that file in full too.
 
 ## Step 2 — Import blog posts
 

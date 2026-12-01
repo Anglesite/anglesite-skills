@@ -27,6 +27,7 @@
     "ai-a14y": "tsx scripts/a14y-audit.ts",
     "ai-perf": "tsx scripts/perf-budget.ts",
     "ai-seo": "tsx scripts/seo-audit.ts",
+    "ai-cf": "tsx scripts/cf-api.ts",
     "ai-premium-build": "node scripts/build-premium-routes.mjs",
     "predeploy": "tsx scripts/pre-deploy-check.ts",
     "lint:css": "stylelint 'src/**/*.css'",

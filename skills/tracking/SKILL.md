@@ -213,12 +213,13 @@ The `data-partytown-type="text/partytown"` attribute is what the consent runtime
 
 ## Step 5 — Update the consent runtime (only if consent is enabled)
 
-If `CONSENT_VERSION` is set, open `src/scripts/consent.ts` and check whether it already promotes scripts to the type given in `data-partytown-type`. The shipped runtime (since the partytown-aware update) reads `el.dataset.partytownType` and uses it as the new `type` attribute when consent is granted; older runtimes hard-code `text/javascript` and will need a one-line change:
+If `CONSENT_VERSION` is set, open `src/scripts/consent.ts` and search for `partytownType`. If it's absent, the runtime promotes every consented script to a plain main-thread `<script>`, so patch `applyConsent`: in the inline-scripts branch, right after the `copyAttributes(el, next, …)` call, add:
 
 ```ts
-const newType = el.dataset.partytownType ?? "text/javascript";
-el.setAttribute("type", newType);
+if (el.dataset.partytownType) next.type = el.dataset.partytownType;
 ```
+
+Then build and confirm the pixel's `<script>` in `dist/` still carries `data-partytown-type="text/partytown"`.
 
 If you patched the runtime, surface a one-line note so the owner knows: "I updated your consent runtime so tracking pixels move into Partytown's web worker once visitors accept marketing cookies." Don't dwell on it.
 

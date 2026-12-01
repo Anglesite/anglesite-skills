@@ -313,13 +313,7 @@ Store it as a wrangler secret:
 npx wrangler secret put GITHUB_TOKEN --name <CF_PROJECT_NAME>
 ```
 
-Tell the owner to paste the token when prompted.
-
-Also set it as a GitHub repo secret for the Actions deploy workflow:
-
-```sh
-gh secret set GITHUB_TOKEN --repo <GITHUB_REPO>
-```
+Tell the owner to paste the token when prompted. The Worker is the only consumer of this token — do not also set it as a GitHub repo secret (GitHub rejects secret names starting with `GITHUB_`, and the deploy workflow doesn't read it).
 
 If `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets are not already set (check with `gh secret list --repo <GITHUB_REPO>`), guide the owner through setting those too — the Actions deploy workflow needs them:
 

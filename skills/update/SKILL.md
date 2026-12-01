@@ -2,7 +2,7 @@
 name: update
 description: "Update site dependencies and template files to the latest version"
 when_to_use: "Use when the owner asks to update the site, get the latest Anglesite features, or fix outdated dependencies or security warnings."
-allowed-tools: Bash(zsh *), Bash(npm run *), Bash(npm install *), Bash(npm update *), Bash(npm outdated *), Bash(npm audit *), Bash(npx astro check), Bash(git add *), Bash(git commit *), Bash(git diff *), Write, Read, Glob
+allowed-tools: Bash(zsh *), Bash(npm run *), Bash(npm install *), Bash(npm update *), Bash(npm outdated *), Bash(npm audit *), Bash(npx astro check), Bash(git add *), Bash(git commit *), Bash(git diff *), Write, Read, Glob, Edit
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -150,7 +150,7 @@ Use the **Write tool** to update `.site-config` — read the current contents, r
 
 In the same edit, update the maintenance log: set `MAINTENANCE_QUARTERLY_LAST` to today's date in `YYYY-MM-DD` format, and also refresh `MAINTENANCE_MONTHLY_LAST` (running `/anglesite:update` exercises the build and dependency checks that the monthly health pass would cover). If today is on or after the existing `MAINTENANCE_ANNUAL_LAST` plus 365 days — or if `MAINTENANCE_ANNUAL_LAST` is missing — also stamp `MAINTENANCE_ANNUAL_LAST` and walk the owner through the annual checklist yourself (see `docs/webmaster.md` → "Annually"). The owner should never be asked to read a doc; you read it and surface concrete recommendations:
 
-- **Domain renewal** — read `DOMAIN` from `.site-config`. Tell the owner roughly when the registration expires (Cloudflare emails reminders, but flag it now). If you can check via Cloudflare MCP, do so.
+- **Domain renewal** — read `SITE_DOMAIN` from `.site-config`. Tell the owner roughly when the registration expires (Cloudflare emails reminders, but flag it now). If you can check via Cloudflare MCP, do so.
 - **Design refresh** — ask: "It's been a year since the site went up. Has the business changed in any way that should be reflected on the site — new services, new audience, new brand colors?"
 - **Costs** — list the paid tools currently configured in `.site-config` (e.g., `BOOKING_PROVIDER`, `ECOMMERCE_PROVIDER`, `NEWSLETTER_PROVIDER`) and ask: "Are you still using each of these? I can wire down anything you've stopped using."
 - **Map listings** — ask: "Quick check — are your Google, Apple, and OpenStreetMap business listings still claimed and accurate? If anything's changed (hours, address, phone), I can help update them."

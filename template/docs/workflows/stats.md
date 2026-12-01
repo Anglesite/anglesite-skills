@@ -26,7 +26,7 @@ Free Cloudflare zones gate referrer and device fields, and cap request-level ana
 
 ## Configuration
 
-These values are saved to `.site-config` during first use:
+These values are saved to `.env` (gitignored — never `.site-config`) during first use:
 
 | Key | Purpose |
 |---|---|
