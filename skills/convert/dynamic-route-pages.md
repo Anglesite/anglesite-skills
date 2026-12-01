@@ -1,5 +1,14 @@
 # Dynamic route pages
 
+## Contents
+
+- Tag pages
+- Category pages
+- Author pages
+- Date archive pages
+- Custom pagination pages
+- Redirects for pagination pages
+
 ## Tag pages
 
 If the source site had tag pages, create two files:

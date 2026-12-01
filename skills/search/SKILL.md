@@ -2,7 +2,7 @@
 name: search
 description: "Add on-site search so visitors can find content quickly"
 when_to_use: "Use when the site has enough pages or posts that visitors need a search box to find things."
-allowed-tools: Bash(npm install *), Bash(npm run build), Bash(npx astro check), Write, Read, Glob
+allowed-tools: Bash(npm install astro-pagefind), Bash(npm run build), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -26,45 +26,35 @@ Read `.site-config` for `SEARCH_ENABLED`. If it's already `true`, tell the owner
 
 Verify the site builds cleanly: run `npm run build`. If the build fails, fix it before proceeding.
 
-## Step 1 — Install Pagefind
+Most of the pieces ship with the site. In Steps 1–4, check each one first and only add what is missing — never overwrite a file that is already there.
 
-Install the `astro-pagefind` package:
+## Step 1 — Check the Pagefind package
 
-```
+Read `package.json`. `astro-pagefind` is normally already listed under `dependencies`. Only if it is missing, install it:
+
+```sh
 npm install astro-pagefind
 ```
 
-This provides both the Astro integration (which runs Pagefind after each build) and the `<Search />` component for the search UI.
+It provides the Astro integration that runs Pagefind after each build.
 
 ## Step 2 — Add the Pagefind integration
 
-Read `astro.config.ts`. Add the Pagefind integration to the `integrations` array:
+Read `astro.config.ts`. If it already imports `astro-pagefind`, skip this step. Otherwise use the Edit tool to add the import next to the other integration imports:
 
 ```typescript
 import pagefind from "astro-pagefind";
 ```
 
-Add `pagefind()` to the integrations list — place it after `sitemap()` since it runs post-build:
+Then add `pagefind(),` as the last entry of the existing `integrations` array, after the `sitemap(...)` entry (it runs post-build). Leave every other entry exactly as it is.
 
-```typescript
-integrations: [
-  react(),
-  markdoc(),
-  ...(isDev ? [keystatic(), anglesiteToolbar()] : []),
-  sitemap(),
-  pagefind(),
-],
-```
+## Step 3 — Check content is marked for indexing
 
-## Step 3 — Mark content for indexing
-
-Read `src/layouts/BaseLayout.astro`. Add `data-pagefind-body` to the `<main>` element so Pagefind only indexes page content (not navigation, header, or footer):
+Read `src/layouts/BaseLayout.astro`. It normally already has `data-pagefind-body` on `<main>` (so Pagefind only indexes page content) and `data-pagefind-ignore` on `<header>` and `<footer>`. Only if an attribute is missing, add it with the Edit tool:
 
 ```html
 <main id="main" data-pagefind-body>
 ```
-
-Add `data-pagefind-ignore` to the `<header>` and `<footer>` elements as a safety net:
 
 ```html
 <header class="h-card" data-pagefind-ignore>
@@ -74,64 +64,15 @@ Add `data-pagefind-ignore` to the `<header>` and `<footer>` elements as a safety
 <footer data-pagefind-ignore>
 ```
 
-## Step 4 — Create the search page
+## Step 4 — Check the search page
 
-Create `src/pages/search.astro` with the following content:
+`src/pages/search.astro` ships with the site — leave it as it is. Only if the file is missing (an older site), read `${CLAUDE_PLUGIN_ROOT}/template/src/pages/search.astro` and write the same content to `src/pages/search.astro`.
 
-```astro
----
-import BaseLayout from "../layouts/BaseLayout.astro";
-import { readFileSync, existsSync } from "node:fs";
-import { resolve } from "node:path";
-
-const configPath = resolve(process.cwd(), ".site-config");
-const config = existsSync(configPath) ? readFileSync(configPath, "utf-8") : "";
-const siteName = config.match(/^SITE_NAME=(.+)$/m)?.[1]?.trim() ?? "this site";
----
-
-<BaseLayout title="Search" description={`Search ${siteName} for pages, posts, and more.`}>
-  <h1>Search</h1>
-  <div id="search" data-pagefind-ignore></div>
-
-  <noscript>
-    <p>Search requires JavaScript. You can browse the site using the navigation above, or try searching on <a href={`https://www.google.com/search?q=site:${Astro.site?.hostname ?? ''}`}>Google</a>.</p>
-  </noscript>
-
-  <style>
-    /* Theme Pagefind's default UI to match site colors.
-       Variables are set on #search (not :root) so Astro's scoped styles
-       apply correctly — the widget inherits them via CSS cascade. */
-    #search {
-      margin-block: var(--space-lg);
-      --pagefind-ui-scale: 1;
-      --pagefind-ui-primary: var(--color-primary);
-      --pagefind-ui-text: var(--color-text);
-      --pagefind-ui-background: var(--color-bg);
-      --pagefind-ui-border: var(--color-border);
-      --pagefind-ui-tag: var(--color-surface);
-      --pagefind-ui-border-width: 1px;
-      --pagefind-ui-border-radius: var(--radius-md);
-      --pagefind-ui-font: var(--font-body);
-    }
-  </style>
-
-  <script is:inline>
-    async function initSearch() {
-      try {
-        const pagefind = await import("/pagefind/pagefind-ui.js");
-        new pagefind.PagefindUI({ element: "#search", showSubResults: true });
-      } catch { /* pagefind not yet indexed — runs after first build */ }
-    }
-    initSearch();
-  </script>
-</BaseLayout>
-```
-
-**Important:** Add `data-pagefind-ignore` to the search container so the search page itself is not indexed (avoids circular results).
+The search container on that page carries `data-pagefind-ignore` so the search page itself is not indexed (avoids circular results).
 
 ## Step 5 — Add search link to navigation
 
-Read `src/layouts/BaseLayout.astro`. Add a search link to the `<header>`:
+Read `src/layouts/BaseLayout.astro`. Add a search link to the `<header>` with the Edit tool:
 
 ```html
 <header class="h-card" data-pagefind-ignore>
@@ -165,7 +106,7 @@ header nav a:hover {
 
 ## Step 6 — Save configuration
 
-Append to `.site-config`:
+Add to `.site-config` with the Edit tool:
 
 ```
 SEARCH_ENABLED=true
@@ -176,7 +117,7 @@ SEARCH_ENABLED=true
 Run `npm run build` to generate the site and Pagefind index.
 
 After a successful build, verify:
-1. The `dist/_pagefind/` directory exists and contains index files
+1. The `dist/pagefind/` directory exists and contains index files (the search page loads `/pagefind/pagefind-ui.js` from it)
 2. The search page is generated at `dist/search/index.html`
 
 If the build fails, diagnose and fix before presenting to the owner.

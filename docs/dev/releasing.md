@@ -7,7 +7,7 @@ Versions must stay in sync across three files:
 - `.claude-plugin/plugin.json`
 - `template/package.json`
 
-Use `bin/release.ts` to bump all at once. It creates a git tag (`v*`) which triggers the CI release workflow.
+Use `bin/release.ts` to bump all at once. It also bumps the version recorded in `package-lock.json` and `template/package-lock.json` (otherwise the next `npm install` rewrites them), and creates a git tag (`v*`) which triggers the CI release workflow. `tests/release.test.ts` asserts each lockfile matches its `package.json`.
 
 ## CI/CD
 

@@ -45,7 +45,7 @@ Chosen option: "Keystatic (local mode)", because it stores content as local `.md
 
 ### Confirmation
 
-Production builds (`npm run build` with `output: "static"`) must not include any Keystatic routes in the `dist/` directory. The pre-deploy scan checks for this and blocks deployment if Keystatic admin pages leak into the build.
+Production builds (`npm run build`, which prerenders every page to `dist/client/`; since Astro 7 the build runs in `output: "server"` mode only so the Cloudflare adapter keeps the custom Worker entry) must not include any Keystatic routes in `dist/`. The `keystatic()` integration is loaded only in dev. The pre-deploy scan checks for this and blocks deployment if Keystatic admin pages leak into the build.
 
 ## Pros and Cons of the Options
 

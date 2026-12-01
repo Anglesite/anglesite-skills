@@ -3,7 +3,7 @@ name: redirects
 description: "Manage the _redirects file: add, remove, list, validate, and bulk-import redirects (301 / 302 / 308)"
 when_to_use: "Use when pages have moved or been renamed, old links are broken, or the owner needs to manage URL redirects after a migration."
 argument-hint: "[add | remove | list | validate | import | review]"
-allowed-tools: Read, Write, Edit, Glob, Bash(grep *), Bash(find *), Bash(wc *), Bash(sort *), Bash(awk *), Bash(test *), Bash(ls *), Bash(cat *)
+allowed-tools: Read, Write, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -13,7 +13,7 @@ metadata:
 
 Manage redirects in `public/_redirects` so old URLs keep working when pages are renamed, content is imported from another platform, or the site's URL structure changes. The owner shouldn't have to hand-edit the file or learn the `_redirects` syntax.
 
-The canonical store is `public/_redirects`. Imports and SSG conversions stage their proposed mappings at `.anglesite/url-map.csv` so the owner can review them before they go live.
+The canonical store is `public/_redirects`. Imports and SSG conversions add their rules straight to `public/_redirects` and log the same rules in `.anglesite/url-map.csv` — an audit trail of what they added, so the owner can review it afterwards.
 
 ## Architecture decisions
 
@@ -32,7 +32,7 @@ Cloudflare Workers Static Assets reads `public/_redirects`. Each non-empty, non-
 
 - **From** — request path (supports `*` wildcards and `:placeholder` segments)
 - **To** — destination path or absolute URL
-- **Status** — optional, defaults to `302`. Anglesite uses three values:
+- **Status** — optional, defaults to `302`. Anglesite uses three redirect values (plus `200` for a rewrite — see [Passthrough](#passthrough-status-200)):
   - `301` — permanent redirect (the right choice for renames; preserves SEO)
   - `302` — temporary redirect (the page might come back; default if omitted)
   - `308` — permanent, preserves the HTTP method (use only if the source receives POST/PUT requests)
@@ -54,9 +54,9 @@ Read `$ARGUMENTS`. Map to one of:
 | `list` / `show` | Print every active rule grouped by status |
 | `validate` / `check` | Run all validation checks, report findings |
 | `import` / `csv` | Bulk import from a CSV file |
-| `review` / `pending` | Apply or reject staged entries from `.anglesite/url-map.csv` |
+| `review` / `pending` | Walk through the redirects the last import or conversion added (logged in `.anglesite/url-map.csv`) |
 
-If `$ARGUMENTS` is empty and there is a non-empty `.anglesite/url-map.csv` waiting, default to `review` (the import/convert skills just ran and produced these). Otherwise ask: "What would you like to do — add a redirect, remove one, list what's there, validate the file, or import a CSV?"
+If `$ARGUMENTS` is empty and there is a non-empty `.anglesite/url-map.csv`, default to `review` (the import/convert skills just ran and logged what they added). Otherwise ask: "What would you like to do — add a redirect, remove one, list what's there, validate the file, or import a CSV?"
 
 ## Step 1 — Read existing rules
 
@@ -64,7 +64,7 @@ Parse `public/_redirects` into rules and preserved lines. Each rule has:
 
 - `source` — the from path
 - `target` — the to path
-- `status` — number (301, 302, 308)
+- `status` — number (301, 302, 308, or 200 for a passthrough rewrite)
 - `lineNumber` — for editing
 - `original` — the verbatim line, so comments aligned to a rule are not lost
 
@@ -130,7 +130,7 @@ Run every check below on the full file. Group findings by severity using the sam
 4. **Cycles** — A → B → A or longer cycles. Always an error; refuse to write a new rule that would create one.
 5. **File route conflicts** — the `source` matches an existing built page. Build the route set from `src/pages/**/*.{astro,md,mdoc,html}` and from any directory under `src/content/` that has a configured collection. A redirect from `/about` is shadowed by `src/pages/about.astro` — Cloudflare serves the static file first, so the redirect never fires. Report and recommend removing or renaming.
 6. **301 vs 302 sanity check** — temporary (`302`) redirects to a clearly-permanent destination (e.g., a renamed slug, no original page in `src/pages/`) get a hint that `301` would be better for SEO. This is informational only.
-7. **Reserved paths** — sources that overlap with framework or platform internals (`/_astro/*`, `/_pagefind/*`, `/admin/*`, `/keystatic/*`, `/api/*`). Always a warning.
+7. **Reserved paths** — sources that overlap with framework or platform internals (`/_astro/*`, `/pagefind/*`, `/admin/*`, `/keystatic/*`, `/api/*`). Always a warning.
 8. **Limit pressure** — count static vs. dynamic (anything containing `*` or `:`) rules. Warn at 80% of 2,100 / 100 respectively.
 9. **Status code sanity** — only `301`, `302`, `308`, or `200` (passthrough) are allowed in this skill. Anything else is a typo.
 
@@ -177,13 +177,13 @@ This file is the audit trail for everything those skills added, and it lets `/an
 
 When this skill is invoked with `review` (or by default if a non-empty `.anglesite/url-map.csv` exists):
 
-1. Read the staged file and the live `public/_redirects`. Tell the owner: "Your last import added **N** redirects. Want me to walk through them?"
+1. Read the audit file and the live `public/_redirects`. Tell the owner: "Your last import added **N** redirects. Want me to walk through them?"
 2. Run all validations against the live rule set, paying special attention to entries that are present in both files (the live rule plus the audit row).
 3. Group findings:
    - **Already live, looks healthy** — count only, no action needed.
    - **Needs a decision** — duplicates, file-route conflicts, loops introduced after import. Offer to remove or rewrite each.
    - **Worth revisiting later** — every row tagged `app-page-placeholder` (302 → `/`). Suggest replacing with a `301` once the owner sets up the replacement tool (booking, store, etc.).
-4. After the owner finishes reviewing, **delete `.anglesite/url-map.csv`** so the next import starts with a clean audit trail. If the owner skips review, leave the file in place — it'll surface again next run.
+4. After the owner finishes reviewing, **empty `.anglesite/url-map.csv`** — overwrite it with an empty file using the Write tool (an empty file counts the same as a missing one) — so the next import starts with a clean audit trail. If the owner skips review, leave the file in place — it'll surface again next run.
 
 ## Writing back the file
 

@@ -2,7 +2,7 @@
 name: paddle
 description: "Set up Paddle checkout for software licensing, SaaS subscriptions, or metered billing"
 when_to_use: "Use when the owner sells software, licenses, SaaS subscriptions, or usage-based plans and wants Paddle to handle billing and tax."
-allowed-tools: Write, Read, Edit, Glob, Bash(npm run build), Bash(npx astro check)
+allowed-tools: Write, Read, Edit, Glob, Bash(npm run build), Bash(npx astro check), Bash(npm run ai-csp *)
 user-invocable: false
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -88,13 +88,13 @@ If the owner wants multiple products, each gets its own `PaddleCheckout` compone
 
 ## Step 3 — Update CSP headers
 
-Run the CSP header regeneration to add Paddle domains. Read `.site-config`, then use `generateHeadersContent()` from `scripts/csp.ts` to rebuild `public/_headers`:
+The shipped `public/_headers` does not allow Paddle's domains (`cdn.paddle.com`, `sandbox-cdn.paddle.com`, `buy.paddle.com`, `sandbox-buy.paddle.com`, `checkout.paddle.com`, `sandbox-checkout.paddle.com`, `log.paddle.com`); without this step the site builds fine and then breaks in production. Make sure `ECOMMERCE_PROVIDER=paddle` is saved in `.site-config` (the sync reads it), then run:
 
-```typescript
-import { parseProviders, generateHeadersContent } from './scripts/csp.js';
+```sh
+npm run ai-csp
 ```
 
-The CSP module automatically includes Paddle domains (`cdn.paddle.com`, `sandbox-cdn.paddle.com`, `buy.paddle.com`, `sandbox-buy.paddle.com`, `checkout.paddle.com`, `sandbox-checkout.paddle.com`, `log.paddle.com`) when `ECOMMERCE_PROVIDER=paddle`.
+It adds the provider's domains to the Content-Security-Policy in `public/_headers` in place — everything already there is kept — and prints each source it added (`+ script-src: …`). "up to date" means they were already present. The pre-deploy third-party script scan reads the same key, so no separate allowlist edit is needed.
 
 ## Step 4 — Save configuration
 

@@ -2,7 +2,7 @@
 name: export
 description: "Produce a portable export of the site (built HTML, content, media, MIGRATING.md) so the owner can self-host or move to any other platform"
 when_to_use: "Use when the owner wants to leave Anglesite, self-host elsewhere, move to another platform, or keep a portable copy of the whole site."
-allowed-tools: Bash(npm run build), Bash(mkdir *), Bash(cp *), Bash(rsync *), Bash(zip *), Bash(ls *), Bash(find *), Bash(du *), Bash(grep *), Bash(date *), Bash(git rev-parse *), Read, Write, Edit
+allowed-tools: Bash(npm run build), Bash(node *), Bash(zip *), Read, Write, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -75,14 +75,14 @@ EXPORT_DIR=export/{slug}-{YYYY-MM-DD}
 
 For example: `export/pairadocs-farm-2026-05-06`.
 
-Create the folder:
+Use **Glob** (`export/{slug}-{YYYY-MM-DD}*/**`) to see whether an export from
+today already exists. If it does, append `-2`, `-3`, etc. — never overwrite a
+previous export. No command is needed to create the folder: the copy in Step 3
+creates it.
 
-```sh
-mkdir -p EXPORT_DIR
-```
-
-If the folder already exists from a previous export today, append `-2`, `-3`,
-etc. — never overwrite a previous export.
+The copy commands in Steps 3–6 use Node (already installed for the site) so
+they behave the same on macOS, Linux, and Windows. Replace `EXPORT_DIR` with
+the real path in each one.
 
 Add `export/` to `.gitignore` if it isn't already, so exports don't get
 committed. Use the **Read** tool to load `.gitignore`, then the **Edit** tool
@@ -94,10 +94,8 @@ The built site in `dist/` is self-contained static HTML, CSS, and JS. It can
 be uploaded to any static host as-is.
 
 ```sh
-cp -R dist EXPORT_DIR/dist
+node -e "require('fs').cpSync(process.argv[1], process.argv[2], { recursive: true })" dist EXPORT_DIR/dist
 ```
-
-If `cp -R` is unavailable (rare), fall back to `rsync -a dist/ EXPORT_DIR/dist/`.
 
 ## Step 4 — Copy content sources
 
@@ -105,7 +103,7 @@ Markdown sources are the canonical content, independent of the build output.
 Copy the whole content tree:
 
 ```sh
-cp -R src/content EXPORT_DIR/content
+node -e "require('fs').cpSync(process.argv[1], process.argv[2], { recursive: true })" src/content EXPORT_DIR/content
 ```
 
 This includes posts, pages, and any custom collections defined in
@@ -115,7 +113,7 @@ opened in any text editor or imported into another CMS.
 ## Step 5 — Copy media
 
 ```sh
-cp -R public EXPORT_DIR/public
+node -e "require('fs').cpSync(process.argv[1], process.argv[2], { recursive: true })" public EXPORT_DIR/public
 ```
 
 This copies images, fonts, manifests, redirects, and the robots.txt — the same
@@ -127,28 +125,16 @@ If INCLUDE_SOURCE is `true`, copy the project sources so the owner can keep
 building. Skip build artefacts, dependencies, and local-only files:
 
 ```sh
-rsync -a \
-  --exclude='node_modules' \
-  --exclude='dist' \
-  --exclude='.astro' \
-  --exclude='.cache' \
-  --exclude='.wrangler' \
-  --exclude='export' \
-  --exclude='.env' \
-  --exclude='.env.*' \
-  --exclude='.DS_Store' \
-  --exclude='.git' \
-  ./ EXPORT_DIR/source/
+node -e "const fs=require('fs'),path=require('path');const skip=new Set(['node_modules','dist','.astro','.cache','.wrangler','export','.env','.DS_Store','.git']);const keep=(p)=>{const b=path.basename(p);return skip.has(b)===false&&b.startsWith('.env.')===false};for(const e of fs.readdirSync('.')){if(keep(e))fs.cpSync(e,path.join(process.argv[1],e),{recursive:true,filter:keep})}" EXPORT_DIR/source
 ```
+
+It copies everything in the project except `node_modules`, `dist`, `.astro`,
+`.cache`, `.wrangler`, `export`, `.env`, `.env.*`, `.DS_Store`, and `.git`.
 
 This produces a clean Astro + Keystatic project that builds with `npm install
 && npm run build` on any machine. It still has `.site-config` so future
 Anglesite sessions work, but nothing in the source requires Anglesite — it's
 standard Astro.
-
-If `rsync` isn't available, tell the owner: "I need rsync for this part — it's
-already installed on macOS and Linux. On Windows, install it via WSL or Git
-Bash. Skipping the source copy for now." Continue without it.
 
 ## Step 7 — Generate MIGRATING.md
 
@@ -164,171 +150,7 @@ directly.
 
 ### MIGRATING.md template
 
-```markdown
-# Migrating {SITE_NAME}
-
-Exported on {DATE}.
-
-This folder is a complete, portable copy of your website. You can host it
-anywhere, hand it to any developer, or keep it as an archive. Nothing in this
-export depends on Anglesite, Claude, or any specific platform.
-
-## What's in this folder
-
-- `dist/` — the finished website. Static HTML, CSS, and JavaScript files.
-  This is what visitors see. You can upload this folder to almost any host
-  and the site will work.
-- `content/` — your blog posts and pages as `.mdoc` Markdown files. This is
-  the source of truth for your writing. It's plain text, readable by any
-  editor, and can be imported into most other CMSes.
-- `public/` — your images, fonts, redirects, and other static files. These
-  get served as-is.
-- `source/` — *(if you asked for it)* the full project source code, ready to
-  rebuild from scratch with `npm install && npm run build`.
-
-## Self-hosting
-
-Pick whichever option fits your situation. All of them work with the `dist/`
-folder.
-
-### Option A — Netlify (drag and drop)
-
-1. Go to https://app.netlify.com/drop
-2. Drag the `dist/` folder onto the page
-3. Netlify gives you a `*.netlify.app` URL — your site is live in seconds
-4. To use your own domain, click "Domain settings" and follow Netlify's
-   instructions
-
-Free tier covers most small business sites. No credit card required.
-
-### Option B — Vercel
-
-1. Sign up at https://vercel.com (free tier is generous)
-2. Install the Vercel CLI: `npm i -g vercel`
-3. From inside `dist/`, run: `vercel --prod`
-4. Follow the prompts — Vercel deploys and gives you a URL
-
-To use your own domain, add it via Vercel's dashboard.
-
-### Option C — GitHub Pages
-
-1. Create a new GitHub repository (e.g. `{SITE_NAME}-site`)
-2. Copy the contents of `dist/` into the repo
-3. Push, then go to Settings → Pages and pick the branch and root folder
-4. GitHub Pages gives you a `*.github.io` URL — usually live within a minute
-
-For a custom domain, add a `CNAME` file to the repo with your domain on a
-single line, then point your domain's DNS at GitHub Pages.
-
-### Option D — Amazon S3 + CloudFront
-
-1. Create an S3 bucket with static website hosting enabled
-2. Upload the contents of `dist/` (not the folder itself — the contents)
-3. Set the index document to `index.html` and error document to `404.html`
-4. *(Recommended)* Put CloudFront in front for HTTPS and a CDN
-5. Point your domain at the CloudFront distribution
-
-This is the most flexible option, and the cheapest at scale. It's also the
-most work to set up.
-
-### Option E — Any web server (Apache, nginx, Caddy, etc.)
-
-`dist/` is just a folder of static files. Copy it to your server's web root
-and you're done. Make sure the server is configured to:
-
-- Serve `index.html` for directory requests
-- Serve `404.html` for missing pages
-- Send the correct `Content-Type` for `.css`, `.js`, `.webp`, `.svg`, etc.
-  (most servers do this automatically)
-
-If you have an `_redirects` file in `public/` (and now in `dist/`), most
-modern static hosts (Netlify, Cloudflare Workers / Pages-style hosts, Render) read it directly. For
-Apache or nginx, you'll need to translate those rules into the server's own
-redirect format.
-
-## Editing content without Anglesite
-
-The `content/` folder contains all your writing as `.mdoc` (Markdoc) files.
-Markdoc is a Markdown variant — most Markdown editors can open and edit these
-files. Frontmatter (the YAML between `---` markers at the top) holds the
-title, description, publish date, and other metadata.
-
-To rebuild after edits, you need the full project (the `source/` folder, if
-included). Then:
-
-```sh
-cd source
-npm install
-npm run build
-```
-
-The new `dist/` is what you upload.
-
-## Re-importing into another CMS
-
-The `.mdoc` files in `content/` are close enough to standard Markdown that
-most CMSes can import them with minor tweaks:
-
-- **WordPress** — use a Markdown import plugin, or convert to WXR with
-  pandoc/scripts
-- **Ghost** — Ghost has a JSON import format; convert frontmatter to Ghost's
-  fields with a small script
-- **Eleventy / Astro / Hugo / Jekyll** — these all read Markdown with
-  frontmatter natively; just copy the files into the appropriate folder
-- **Notion / other modern editors** — paste the Markdown content directly
-
-The images referenced from posts live in `public/images/` (or wherever the
-post points). Bring those along when you migrate.
-
-## Coming back to Anglesite
-
-If you want to come back later, you have two paths:
-
-1. **From the source folder** *(if included)* — open it in Claude Code and
-   run `/anglesite:start`. Anglesite will pick up where you left off.
-{GITHUB_CLONE_BLOCK}
-2. **Fresh import** — start an empty Anglesite project and run
-   `/anglesite:import https://{SITE_DOMAIN}` (or the URL of wherever the site
-   is hosted now) to pull the content back in.
-
-## Domain considerations
-
-Your domain (`{SITE_DOMAIN}`) is registered in your own account, separate
-from the website hosting. Moving the site does not affect the domain. To point
-the domain at a new host:
-
-1. Get the new host's DNS instructions (usually a CNAME or set of A records)
-2. Log into your domain registrar (or Cloudflare, if you used Cloudflare's
-   registrar)
-3. Update the DNS records to match the new host
-4. Wait — DNS changes usually take effect within minutes but can take up to
-   48 hours
-
-If you used Cloudflare DNS for HTTPS, security headers, and analytics, those
-features stay with Cloudflare regardless of where the site is hosted. You can
-keep Cloudflare in front of any of the options above.
-
-## Privacy and data
-
-This export contains everything that was on the live site. It does **not**
-contain:
-
-- Customer or visitor data (the site doesn't collect any)
-- Analytics history (lives with Cloudflare or your analytics provider)
-- Email account data (separate from the website)
-- Payment processor data (Stripe, Square, etc. — separate accounts)
-- Domain registration (separate, in your name at your registrar)
-
-You own the domain, the analytics account, the email, and the payment
-accounts independently. Migrating the website does not require migrating any
-of those.
-
----
-
-Exported by Anglesite on {DATE}. Questions? Open an issue at
-https://github.com/Anglesite/anglesite-skills — or, more importantly, you don't
-need to ask permission to leave. You already have everything you need.
-```
+The template lives in `${CLAUDE_PLUGIN_ROOT}/skills/export/MIGRATING.template.md`. Read it and use its full text as the body of `MIGRATING.md` — change nothing except the placeholders.
 
 `{GITHUB_CLONE_BLOCK}` is the literal text:
 
@@ -343,25 +165,19 @@ entirely.
 
 ## Step 8 — Verify the export
 
-Confirm the export contains what it should:
+Confirm the export contains what it should. Use **Glob** to check each of
+these matches something:
+
+- `EXPORT_DIR/dist/index.html`
+- `EXPORT_DIR/content/**/*`
+- `EXPORT_DIR/public/**/*`
+- `EXPORT_DIR/MIGRATING.md`
+- `EXPORT_DIR/source/package.json` (only if INCLUDE_SOURCE)
+
+Sanity-check sizes (prints each folder's size in MB):
 
 ```sh
-ls EXPORT_DIR
-```
-
-Should include `dist/`, `content/`, `public/`, `MIGRATING.md`, and (if
-INCLUDE_SOURCE) `source/`.
-
-Sanity-check sizes:
-
-```sh
-du -sh EXPORT_DIR/dist EXPORT_DIR/content EXPORT_DIR/public
-```
-
-Confirm `dist/` contains an `index.html`:
-
-```sh
-find EXPORT_DIR/dist -maxdepth 2 -name 'index.html'
+node -e "const fs=require('fs'),path=require('path');const size=(d)=>fs.readdirSync(d,{withFileTypes:true}).reduce((n,e)=>n+(e.isDirectory()?size(path.join(d,e.name)):fs.statSync(path.join(d,e.name)).size),0);for(const d of process.argv.slice(1))console.log(d,(size(d)/1048576).toFixed(1)+' MB')" EXPORT_DIR/dist EXPORT_DIR/content EXPORT_DIR/public
 ```
 
 If any of these checks come back empty, tell the owner what's missing and
@@ -411,7 +227,10 @@ If they ask to zip:
 zip -rq EXPORT_DIR.zip EXPORT_DIR
 ```
 
-Tell them where the zip is and roughly how big.
+Tell them where the zip is. `zip` ships with macOS and most Linux systems but
+not Windows — if the command isn't found, tell the owner: "Right-click the
+export folder and choose **Send to → Compressed (zipped) folder** (on
+Windows 11: **Compress to ZIP file**)."
 
 If they ask to walk through a host, follow the matching section in
 `MIGRATING.md` and help them through it.
@@ -426,10 +245,11 @@ that breaks the trust the export is meant to deliver.
 
 ### `dist/` is huge
 
-If `du -sh EXPORT_DIR/dist` reports more than ~200 MB, mention it: "Your built
-site is on the larger side — that's usually images. Most static hosts handle
-this fine, but if you hit upload limits, run `/anglesite:optimize-images`
-before exporting again."
+If the size check in Step 8 reports more than ~200 MB for `dist`, mention it:
+"Your built site is on the larger side — that's usually images. Most static
+hosts handle this fine, but if you hit upload limits, ask me to optimize your
+images before exporting again." (Image optimization is
+`${CLAUDE_PLUGIN_ROOT}/skills/optimize-images/SKILL.md` — not a slash command.)
 
 ### Missing `.site-config` keys
 

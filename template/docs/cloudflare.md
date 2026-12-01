@@ -8,7 +8,8 @@
 - Production deploys: run `npm run deploy` (which runs `astro build && wrangler deploy`)
 - Preview versions: `npx wrangler versions upload` (does not promote to production)
 - Authentication: `npx wrangler login` once per machine, or set `CLOUDFLARE_API_TOKEN` in `.dev.vars` (gitignored)
-- Build output: `dist/` (static assets served via the `ASSETS` binding)
+- Build output: `dist/client/` (prerendered pages and assets, served via the `ASSETS` binding) and `dist/server/` (the bundled Worker plus the generated `wrangler.json` that `wrangler deploy` reads). Every page is prerendered; `astro.config.ts` builds in `output: "server"` mode only so the adapter keeps the custom Worker entry below
+- Requires Node.js 22.23.4 or newer (Astro 7); `npm run ai-setup` upgrades an older Node via fnm
 - Worker entry: `worker/site-entry.js` — thin wrapper that hosts consent / membership / A/B test middleware before delegating to `env.ASSETS.fetch()`
 
 ## Custom domain
@@ -42,7 +43,7 @@ Dashboard: `https://dash.cloudflare.com/?to=/:account/web-analytics`
 
 ## MCP
 
-The Cloudflare MCP is provided by the Claude.ai built-in integration (claude.ai Cloudflare Developer Platform). No local `.mcp.json` needed — it's always available when using Claude Code with a claude.ai account.
+Cloudflare's MCP tools are not part of this project. They come from the owner's Claude setup — the claude.ai Cloudflare connector, Cloudflare's own plugin, or a server they configured — so they may or may not be present in a given session, and their name prefix differs between installs. Anglesite skills look for each tool by its suffix (for example `kv_namespace_create`) and fall back to `npx wrangler` when it isn't available. No local `.mcp.json` entry is needed.
 
 ## Staging previews
 

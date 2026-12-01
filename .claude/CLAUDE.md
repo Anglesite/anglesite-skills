@@ -68,7 +68,7 @@ Two visibility classes, set in each skill's frontmatter:
 - **Reference docs** go in `docs/` at the plugin root — skills read them via `${CLAUDE_PLUGIN_ROOT}/docs/`.
 - **Site-specific docs** go in `template/docs/` — these are scaffolded to the user's project and updated per-site.
 - **Documentation must stay in sync.** Update docs when you change behavior.
-- **MCP-first for Cloudflare provisioning.** When a skill provisions Cloudflare resources (KV namespaces, R2 buckets, D1 databases, Hyperdrive configs, Workers), prefer the Cloudflare MCP tools (`mcp__cloudflare__kv_namespace_create`, `mcp__cloudflare__kv_namespace_get`, `mcp__cloudflare__kv_namespaces_list`, etc.) over shelling out to `npx wrangler …`. The MCP path returns the resource id directly, so the skill can write the binding into the relevant `worker/*-wrangler.toml` itself — no copy-paste, no terminal-output parsing, and no human-readable prompt the owner has to interpret. Always document a `wrangler` CLI fallback for offline / no-MCP environments, and add the relevant `mcp__cloudflare__*` tools to the skill's `allowed-tools` frontmatter.
+- **MCP-first for Cloudflare provisioning.** When a skill provisions Cloudflare resources (KV namespaces, R2 buckets, D1 databases, Hyperdrive configs, Workers), prefer Cloudflare's MCP tools (`kv_namespace_create`, `d1_database_create`, `r2_bucket_create`, etc.) over shelling out to `npx wrangler …`. The MCP path returns the resource id directly, so the skill can write the binding into the relevant `worker/*-wrangler.toml` itself — no copy-paste, no terminal-output parsing, and no human-readable prompt the owner has to interpret. **Name the tool by its suffix only and point the skill at `docs/cloudflare-mcp.md`.** Anglesite does not ship a Cloudflare MCP server, so the `mcp__<server>__` prefix differs per install (claude.ai connector, Cloudflare's plugin, a user-configured server); never hard-code a prefix such as `mcp__cloudflare__`, and do not list these tools in `allowed-tools` — a prefix that matches no server pre-approves nothing, and wildcards in the server segment are not supported. Always document a `wrangler` CLI fallback for sessions where the tool isn't available.
 
 ## Key decisions
 
@@ -94,7 +94,7 @@ Versions must stay in sync across three files:
 - `.claude-plugin/plugin.json`
 - `template/package.json`
 
-Use `bin/release.ts` to bump all at once. It creates a git tag (`v*`) which triggers the CI release workflow.
+Use `bin/release.ts` to bump all at once. It also bumps the version recorded in `package-lock.json` and `template/package-lock.json` (otherwise the next `npm install` rewrites them), and creates a git tag (`v*`) which triggers the CI release workflow. `tests/release.test.ts` asserts each lockfile matches its `package.json`.
 
 The MCP server version reported on `initialize` is **not** a fourth file to bump — `server/index-tools.mjs` reads it from `.claude-plugin/plugin.json` at startup, so it tracks the plugin version automatically.
 

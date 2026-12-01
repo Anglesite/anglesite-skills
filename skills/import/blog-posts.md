@@ -1,5 +1,13 @@
 # Step 2 — Import blog posts
 
+### Contents
+
+- 2a — Extract the full post content
+- 2b — Convert HTML to Markdown
+- 2c — Download and optimize images
+- 2d — Assemble frontmatter and write the .mdoc file
+- 2e — Progress updates
+
 Tell the owner:
 > "I'm importing your blog posts now. I'll keep you posted on progress."
 
@@ -107,6 +115,9 @@ If yes:
 
 ```sh
 npm install playwright
+```
+
+```sh
 npx playwright install chromium
 ```
 
@@ -142,9 +153,9 @@ a Safari NDJSON line with `"error"`), fall back to curl + regex for that page
 only:
 
 ```sh
-curl -sL "POST_URL" > /tmp/wix-post.html
-node ${CLAUDE_PLUGIN_ROOT}/scripts/import/wix/wix-extract.mjs post /tmp/wix-post.html
-node ${CLAUDE_PLUGIN_ROOT}/scripts/import/wix/wix-extract.mjs meta /tmp/wix-post.html
+curl -sL --create-dirs -o .anglesite/tmp/wix-post.html "POST_URL"
+node ${CLAUDE_PLUGIN_ROOT}/scripts/import/wix/wix-extract.mjs post .anglesite/tmp/wix-post.html
+node ${CLAUDE_PLUGIN_ROOT}/scripts/import/wix/wix-extract.mjs meta .anglesite/tmp/wix-post.html
 ```
 
 If extraction returns empty content from either method, add the post to

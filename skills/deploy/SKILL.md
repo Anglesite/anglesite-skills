@@ -2,7 +2,7 @@
 name: deploy
 description: "Build, security scan, and deploy to Cloudflare Workers"
 when_to_use: "Use when the owner asks to publish, launch, go live, deploy, or push changes to their live website."
-allowed-tools: Bash(npm run build), Bash(npm run deploy *), Bash(npm run preview *), Bash(npm run ai-linkcheck *), Bash(npm run ai-a11y *), Bash(npm run ai-a14y *), Bash(npm run ai-perf *), Bash(npm run ai-webmention-send *), Bash(npx wrangler *), Bash(grep *), Bash(find dist/ *), Bash(gh *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git checkout *), Bash(git merge *), Bash(git branch *), Bash(kill *), Write, Read, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__search_cloudflare_documentation, Bash(npm run predeploy *), Bash(npm run ai-seo *), Bash(npm install --save-dev a14y)
+allowed-tools: Bash(npm run build), Bash(npm run deploy *), Bash(npm run preview *), Bash(npm run ai-linkcheck *), Bash(npm run ai-a11y *), Bash(npm run ai-a14y *), Bash(npm run ai-perf *), Bash(npm run ai-webmention-send *), Bash(npx wrangler *), Bash(grep *), Bash(find dist/ *), Bash(gh *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git checkout *), Bash(git merge *), Bash(git branch *), Bash(kill *), Write, Read, Bash(npm run predeploy *), Bash(npm run ai-seo *), Bash(npm install --save-dev a14y), Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -30,7 +30,7 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 
 ## Interpreting Cloudflare errors
 
-If any `wrangler` command (build, login, versions upload, deploy) returns an error, or if Cloudflare-side behavior surfaces during a deploy step (custom domain not attaching, SSL stuck, account validation mismatch, Workers limit hit), call `mcp__cloudflare__search_cloudflare_documentation` with the error code, error message, or the symptom in plain words (e.g., "wrangler 10021", "Workers script size limit", "custom domain pending SSL"). Read the result before suggesting a fix — Cloudflare's wrangler error catalog and Workers limits change over time, and stale advice wastes the owner's time. If nothing useful comes back, say so to the owner rather than guessing.
+If any `wrangler` command (build, login, versions upload, deploy) returns an error, or if Cloudflare-side behavior surfaces during a deploy step (custom domain not attaching, SSL stuck, account validation mismatch, Workers limit hit), look for a Cloudflare `search_cloudflare_documentation` tool (tools are found by suffix — see `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`) and call it with the error code, error message, or the symptom in plain words (e.g., "wrangler 10021", "Workers script size limit", "custom domain pending SSL"). Read the result before suggesting a fix — Cloudflare's wrangler error catalog and Workers limits change over time, and stale advice wastes the owner's time. If nothing useful comes back, say so to the owner rather than guessing.
 
 This applies anywhere a Cloudflare-side step fails in this skill — not only the auth-error path in Step 7.
 
@@ -49,6 +49,14 @@ Walk them through: click "Sign in with Apple", approve, done. Wait for confirmat
 Skip this step entirely on subsequent deploys.
 
 ## Step 1 — Build
+
+First make sure the Content-Security-Policy allows every provider configured in `.site-config` (checkout, booking, comments, tracking). A missing domain does not fail the build — it silently breaks that feature on the live site:
+
+```sh
+npm run ai-csp
+```
+
+It edits `public/_headers` in place and prints anything it added; "up to date" is the normal result. If it reports that `ai-csp` is not a script, the site predates it — run `/anglesite:update` after this deploy.
 
 Tell the owner: "I'm building your website — turning your posts and pages into the files that go online."
 
@@ -273,7 +281,7 @@ If the environment can't open a browser (e.g., Claude Cowork without a desktop),
 
 Owners who use Cloudflare for both personal and work projects (agencies, freelancers, side projects) often have access to multiple accounts. Don't rely on whatever `wrangler whoami` happens to return — pick the account explicitly so future deploys can't silently land in the wrong place.
 
-Call `mcp__cloudflare__accounts_list` to enumerate the accounts the owner can deploy to.
+Enumerate the accounts the owner can deploy to. Cloudflare MCP tools are named by suffix because the server prefix varies by install — read `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md` once. Call `accounts_list` if it is available; otherwise run `npx wrangler whoami`, which prints each account's name and ID.
 
 - **One account** — use it. No need to ask.
 - **Multiple accounts** — present a numbered picker with each account's name and ID, e.g.:
@@ -284,7 +292,7 @@ Call `mcp__cloudflare__accounts_list` to enumerate the accounts the owner can de
   2. Smith Studio LLC (business) — def456…
   ```
 
-  Wait for the owner to choose, then call `mcp__cloudflare__set_active_account` with the chosen account ID.
+  Wait for the owner to choose. If a `set_active_account` tool is available, call it with the chosen account ID.
 
 Save the chosen account ID to `.site-config` using the **Write tool** (update the existing file, adding `CLOUDFLARE_ACCOUNT_ID=<id>`). All subsequent deploys validate against this value.
 
@@ -373,11 +381,11 @@ Skip this step if `CF_WEB_ANALYTICS_TOKEN` is already set in `.site-config`. Rea
 
 ### Validate the active Cloudflare account
 
-Before running `wrangler deploy`, confirm the active account still matches what was chosen in Step 3. Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config`, then call `mcp__cloudflare__accounts_list` and check which account is currently active.
+Before running `wrangler deploy`, confirm the deploy will land in the account chosen in Step 3. Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config`. If `accounts_list` is available, call it and check which account is currently active. If it is not, run `npx wrangler whoami` and check that the configured ID is among the accounts listed — if it is missing, the owner is signed in to the wrong Cloudflare login: stop and say so.
 
 - **Match** — proceed.
-- **Mismatch** — abort with a clear message. Don't silently re-point the deploy. Tell the owner: "Heads up — your active Cloudflare account is `<active-name>` (`<active-id>`), but this site was set up to deploy to `<configured-name>` (`<configured-id>`). I'll switch the active account back before publishing." Then call `mcp__cloudflare__set_active_account` with the configured ID and continue. If switching fails, stop and surface the error rather than guessing.
-- **`CLOUDFLARE_ACCOUNT_ID` not set** (older sites set up before this check) — call `mcp__cloudflare__accounts_list`. If exactly one account is returned, save it to `.site-config` and continue. If multiple, run the picker from Step 3 once, then continue.
+- **Mismatch** — abort with a clear message. Don't silently re-point the deploy. Tell the owner: "Heads up — your active Cloudflare account is `<active-name>` (`<active-id>`), but this site was set up to deploy to `<configured-name>` (`<configured-id>`). I'll switch the active account back before publishing." Then call `set_active_account` (if available) with the configured ID and continue. If switching fails, stop and surface the error rather than guessing.
+- **`CLOUDFLARE_ACCOUNT_ID` not set** (older sites set up before this check) — list the accounts as in Step 3. If exactly one account is returned, save it to `.site-config` and continue. If multiple, run the picker from Step 3 once, then continue.
 
 Commit all changes on `draft`:
 

@@ -21,10 +21,11 @@ Create, import from PDF/image, or edit an existing restaurant menu. Generates Ke
 ## References
 
 - Restaurant industry guide: `${CLAUDE_PLUGIN_ROOT}/docs/smb/restaurant.md`
-- Menu extraction utilities: `${CLAUDE_PLUGIN_ROOT}/scripts/import/menu-extract.mjs`
+- Menu extraction utilities: `${CLAUDE_PLUGIN_ROOT}/scripts/import/menu-extract.mjs` — a reference implementation. This skill cannot run it: where a step names one of its functions, Read the function and apply the same logic by hand.
 - Menu JSON-LD generation: `template/scripts/menu.ts`
 - Menu page template: `template/src/pages/menu.astro`
 - Individual menu pages: `template/src/pages/menu/[slug].astro`
+- Kiosk page (already in every site): `template/src/pages/menu/kiosk.astro`
 - Menu styles: `template/src/styles/menu.css`
 - QR skill (post-creation): `${CLAUDE_PLUGIN_ROOT}/skills/qr/SKILL.md`
 
@@ -108,14 +109,9 @@ Ask about page layout:
 
 Ask: "Will customers scan a QR code at the table to see this menu? If so, I can create a simplified kiosk view — larger text, no site navigation, just the menu."
 
-### 1g. Save imported files
+### 1g. Log the import
 
-Save the original files to `docs/menu-imports/` for future re-import:
-
-```
-docs/menu-imports/dinner-menu.pdf
-docs/menu-imports/import-log.md   ← date, source file, extraction notes
-```
+Record the import in `docs/menu-imports/import-log.md` (Write creates the folder; append with Edit on later imports): the date, the path of each source file as the owner gave it, and any extraction notes. Do not try to copy the PDF or image itself — tell the owner: "Keep your original menu file somewhere safe; I've noted where it was so we can re-import from it later."
 
 Then proceed to Step 4 (Generate).
 
@@ -211,28 +207,25 @@ Use the `buildMenuHierarchy` logic from `${CLAUDE_PLUGIN_ROOT}/scripts/import/me
 
 Use `toKeystatic` from `${CLAUDE_PLUGIN_ROOT}/scripts/import/menu-extract.mjs` to generate `.mdoc` files:
 
-- `src/content/menus/{slug}.mdoc` — menu metadata (name, description, order)
+- `src/content/menus/{slug}.mdoc` — menu metadata (name, description, order, layout)
 - `src/content/menuSections/{slug}.mdoc` — section metadata (name, menu relationship, order)
 - `src/content/menuItems/{slug}.mdoc` — item data (name, section, price, dietary, available, order)
 
 Write each file to disk. Create the content directories if they don't exist.
 
+Record the organization the owner chose in Step 1e/2d: set `layout` in the frontmatter of the first menu (lowest `order`) to `scroll` (single page), `tabs` (tabbed), or `pages` (separate pages). `src/pages/menu.astro` reads that field; without it the page guesses from the number of menus.
+
 ### 4c. Apply design tokens (import path only)
 
 If the menu was imported with design tokens, use `extractDesignTokens` and `generateMenuCSS` from `${CLAUDE_PLUGIN_ROOT}/scripts/import/menu-extract.mjs` to generate custom CSS properties. Append them to `src/styles/menu.css` or create a `src/styles/menu-tokens.css` that `menu.css` imports.
 
-### 4d. Generate kiosk page (if requested)
+### 4d. Kiosk page (if requested)
 
-If the owner opted for kiosk mode, create `src/pages/menu/kiosk.astro`:
-
-- Full-viewport layout (no header, footer, or site navigation)
-- Large text optimized for phone screens
-- Same menu data, simplified presentation
-- Add a "View full site" link at the bottom
+The kiosk view already ships with the site at `src/pages/menu/kiosk.astro` (full-viewport, large text, no site navigation) and reads the same menu collections, so `/menu/kiosk` works as soon as the menu files exist. Do not create or overwrite it. Use Glob to confirm the file is there; only if it is missing (an older site), copy `kiosk.astro`, `src/layouts/KioskLayout.astro`, and `src/styles/kiosk.css` from `${CLAUDE_PLUGIN_ROOT}/template/` with Read and Write. The page is built ahead of time, so it shows the first menu (lowest `order`) with all of its sections.
 
 ### 4e. Verify build
 
-Run `npm run build` to confirm everything compiles.
+Run `npm run build` to confirm everything compiles. If the owner wants to look before publishing, start the preview with `npm run dev` and point them at `/menu`.
 
 ---
 
@@ -242,7 +235,7 @@ Run `npm run build` to confirm everything compiles.
 
 Ask: "Would you like a QR code for table cards or your window? Customers can scan it to see the menu on their phone."
 
-If yes, invoke the QR skill at `${CLAUDE_PLUGIN_ROOT}/skills/qr/SKILL.md` with the menu URL.
+If yes, read and follow `${CLAUDE_PLUGIN_ROOT}/skills/qr/SKILL.md` with the menu URL (`/menu`, or `/menu/kiosk` if the owner chose kiosk mode).
 
 ### 5b. Kiosk mode offer
 

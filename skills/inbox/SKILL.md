@@ -2,7 +2,7 @@
 name: inbox
 description: "Browse, triage, and export form submissions from Keystatic instead of digging through email"
 when_to_use: "Use when the owner asks to see, sort, answer, or export messages and submissions that came in through site forms."
-allowed-tools: Bash(npm run *), Bash(npx wrangler *), Bash(grep *), Write, Read, Edit, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__d1_database_create, mcp__cloudflare__d1_databases_list, mcp__cloudflare__d1_database_get, mcp__cloudflare__d1_database_query
+allowed-tools: Bash(npm run *), Bash(npx wrangler *), Bash(node -p *), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -29,7 +29,7 @@ Read `.site-config`:
 
 If neither worker URL exists, tell the owner: "Set up `/anglesite:contact` or `/anglesite:forms` first — the inbox sits on top of those workers."
 
-If `INBOX_DB_ID` is already set in `.site-config`, the inbox is already configured — skip to Step 5 (sync) or Step 6 (triage and export).
+If `INBOX_DB_ID` is already set in `.site-config`, the inbox is already configured — skip to Step 6 (sync and triage) or Step 7 (export).
 
 ## Step 1 — Create the D1 database
 
@@ -37,11 +37,11 @@ Tell the owner: "I'm creating a Cloudflare D1 database to store your form submis
 
 **Preferred — Cloudflare MCP (no copy-paste):**
 
-1. Call `mcp__cloudflare__accounts_list` if the active account hasn't been resolved yet, then `mcp__cloudflare__set_active_account` with the matching `account_id`.
-2. Call `mcp__cloudflare__d1_database_create` with `name: "form_submissions"`. Read the `uuid` (database ID) from the response.
-3. Save the database ID to `.site-config` as `INBOX_DB_ID=<uuid>` using the Write tool.
+1. Find the Cloudflare tools by suffix and select the site's account as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`.
+2. Call `d1_database_create` with `name: "form_submissions"`. Read the `uuid` (database ID) from the response.
+3. Save the database ID to `.site-config` as `INBOX_DB_ID=<uuid>` using the Edit tool.
 
-**Fallback — wrangler CLI** (use only if the Cloudflare MCP server isn't connected):
+**Fallback — wrangler CLI** (use only if no `d1_database_create` tool is available):
 
 ```sh
 npx wrangler d1 create form_submissions
@@ -58,7 +58,7 @@ database_name = "form_submissions"
 database_id = "abc123-def4-..."
 ```
 
-Copy the `database_id` value. Save it to `.site-config` as `INBOX_DB_ID=abc123-def4-...` using the Write tool.
+Copy the `database_id` value. Save it to `.site-config` as `INBOX_DB_ID=abc123-def4-...` using the Edit tool.
 
 ## Step 2 — Apply the schema
 
@@ -85,31 +85,27 @@ database_id = "abc123-def4-..."
 
 ## Step 4 — Set INBOX_SECRET on every worker and locally
 
-Generate a long random secret (use the owner's `openssl rand -hex 32` or any password manager). Tell the owner: "I'll save this token in two places — in Cloudflare so the workers can verify it, and locally in `.env.local` so the sync script can use it."
+Tell the owner: "I'm creating a private token and saving it in two places — in Cloudflare so the workers can verify it, and locally in `.env.local` so the sync script can use it." The owner does not need to do anything.
 
-For each worker that exists (`contact-form` and/or `forms-handler`):
-
-```sh
-npx wrangler secret put INBOX_SECRET --name contact-form
-```
+Generate the token:
 
 ```sh
-npx wrangler secret put INBOX_SECRET --name forms-handler
+node -p "require('node:crypto').randomBytes(32).toString('hex')"
 ```
 
-Tell the owner to paste the same value when prompted.
+Set that value as `INBOX_SECRET` on each worker that exists by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` — once with `--config worker/wrangler.toml` (contact form) and once with `--config worker/forms-wrangler.toml` (forms handler). Use the same value for both. `wrangler secret put` cannot be used here: it prompts for input the shell can't supply. Both workers are already deployed (Step 0), so start at "Collect the values".
 
-Then write the secret to `.env.local` (gitignored) using the Write tool:
+Then save the same value to `.env.local` (gitignored):
 
 ```
-INBOX_SECRET=<paste-the-same-value>
+INBOX_SECRET=<the generated value>
 ```
 
-If `.env.local` already exists, append the line.
+If `.env.local` already exists, add the line with the Edit tool; otherwise create the file with the Write tool. Never repeat the value in a message to the owner.
 
 ## Step 5 — Redeploy the workers
 
-Each worker now needs to re-deploy so the D1 binding and the secret are picked up. Run only the deploy commands that match what's installed on this site:
+Each worker now needs to re-deploy so the D1 binding is picked up. Run only the deploy commands that match what's installed on this site:
 
 ```sh
 npx wrangler deploy --config worker/wrangler.toml

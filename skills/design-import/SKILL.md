@@ -3,7 +3,7 @@ name: design-import
 description: "Import design tokens and page layouts from a Canva site or freedesignmd system to build the Astro site"
 when_to_use: "Use when the owner already has a design in Canva or a freedesignmd system and wants the site to match its colors, fonts, and layouts."
 argument-hint: "[Canva site URL or freedesignmd.com system URL]"
-allowed-tools: ["Bash(node *)", "Bash(npx sharp-cli *)", "Bash(npx playwright install *)", "Bash(npm install *)", "Bash(npm run dev *)", "Bash(npm run build)", "Bash(mkdir *)", "Bash(curl *)", "Bash(git add *)", "Bash(git commit *)", "Bash(git push *)", "Bash(ls *)", "Bash(npm ls *)", "Bash(grep *)", "WebFetch", "Write", "Read", "Edit", "Glob"]
+allowed-tools: ["Bash(node *)", "Bash(npx sharp-cli *)", "Bash(npx playwright install *)", "Bash(npm install *)", "Bash(npm run dev *)", "Bash(npm run build)", "Bash(mkdir *)", "Bash(curl *)", "Bash(git add *)", "Bash(git commit *)", "Bash(git push *)", "Bash(ls *)", "Bash(npm ls *)", "Bash(grep *)", "WebFetch", "Write", "Read", "Edit", "Glob", "Bash(bash *)"]
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -15,6 +15,8 @@ Import design tokens (colors, fonts, spacing) and page layouts from a Canva
 published site or [freedesignmd.com](https://freedesignmd.com)
 design system to build an Astro site that matches. Extracts the visual identity
 automatically so the owner doesn't have to describe it manually.
+
+The design interview is a model-only skill with no slash command. Whenever the owner takes a "design it together" or "refine the design" option below, read and follow `${CLAUDE_PLUGIN_ROOT}/skills/design-interview/SKILL.md`.
 
 ## Architecture decisions
 
@@ -62,7 +64,7 @@ Tell the owner:
 > "Those tools generate HTML mockups, not editable site content. Anglesite
 > can't import them directly, but we can match the look. Two options:
 > 1. Export the design as a PNG or PDF and I'll pull the colors and fonts from
->    that — say `/anglesite:design-interview` and I'll walk you through it.
+>    that — say "let's design it together" and I'll walk you through it.
 > 2. If it's a hero image or graphic for a page, save it to `public/images/`
 >    and I'll reference it from your site."
 
@@ -104,7 +106,7 @@ Tell the owner:
 > "I need to set up the basic project files first. This only takes a moment."
 
 ```sh
-zsh ${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh --yes .
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh" --yes .
 ```
 
 Ask only: "What should we call the site?" — that's `SITE_NAME`. **Don't ask for the owner's name here**; the design-import flow doesn't need it. It will be collected on-demand by skills that do (see "On-demand owner name" in `${CLAUDE_PLUGIN_ROOT}/skills/start/SKILL.md`).
@@ -162,23 +164,29 @@ Tell the owner:
 Both backends share the same flags and produce identical JSON. Substitute the
 driver for the RENDER_BACKEND resolved in Step 1:
 
+Extraction output goes to `.anglesite/tmp/` (gitignored). Create it first:
+
+```sh
+mkdir -p .anglesite/tmp
+```
+
 If RENDER_BACKEND is `safari` (a visible Safari window will open):
 
 ```sh
-node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/canva-safari.mjs --site "SOURCE_URL" > /tmp/canva-extraction.json
+node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/canva-safari.mjs --site "SOURCE_URL" > .anglesite/tmp/canva-extraction.json
 ```
 
 If RENDER_BACKEND is `playwright`:
 
 ```sh
-node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/canva-playwright.mjs --site "SOURCE_URL" > /tmp/canva-extraction.json
+node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/canva-playwright.mjs --site "SOURCE_URL" > .anglesite/tmp/canva-extraction.json
 ```
 
 If the Safari extraction fails (non-zero exit), fall back to the Playwright
 branch of Step 1 before giving up — a per-site rendering quirk in one browser
 often works in the other.
 
-Read `/tmp/canva-extraction.json` as EXTRACTION_RESULT. It contains:
+Read `.anglesite/tmp/canva-extraction.json` as EXTRACTION_RESULT. It contains:
 - `pages` — array of page objects, each with `url` and `sections` (text and image elements with bounds and font sizes)
 - `tokens.colors` — mapped color roles (background, primary, accent, text)
 - `tokens.fonts` — array of font names found in the design
@@ -189,7 +197,7 @@ If the extraction fails, tell the owner:
 
 > "I wasn't able to read the Canva site automatically. This sometimes happens
 > with certain Canva templates. We can build the design together instead —
-> just say `/anglesite:design-interview`."
+> just say "let's design it together"."
 
 Stop and wait.
 
@@ -253,7 +261,7 @@ Tell the owner:
 Run the design axis inference script:
 
 ```sh
-node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/infer-axes.mjs /tmp/canva-extraction.json
+node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/infer-axes.mjs .anglesite/tmp/canva-extraction.json
 ```
 
 This reads the extracted colors, fonts, and layout patterns to determine where
@@ -278,7 +286,7 @@ For each page in EXTRACTION_RESULT, classify the sections using the layout
 heuristics script:
 
 ```sh
-node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/layout-heuristics.mjs /tmp/canva-extraction.json
+node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/layout-heuristics.mjs .anglesite/tmp/canva-extraction.json
 ```
 
 This maps each extracted section to a semantic type: `hero`, `feature-grid`,
@@ -312,7 +320,7 @@ Run the text hierarchy script to determine heading levels and body text from
 the extracted text elements:
 
 ```sh
-node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/text-hierarchy.mjs /tmp/canva-extraction.json
+node ${CLAUDE_PLUGIN_ROOT}/scripts/design-import/text-hierarchy.mjs .anglesite/tmp/canva-extraction.json
 ```
 
 This uses font size, weight, and position to assign `h1`, `h2`, `h3`, `p`, and
@@ -464,8 +472,7 @@ Tell the owner:
 > "Your site is ready! Here's what you can do next:
 >
 > - **Publish it** — `/anglesite:deploy` to put it online
-> - **Refine the design** — `/anglesite:design-interview` to adjust colors,
->   fonts, or layout
+> - **Refine the design** — ask me to adjust colors, fonts, or layout
 > - **Improve SEO** — `/anglesite:seo` to optimize for search engines
 > - **Edit content** — open Keystatic to update text and images in a visual editor
 >
