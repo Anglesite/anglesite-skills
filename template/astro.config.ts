@@ -14,13 +14,13 @@
  */
 
 import { defineConfig } from "astro/config";
-import type { AstroIntegration } from "astro";
 import react from "@astrojs/react";
 import markdoc from "@astrojs/markdoc";
 import keystatic from "@keystatic/astro";
 import sitemap from "@astrojs/sitemap";
 import cloudflare from "@astrojs/cloudflare";
 import anglesiteToolbar from "./src/integrations/anglesite-toolbar";
+import prerenderByDefault from "./src/integrations/prerender-by-default";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { execSync } from "node:child_process";
@@ -129,39 +129,6 @@ function makeLastmodSerializer() {
   };
 }
 
-/**
- * Prerender every route that doesn't declare `export const prerender` itself.
- *
- * Paired with `output: "server"` for production builds. Astro 7's Cloudflare
- * adapter (14.x) treats an `output: "static"` build as assets-only: it drops
- * the Worker `main` from the generated deploy config, so `worker/site-entry.js`
- * (membership gate, A/B routing, consent geo, IndieWeb endpoints, the
- * WebAuthn Durable Object) would never be deployed. A `"server"` build keeps
- * the custom Worker, and this hook keeps every page prerendered — the same
- * output Astro 6's `output: "static"` + adapter produced.
- */
-const EXPLICIT_ON_DEMAND = /^\s*export\s+const\s+prerender\s*=\s*false\b/m;
-
-function prerenderByDefault(): AstroIntegration {
-  return {
-    name: "anglesite:prerender-by-default",
-    hooks: {
-      "astro:route:setup": ({ route }) => {
-        // Under `output: "server"` Astro has already defaulted
-        // `route.prerender` to false, so read the source to honor an explicit
-        // `export const prerender = false` and prerender everything else.
-        let source = "";
-        try {
-          source = readFileSync(resolve(process.cwd(), route.component), "utf-8");
-        } catch {
-          // Injected route outside the project — prerender it.
-        }
-        route.prerender = !EXPLICIT_ON_DEMAND.test(source);
-      },
-    },
-  };
-}
-
 const siteDomain = readConfig("SITE_DOMAIN");
 const devHostname = readConfig("DEV_HOSTNAME") ?? "localhost";
 const siteUrl = siteDomain
@@ -187,8 +154,8 @@ export default defineConfig({
   // renders on demand, independent of this `output` mode.
   //
   // Build: "server", so the adapter emits the custom Worker instead of an
-  // assets-only deploy. prerenderByDefault() keeps every page static — see
-  // its doc comment above.
+  // assets-only deploy. prerenderByDefault() keeps every src/pages
+  // route static — see src/integrations/prerender-by-default.ts.
   output: isDev ? "static" : "server",
   integrations: [
     ...(isDev ? [] : [prerenderByDefault()]),
