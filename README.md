@@ -125,7 +125,7 @@ Small businesses — farms, restaurants, legal firms, retailers, makers, artists
 
 ## Plugin development
 
-See [CLAUDE.md](CLAUDE.md) for plugin structure, editing guidelines, and testing instructions.
+See [.claude/CLAUDE.md](.claude/CLAUDE.md) for plugin structure, editing guidelines, and testing instructions.
 
 ## License
 
