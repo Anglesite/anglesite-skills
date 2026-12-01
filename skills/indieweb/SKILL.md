@@ -2,7 +2,7 @@
 name: indieweb
 description: "Deploy self-owned IndieAuth, Webmention, and Micropub endpoints on your domain"
 when_to_use: "Use when the owner wants to own their identity and interactions on the open web — sign in with their domain, send or receive Webmentions, or post via Micropub."
-allowed-tools: Bash(npm run build), Bash(npm install *), Bash(npx wrangler *), Bash(openssl *), Bash(grep *), Bash(gh *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__d1_database_create, mcp__cloudflare__d1_databases_list, mcp__cloudflare__d1_database_get, mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_buckets_list
+allowed-tools: Bash(npm run build), Bash(npm install *), Bash(npm ls *), Bash(npx wrangler *), Bash(openssl *), Bash(grep *), Bash(gh *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob, mcp__cloudflare__accounts_list, mcp__cloudflare__set_active_account, mcp__cloudflare__d1_database_create, mcp__cloudflare__d1_databases_list, mcp__cloudflare__d1_database_get, mcp__cloudflare__r2_bucket_create, mcp__cloudflare__r2_buckets_list
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -142,9 +142,11 @@ Save to `.site-config` as `INDIEWEB_WEBMENTION_QUEUE=webmention-queue`.
 
 ## Step 4 — Wire bindings into `wrangler.jsonc`
 
-Read `wrangler.jsonc`. Add the binding blocks for each provisioned resource using the Edit tool — do not Write the whole file. Insert them after the `"observability"` block.
+Read `wrangler.jsonc`. The template ships the `d1_databases`, `r2_buckets`, and `queues` blocks **commented out** — Wrangler rejects an empty `database_id` / `bucket_name` (the build fails) and refuses to deploy a binding to a queue that doesn't exist, so nothing unprovisioned may be active. For each provisioned resource, uncomment its block (remove the leading `// `) and fill in the real value using the Edit tool — do not Write the whole file. Leave unselected endpoints' entries out: delete their lines rather than leaving a `REPLACE_WITH_…` placeholder or an empty string active.
 
-For each selected endpoint's D1 database, add a `d1_databases` entry:
+If a block is missing entirely (a site scaffolded before the commented blocks shipped), add it after the `"observability"` block. If an older site still has active entries with an empty `"database_id": ""` or `"bucket_name": ""`, fill in the provisioned ones and delete the rest — an empty value breaks `npm run build`.
+
+For each selected endpoint's D1 database, the `d1_databases` entry looks like:
 
 ```jsonc
 "d1_databases": [
@@ -157,7 +159,7 @@ For each selected endpoint's D1 database, add a `d1_databases` entry:
 ]
 ```
 
-If a `"d1_databases"` array already exists (e.g. from `/anglesite:inbox`), append to it rather than creating a duplicate key.
+If an active `"d1_databases"` array already exists (e.g. from `/anglesite:inbox`), append to it rather than creating a duplicate key.
 
 If **any** endpoint is selected, set the `SITE_URL` var to the site's own origin. `@dwk/webmention` needs it as its `baseUrl` at construction (the queue consumer runs off-request, with no request URL to derive an origin from), and `site-entry.js` derives the IndieAuth `baseUrl`, the WebAuthn `origin`/`rpId`, and Micropub's `baseUrl`/`me` from it as well — without it those endpoints throw on the first request. Edit the `"vars"` block in `wrangler.jsonc`:
 
@@ -200,23 +202,17 @@ For the Queue (Webmention):
 
 ## Step 4b — Install the endpoint packages
 
-`site-entry.js` imports the `@dwk/*` worker packages for the endpoints it serves, so install the ones for the selected endpoints. Webmention additionally needs `microformats-parser`: the site's rich inbox (`worker/webmention-inbox.js`) parses each verified source's microformats2 so stored mentions carry the author's name, photo, and a content snippet — not just the source URL.
-
-Install only what the owner selected:
+`site-entry.js` statically imports all four `@dwk/*` worker packages (and `worker/webmention-inbox.js` imports `microformats-parser`, which parses each verified source's microformats2 so stored mentions carry the author's name, photo, and a content snippet), so they ship as pinned dependencies in the site's `package.json` — a site builds without this skill ever running. Confirm they're installed:
 
 ```sh
-npm install @dwk/webmention microformats-parser
+npm ls @dwk/indieauth @dwk/micropub @dwk/webmention @dwk/webauthn microformats-parser
 ```
+
+If any is missing (a site scaffolded before they were template dependencies), install all of them — the Worker bundle needs every import to resolve regardless of which endpoints the owner selected:
 
 ```sh
-npm install @dwk/indieauth @dwk/webauthn
+npm install @dwk/indieauth @dwk/micropub @dwk/webmention @dwk/webauthn microformats-parser
 ```
-
-```sh
-npm install @dwk/micropub
-```
-
-(IndieAuth and Micropub are a pair — Micropub validates IndieAuth-issued tokens — so install `@dwk/indieauth` whenever `@dwk/micropub` is selected.)
 
 ## Step 5 — Store secrets
 
