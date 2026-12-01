@@ -264,14 +264,36 @@ function addFnmToPath(): void {
   }
 }
 
-/** Install Node.js LTS via fnm if missing. */
+/** Oldest Node.js the site's toolchain runs on (Astro 7's `engines.node`). */
+const MIN_NODE_VERSION = [22, 23, 4] as const;
+
+/** True when a `node --version` string (e.g. `v22.12.0`) is at least MIN_NODE_VERSION. */
+function meetsMinNode(version: string): boolean {
+  const parts = version.trim().replace(/^v/, "").split(".").map(Number);
+  for (let i = 0; i < MIN_NODE_VERSION.length; i++) {
+    const have = parts[i] ?? 0;
+    if (have !== MIN_NODE_VERSION[i]) return have > MIN_NODE_VERSION[i];
+  }
+  return true;
+}
+
+/** Install Node.js LTS via fnm if missing or older than MIN_NODE_VERSION. */
 async function installNode(): Promise<void> {
   addFnmToPath();
 
   if (await commandExists("node")) {
     const { stdout } = await execaCommand("node --version");
-    log(`Node.js ${stdout.trim()} ready.`);
-    return;
+    if (meetsMinNode(stdout)) {
+      log(`Node.js ${stdout.trim()} ready.`);
+      return;
+    }
+    log(`Node.js ${stdout.trim()} is too old for this site (needs ${MIN_NODE_VERSION.join(".")} or newer).`);
+    if (!(await commandExists("fnm"))) {
+      skipped.push(
+        `Node.js upgrade (${stdout.trim()} is older than ${MIN_NODE_VERSION.join(".")}; install the current LTS from https://nodejs.org)`,
+      );
+      return;
+    }
   }
 
   log("Installing Node.js (LTS)…");
@@ -279,6 +301,12 @@ async function installNode(): Promise<void> {
   await run("fnm default lts-latest");
 
   const { stdout } = await execaCommand("node --version");
+  if (!DRY_RUN && !meetsMinNode(stdout)) {
+    // An older system Node still wins on this shell's PATH; a new terminal
+    // picks up fnm's default once ensureShellProfile() has run.
+    skipped.push("Node.js upgrade (open a new terminal, then run `npm run ai-setup` again)");
+    return;
+  }
   log(`Node.js ${stdout.trim()} ready.`);
 }
 
