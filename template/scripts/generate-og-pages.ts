@@ -85,11 +85,11 @@ async function main() {
     : "";
   const template = logoSvg ? "text-logo" : "text-only";
 
-  // Optional font override: drop a Satori-compatible font (TTF, OTF, or WOFF —
-  // not WOFF2) at scripts/fonts/Inter-Regular.{ttf,otf,woff} to bypass the
-  // default @fontsource decompression path.
+  // Optional font override: drop a font at
+  // scripts/fonts/Inter-Regular.{ttf,otf,woff,woff2} to replace the default
+  // @fontsource/inter font.
   const fontsDir = resolve(import.meta.dirname ?? ".", "fonts");
-  const overridePath = ["ttf", "otf", "woff"]
+  const overridePath = ["ttf", "otf", "woff", "woff2"]
     .map((ext) => join(fontsDir, `Inter-Regular.${ext}`))
     .find((p) => existsSync(p));
   const fontData = overridePath ? readFileSync(overridePath) : undefined;

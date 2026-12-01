@@ -34,6 +34,9 @@ describe("textOnlyTemplate", () => {
     expect(tree.type).toBe("div");
     expect(tree.props.style.width).toBe(OG_WIDTH);
     expect(tree.props.style.height).toBe(OG_HEIGHT);
+    // Satori >= 0.16 (yoga-layout) defaults to content-box, so without this the
+    // 80px padding grows the root past the canvas and the text gets clipped.
+    expect(tree.props.style.boxSizing).toBe("border-box");
   });
 
   it("uses primary color as background", () => {
@@ -86,6 +89,9 @@ describe("textLogoTemplate", () => {
     expect(tree.type).toBe("div");
     expect(tree.props.style.width).toBe(OG_WIDTH);
     expect(tree.props.style.height).toBe(OG_HEIGHT);
+    // Satori >= 0.16 (yoga-layout) defaults to content-box, so without this the
+    // 80px padding grows the root past the canvas and the text gets clipped.
+    expect(tree.props.style.boxSizing).toBe("border-box");
   });
 
   it("includes the page title", () => {
