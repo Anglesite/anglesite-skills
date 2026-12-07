@@ -34,21 +34,41 @@ import type { AstroIntegration } from "astro";
 
 /** `export const|let|var prerender …` (any type annotation or initializer). */
 const DECLARED_EXPORT = /^\s*export\s+(?:const|let|var)\s+prerender\b/m;
-/** `export { prerender }` / `export { x as prerender }`, possibly multi-line. */
-const LIST_EXPORT = /^\s*export\s*\{[^}]*\bprerender\b[^}]*\}/m;
-/** A fenced code block in Markdown/MDX (``` or ~~~, closed by the same fence). */
-const CODE_FENCE = /^[ \t]*(`{3,}|~{3,})[\s\S]*?^[ \t]*\1[ \t]*$/gm;
+/**
+ * `export { prerender }` / `export { x as prerender }`, possibly multi-line,
+ * starting a line or following another statement's `;`.
+ */
+const LIST_EXPORT = /(?:^|;)\s*export\s*\{[^}]*\bprerender\b[^}]*\}/m;
+/**
+ * A fenced code block in MDX: ``` or ~~~ (3+), closed by a fence of the same
+ * character at least as long, or running to the end of the file if unclosed.
+ */
+const CODE_FENCE =
+  /^[ \t]*(([`~])\2{2,})[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1\2*[ \t]*$|(?![\s\S]))|(?![\s\S]))/gm;
 /** Page types whose body is prose, not module code, so they can't export. */
 const NO_EXPORTS = /\.(?:md|markdown|mdown|mkdn|mkd|mdwn|mdoc|html?)$/i;
 
-/** The `---` frontmatter of an `.astro` page, or "" when it has none. */
+/** Count of unescaped backticks in a line of script. */
+function backticks(line: string): number {
+  return (line.match(/(?<!\\)`/g) ?? []).length;
+}
+
+/**
+ * The `---` frontmatter of an `.astro` page, or "" when it has none. A `---`
+ * line inside a multi-line template literal doesn't close the frontmatter.
+ */
 function astroFrontmatter(source: string): string {
   const lines = source.split(/\r?\n/);
   let start = 0;
   while (start < lines.length && lines[start].trim() === "") start++;
   if (lines[start]?.trim() !== "---") return "";
-  const end = lines.findIndex((line, i) => i > start && line.trim() === "---");
-  return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
+  let inTemplate = false;
+  let end = start + 1;
+  for (; end < lines.length; end++) {
+    if (!inTemplate && lines[end].trim() === "---") break;
+    if (backticks(lines[end]) % 2 === 1) inTemplate = !inTemplate;
+  }
+  return lines.slice(start + 1, end).join("\n");
 }
 
 /** The part of a page's source that can hold module exports. */
