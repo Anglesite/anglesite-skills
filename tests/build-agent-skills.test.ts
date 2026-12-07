@@ -169,6 +169,13 @@ describe("renderIndex", () => {
     expect(md).toContain("npx skills add Anglesite/agent-skills --skill start");
     expect(md).toContain("[`seo`](skills/seo/SKILL.md)");
   });
+
+  it("shows the skills.sh install badge for the publish repo", () => {
+    const md = renderIndex([{ name: "seo", description: "SEO", invocation: "user-facing" }], VERSION);
+    expect(md).toContain(
+      "[![skills.sh](https://skills.sh/b/anglesite/agent-skills)](https://skills.sh/anglesite/agent-skills)",
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------
