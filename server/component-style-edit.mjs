@@ -55,7 +55,7 @@ export async function resolveComponentStyle(projectRoot, edit) {
 
   switch (edit.op) {
     case "set-style-property":
-      return applySetStyleProperty(relPath, rules, ruleSpan, property, value);
+      return applySetStyleProperty(relPath, source, rules, ruleSpan, property, value);
     case "remove-style-property":
       return applyRemoveStyleProperty(relPath, source, rules, ruleSpan, property);
     case "set-rule-selector":
@@ -77,7 +77,7 @@ function findRule(rules, ruleSpan) {
   return rules.find((r) => r.span[0] === ruleSpan[0] && r.span[1] === ruleSpan[1]);
 }
 
-function applySetStyleProperty(file, rules, ruleSpan, property, value) {
+function applySetStyleProperty(file, source, rules, ruleSpan, property, value) {
   if (typeof property !== "string" || typeof value !== "string") {
     return refuse("invalid-input", "set-style-property requires component.property and component.value");
   }
@@ -88,8 +88,43 @@ function applySetStyleProperty(file, rules, ruleSpan, property, value) {
   if (existing) {
     return { file, range: { start: existing.span[0], end: existing.span[1] }, replacement: `${property}: ${value}` };
   }
-  const insertAt = rule.blockInner[1];
-  return { file, range: { start: insertAt, end: insertAt }, replacement: `\n  ${property}: ${value};` };
+  return { file, ...newDeclarationPlacement(source, rule, `${property}: ${value};`) };
+}
+
+// Where and how to add a new declaration so the rule keeps its layout (#2362). After the last
+// declaration: on its own line at that declaration's indentation when it starts its own line
+// (after any trailing comment on that line, so the comment stays with its own declaration),
+// else on the same line. An empty block falls back to one indented line inside the braces.
+function newDeclarationPlacement(source, rule, decl) {
+  const last = rule.declarations.at(-1);
+  if (last) {
+    let at = last.span[1];
+    // A declaration with no semicolon can carry trailing whitespace in its span.
+    while (at > last.span[0] && /\s/.test(source[at - 1])) at--;
+    let prefix = "";
+    const semi = /^[ \t]*;/.exec(source.slice(at));
+    if (semi) at += semi[0].length;
+    else prefix = ";"; // the last declaration had no semicolon: add one before ours
+    const indent = ownLineIndent(source, last.span[0]);
+    if (indent !== null) {
+      // Keep a trailing `/* comment */` (or spaces) on the last declaration's line.
+      const rest = /^[ \t]*(?:\/\*[^\n]*?\*\/[ \t]*)*(?=\r?\n)/.exec(source.slice(at));
+      if (rest) return { range: { start: at + rest[0].length, end: at + rest[0].length }, replacement: `${prefix}\n${indent}${decl}` };
+      return { range: { start: at, end: at }, replacement: `${prefix}\n${indent}${decl}` };
+    }
+    return { range: { start: at, end: at }, replacement: `${prefix} ${decl}` };
+  }
+  const [innerStart, innerEnd] = rule.blockInner;
+  const ruleIndent = ownLineIndent(source, rule.span[0]) ?? "";
+  return { range: { start: innerStart, end: innerEnd }, replacement: `\n${ruleIndent}  ${decl}\n${ruleIndent}` };
+}
+
+// The indentation in front of `offset` when only spaces/tabs separate it from a preceding
+// newline; `null` when something else shares the line.
+function ownLineIndent(source, offset) {
+  let i = offset;
+  while (i > 0 && (source[i - 1] === " " || source[i - 1] === "\t")) i--;
+  return i > 0 && source[i - 1] === "\n" ? source.slice(i, offset) : null;
 }
 
 function applyRemoveStyleProperty(file, source, rules, ruleSpan, property) {
