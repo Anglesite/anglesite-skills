@@ -40,6 +40,8 @@ describe("hasPrerenderExport", () => {
     ["post.mdx", "import X from './x';\nexport const prerender = false;\n\n# Hi"],
     ["post.mdx", "```js\nexample();\n```\n\nexport const prerender = false;"],
     ["index.astro", "---\nconst hr = `\n---\n`;\nexport const prerender = false;\n---\n<p>{hr}</p>"],
+    ["post.mdx", "```inline```\n\nexport const prerender = false;"],
+    ["index.astro", "---\nconst tick = \"`\";\nexport const prerender = false;\n---\n<p>x</p>"],
   ])("detects a real export in %s: %j", (file, source) => {
     expect(hasPrerenderExport(source, file)).toBe(true);
   });
@@ -56,6 +58,9 @@ describe("hasPrerenderExport", () => {
     ["post.mdx", "```js\nexport const prerender = false;\n`````\n"],
     ["post.mdx", "# Unclosed\n\n```js\nexport const prerender = false;\n"],
     ["post.mdx", "````md\n```js\nexport const prerender = false;\n```\n````\n"],
+    ["docs.astro", "---\nconst tick = \"`\";\n---\n<pre>\nexport const prerender = false;\n</pre>"],
+    ["docs.astro", "---\n// wrap it in `\nconst a = 1;\n---\n<pre>\nexport { prerender };\n</pre>"],
+    ["post.mdx", "Do this; export { prerender } in your page."],
   ])("ignores a code sample in %s: %j", (file, source) => {
     expect(hasPrerenderExport(source, file)).toBe(false);
   });

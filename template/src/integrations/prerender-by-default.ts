@@ -36,15 +36,19 @@ import type { AstroIntegration } from "astro";
 const DECLARED_EXPORT = /^\s*export\s+(?:const|let|var)\s+prerender\b/m;
 /**
  * `export { prerender }` / `export { x as prerender }`, possibly multi-line,
- * starting a line or following another statement's `;`.
+ * starting a line or, in script, following another statement's `;`.
  */
 const LIST_EXPORT = /(?:^|;)\s*export\s*\{[^}]*\bprerender\b[^}]*\}/m;
+/** The same, starting a line only: MDX reads ESM only at the start of a line. */
+const LINE_LIST_EXPORT = /^\s*export\s*\{[^}]*\bprerender\b[^}]*\}/m;
 /**
  * A fenced code block in MDX: ``` or ~~~ (3+), closed by a fence of the same
  * character at least as long, or running to the end of the file if unclosed.
+ * A backtick fence's info string can't contain a backtick, so a line such as
+ * ```` ```code``` ```` is inline code, not a fence.
  */
 const CODE_FENCE =
-  /^[ \t]*(([`~])\2{2,})[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1\2*[ \t]*$|(?![\s\S]))|(?![\s\S]))/gm;
+  /^[ \t]*(([`~])\2{2,})(?:(?<=`)[^`\n]*|(?<=~)[^\n]*)(?:\n[\s\S]*?(?:^[ \t]*\1\2*[ \t]*$|(?![\s\S]))|(?![\s\S]))/gm;
 /** Page types whose body is prose, not module code, so they can't export. */
 const NO_EXPORTS = /\.(?:md|markdown|mdown|mkdn|mkd|mdwn|mdoc|html?)$/i;
 
@@ -56,6 +60,9 @@ function backticks(line: string): number {
 /**
  * The `---` frontmatter of an `.astro` page, or "" when it has none. A `---`
  * line inside a multi-line template literal doesn't close the frontmatter.
+ * Backticks are counted naively, so a lone one in a string or comment can make
+ * the scan run off the end; then the first `---` line closes it instead, so
+ * the page body is never searched.
  */
 function astroFrontmatter(source: string): string {
   const lines = source.split(/\r?\n/);
@@ -67,6 +74,10 @@ function astroFrontmatter(source: string): string {
   for (; end < lines.length; end++) {
     if (!inTemplate && lines[end].trim() === "---") break;
     if (backticks(lines[end]) % 2 === 1) inTemplate = !inTemplate;
+  }
+  if (end === lines.length) {
+    const first = lines.findIndex((line, i) => i > start && line.trim() === "---");
+    if (first !== -1) end = first;
   }
   return lines.slice(start + 1, end).join("\n");
 }
@@ -86,7 +97,8 @@ function exportScope(source: string, file: string): string {
  */
 export function hasPrerenderExport(source: string, file = "page.ts"): boolean {
   const code = exportScope(source, file);
-  return DECLARED_EXPORT.test(code) || LIST_EXPORT.test(code);
+  const list = /\.mdx$/i.test(file) ? LINE_LIST_EXPORT : LIST_EXPORT;
+  return DECLARED_EXPORT.test(code) || list.test(code);
 }
 
 /** True for route components that are the project's own pages. */
