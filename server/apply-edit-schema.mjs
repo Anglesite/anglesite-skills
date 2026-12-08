@@ -158,6 +158,16 @@ export const componentEditSchema = z.object({
       componentPath: z.string().optional().describe("Project-relative .astro path to import, required when kind=component"),
       slotName: z.string().optional().describe("Named slot, for kind=slot; omitted means the default slot"),
       markup: z.string().optional().describe("Verbatim source markup to splice in as-is, required when kind=raw — used by deleteBlock's computed inverse to reconstruct an exact removed subtree"),
+      imports: z
+        .array(
+          z.object({
+            localName: z.string().describe("The component's local name in the markup, e.g. \"Callout\""),
+            componentPath: z.string().optional().describe("Project-relative .astro path; the import specifier is computed relative to the edited file"),
+            specifier: z.string().optional().describe("A non-relative import specifier used verbatim (alias or package); exactly one of componentPath/specifier"),
+          })
+        )
+        .optional()
+        .describe("For kind=raw: the component imports the markup needs, added to the edited file's frontmatter if missing. deleteBlock's inverse fills this in for the components in the removed subtree"),
     })
     .optional()
     .describe("New node spec for insert-node/insertBlock"),

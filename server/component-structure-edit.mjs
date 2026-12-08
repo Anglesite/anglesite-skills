@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
-import { join, normalize, dirname, relative, sep } from "node:path";
+import { join, normalize, dirname, relative, sep, posix } from "node:path";
 import { parse } from "@astrojs/compiler";
 import { fileVersion } from "./file-version.mjs";
 import { buildTemplateNodeIndex } from "./component-node-index.mjs";
-import { ensureImport, pruneImportIfUnused } from "./frontmatter-imports.mjs";
+import { ensureImport, parseImports, pruneImportIfUnused } from "./frontmatter-imports.mjs";
 import { loadBlockManifest, indexManifestByName, BlockManifestError } from "./block-manifest.mjs";
 
 // `resolveAllSpans`/`SpanResolutionError`/`VOID_ELEMENTS`/`escapeAttr`/`importSpecifier`/
@@ -507,11 +507,9 @@ function applyRemoveNode(file, source, byId, rootId, component) {
 
   const parent = byId.get(node.parentId);
   const removedIndex = parent.childIds.indexOf(nodeId);
-  // deleteBlock's inverse deliberately does NOT re-add a pruned component import — if the
-  // removed subtree was the last usage of a component, its raw markup on reinsertion won't
-  // have a matching import either. Known v1 gap; round-tripping such a delete needs the
-  // reinserted raw markup's tag re-detected and its import re-added, which duplicates
-  // applyInsertNode's component-import logic against a raw blob. Out of scope for this slice.
+  // deleteBlock's inverse carries the removed subtree's component imports (`node.imports`,
+  // #2316), and a raw insert re-adds them, so undoing the delete of a component's last usage
+  // restores its import too.
   //
   // KNOWN WHITESPACE-FIDELITY GAP (documented, not fixed — out of scope for this slice, same as
   // the import-pruning gap above): `inverse.component.node.markup` below is captured from
@@ -526,9 +524,17 @@ function applyRemoveNode(file, source, byId, rootId, component) {
   // insertion-offset logic (anchored to sibling spans, not to "was there whitespace here
   // before") doesn't currently support. Task 8's golden round-trip tests should account for this
   // rather than assert byte-identical restoration.
+  const removedComponentNames = collectComponentTags(byId, nodeId);
+  // The removed subtree's component imports ride along on the inverse (#2316), so replaying it
+  // — an undo, or the app pasting a cut block, possibly into another page — can put back an
+  // import the prune below is about to delete. Omitted when there are none, so a plain-element
+  // delete's inverse keeps its exact `{kind, markup}` shape.
+  const rawNode = { kind: "raw", markup: source.slice(span[0], span[1]) };
+  const removedImports = importsForComponents(file, source, removedComponentNames);
+  if (removedImports.length > 0) rawNode.imports = removedImports;
   const inverse = {
     op: "insertBlock",
-    component: { path: file, parentId: node.parentId, index: removedIndex, node: { kind: "raw", markup: source.slice(span[0], span[1]) } },
+    component: { path: file, parentId: node.parentId, index: removedIndex, node: rawNode },
   };
 
   // Trim a single leading run of horizontal whitespace back to (but not past) a preceding
@@ -548,7 +554,6 @@ function applyRemoveNode(file, source, byId, rootId, component) {
   // component-kind descendants the removed subtree also carried away); walk the removed
   // subtree collecting component tag names, then check each against the frontmatter's import
   // list against the POST-removal template text.
-  const removedComponentNames = collectComponentTags(byId, nodeId);
   if (removedComponentNames.length === 0) {
     return { file, range: { start: 0, end: source.length }, replacement: withoutNode, inverse };
   }
@@ -680,6 +685,12 @@ function applyInsertNode(file, source, byId, rootId, component) {
   if (nodeSpec.kind === "raw" && typeof nodeSpec.markup !== "string") {
     return refuse("invalid-input", "node.markup is required for raw inserts");
   }
+  let rawImports = [];
+  if (nodeSpec.kind === "raw" && nodeSpec.imports !== undefined) {
+    const resolved = resolveRawImports(file, nodeSpec.imports);
+    if (resolved.error) return refuse("invalid-input", resolved.error);
+    rawImports = resolved.imports;
+  }
 
   const parent = byId.get(parentId);
   if (!parent) return refuse("no-match", "no parent node found at the given id — the file may have changed");
@@ -710,24 +721,99 @@ function applyInsertNode(file, source, byId, rootId, component) {
   const markup = buildMarkup(nodeSpec);
   const withNode = source.slice(0, insertAt) + markup + source.slice(insertAt);
 
-  if (nodeSpec.kind !== "component") {
+  const imports = nodeSpec.kind === "component"
+    ? [{ localName: nodeSpec.tag, specifier: importSpecifier(file, nodeSpec.componentPath) }]
+    : rawImports;
+  if (imports.length === 0) {
     return { file, range: { start: 0, end: source.length }, replacement: withNode, __insertAt: insertAt, __final: withNode };
   }
+  const withImports = addImports(withNode, imports);
+  if (withImports.error) return refuse("invalid-input", withImports.error);
+  return {
+    file,
+    range: { start: 0, end: source.length },
+    replacement: withImports.source,
+    __insertAt: insertAt + withImports.shift,
+    __final: withImports.source,
+  };
+}
 
-  // Component insert: also add (or reuse) its default import in the frontmatter.
-  const fmMatch = withNode.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
+// Adds (or reuses) a default import for each `{localName, specifier}` in `imports` to the
+// frontmatter of `source`, synthesizing a frontmatter block when there is none. `shift` is how
+// far the template after the frontmatter moved, for correcting an insertion offset. Refuses
+// (via `error`) when a local name is already imported from a different file: a second import of
+// the same name would break the page's build.
+function addImports(source, imports) {
+  const fmMatch = source.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
   if (!fmMatch) {
-    // No frontmatter at all yet — synthesize one carrying just the import.
-    const importLine = `import ${nodeSpec.tag} from "${importSpecifier(file, nodeSpec.componentPath)}";\n`;
-    const rewritten = `---\n${importLine}---\n${withNode}`;
-    return { file, range: { start: 0, end: source.length }, replacement: rewritten, __insertAt: insertAt + `---\n${importLine}---\n`.length, __final: rewritten };
+    const lines = imports.map((i) => `import ${i.localName} from "${i.specifier}";\n`).join("");
+    const prefix = `---\n${lines}---\n`;
+    return { source: prefix + source, shift: prefix.length };
   }
   const [, open, fmBody] = fmMatch;
   const fmBodyStart = fmMatch.index + open.length;
-  const { source: newFmBody, added } = ensureImport(fmBody, { localName: nodeSpec.tag, specifier: importSpecifier(file, nodeSpec.componentPath) });
-  const rewritten = withNode.slice(0, fmBodyStart) + newFmBody + withNode.slice(fmBodyStart + fmBody.length);
-  const importShift = added ? newFmBody.length - fmBody.length : 0;
-  return { file, range: { start: 0, end: source.length }, replacement: rewritten, __insertAt: insertAt + importShift, __final: rewritten };
+  let newFmBody = fmBody;
+  for (const entry of imports) {
+    const clash = parseImports(newFmBody).find((i) => i.localName === entry.localName && i.specifier !== entry.specifier);
+    if (clash) {
+      return { error: `this page already imports a different "${entry.localName}" (from ${clash.specifier}) — refusing rather than adding a conflicting import` };
+    }
+    newFmBody = ensureImport(newFmBody, entry).source;
+  }
+  return {
+    source: source.slice(0, fmBodyStart) + newFmBody + source.slice(fmBodyStart + fmBody.length),
+    shift: newFmBody.length - fmBody.length,
+  };
+}
+
+// The `{localName, componentPath | specifier}` entries a raw insert's markup needs (#2316), for
+// every component tag in `names` that `source`'s frontmatter imports. A relative specifier is
+// returned as a project-relative `componentPath`, so the entry still resolves when replayed
+// into a different file; anything else (an alias or package specifier) is returned verbatim.
+function importsForComponents(file, source, names) {
+  if (names.length === 0) return [];
+  const fmMatch = source.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
+  if (!fmMatch) return [];
+  const imported = parseImports(fmMatch[2]);
+  const result = [];
+  for (const name of new Set(names)) {
+    const found = imported.find((i) => i.localName === name);
+    if (!found) continue;
+    if (found.specifier.startsWith("./") || found.specifier.startsWith("../")) {
+      result.push({ localName: name, componentPath: posix.normalize(posix.join(posix.dirname(file), found.specifier)) });
+    } else {
+      result.push({ localName: name, specifier: found.specifier });
+    }
+  }
+  return result;
+}
+
+// Validates a raw insert's caller-supplied `node.imports` and resolves each entry to
+// `{localName, specifier}` relative to `file`. Strict, because each entry becomes a line of
+// code in the page's frontmatter.
+function resolveRawImports(file, imports) {
+  if (!Array.isArray(imports)) return { error: "node.imports must be an array" };
+  const resolved = [];
+  for (const entry of imports) {
+    if (!entry || typeof entry !== "object" || typeof entry.localName !== "string" || !/^[A-Za-z_$][\w$]*$/.test(entry.localName)) {
+      return { error: "each node.imports entry needs a localName that is a plain identifier" };
+    }
+    const hasPath = typeof entry.componentPath === "string";
+    const hasSpecifier = typeof entry.specifier === "string";
+    if (hasPath === hasSpecifier) {
+      return { error: "each node.imports entry needs exactly one of componentPath or specifier" };
+    }
+    if (hasPath) {
+      if (!validPath(entry.componentPath)) return { error: `not a project-relative .astro path: ${entry.componentPath}` };
+      resolved.push({ localName: entry.localName, specifier: importSpecifier(file, entry.componentPath) });
+    } else {
+      if (entry.specifier.length === 0 || /["'\\\r\n]/.test(entry.specifier)) {
+        return { error: "node.imports specifier must be a non-empty string without quotes, backslashes or line breaks" };
+      }
+      resolved.push({ localName: entry.localName, specifier: entry.specifier });
+    }
+  }
+  return { imports: resolved };
 }
 
 // After applyInsertNode builds the final source (`finalSource`), computes insertBlock's inverse
@@ -856,6 +942,8 @@ async function applyMoveNode(file, source, byId, rootId, component) {
   // swallow that newline too, so the old location doesn't leave a blank line behind.
   // Clamped to never cross back into the frontmatter delimiter's own newline (see
   // frontmatterBodyEnd) — same corruption remove-node's trim guards against.
+  //
+  // (The import-pruning gap this comment described is closed: see `removedImports` below.)
   //
   // KNOWN WHITESPACE-FIDELITY GAP (documented, not fixed — same class of gap as
   // applyRemoveNode's inverse, see the comment above that function's own trim/`inverse`

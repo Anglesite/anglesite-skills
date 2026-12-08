@@ -864,6 +864,113 @@ describe("resolveComponentStructure — invertible ops (insertBlock/moveBlock/de
     expect(result.inverse.component.node).toEqual({ kind: "raw", markup: `<p id="gone">b</p>` });
   });
 
+  // #2316: a delete's inverse carries the removed subtree's component imports, and a raw insert
+  // re-adds them — so undo, or the app pasting a cut block, restores a pruned import.
+  describe("component imports on raw inserts (#2316)", () => {
+    const PAGE = `---\nimport Callout from "../components/Callout.astro";\nimport Icon from "@/components/Icon.astro";\n---\n<main><p id="keep">a</p><Callout title="x"><Icon /><p>in</p></Callout></main>\n`;
+
+    async function deleteCallout() {
+      writePage(PAGE);
+      const { byId } = await indexSource(PAGE);
+      const callout = [...byId.values()].find((n) => n.tag === "Callout");
+      return resolveComponentStructure(projectRoot, {
+        op: "deleteBlock",
+        component: { path: "src/pages/index.astro", baseVersion: fileVersion(PAGE), nodeId: callout.id },
+      });
+    }
+
+    it("deleteBlock's inverse lists the removed subtree's imports: relative as componentPath, others verbatim", async () => {
+      const result = await deleteCallout();
+      expect(result.replacement).not.toContain("import Callout");
+      expect(result.replacement).not.toContain("import Icon");
+      expect(result.inverse.component.node.imports).toEqual([
+        { localName: "Callout", componentPath: "src/components/Callout.astro" },
+        { localName: "Icon", specifier: "@/components/Icon.astro" },
+      ]);
+    });
+
+    it("replaying the inverse restores the markup and both pruned imports", async () => {
+      const deleted = await deleteCallout();
+      const afterDelete = deleted.replacement;
+      writePage(afterDelete);
+      const replay = await resolveComponentStructure(projectRoot, {
+        op: deleted.inverse.op,
+        component: { ...deleted.inverse.component, baseVersion: fileVersion(afterDelete) },
+      });
+      expect(replay.refused).toBeUndefined();
+      expect(replay.replacement).toContain(`import Callout from "../components/Callout.astro";`);
+      expect(replay.replacement).toContain(`import Icon from "@/components/Icon.astro";`);
+      expect(replay.replacement).toContain(`<Callout title="x"><Icon /><p>in</p></Callout>`);
+    });
+
+    it("a raw insert into another file computes the specifier relative to that file", async () => {
+      const deleted = await deleteCallout();
+      mkdirSync(join(projectRoot, "src", "pages", "blog"), { recursive: true });
+      const other = `---\n---\n<article></article>\n`;
+      writeFileSync(join(projectRoot, "src", "pages", "blog", "post.astro"), other);
+      const { byId } = await indexSource(other);
+      const article = [...byId.values()].find((n) => n.tag === "article");
+      const result = await resolveComponentStructure(projectRoot, {
+        op: "insertBlock",
+        component: { path: "src/pages/blog/post.astro", baseVersion: fileVersion(other), parentId: article.id, index: 0, node: deleted.inverse.component.node },
+      });
+      expect(result.refused).toBeUndefined();
+      expect(result.replacement).toContain(`import Callout from "../../components/Callout.astro";`);
+      expect(result.replacement).toContain(`<article><Callout title="x">`);
+    });
+
+    it("a raw insert into a file with no frontmatter synthesizes one", async () => {
+      const bare = `<main></main>\n`;
+      writePage(bare);
+      const { byId } = await indexSource(bare);
+      const main = [...byId.values()].find((n) => n.tag === "main");
+      const result = await resolveComponentStructure(projectRoot, {
+        op: "insertBlock",
+        component: {
+          path: "src/pages/index.astro", baseVersion: fileVersion(bare), parentId: main.id, index: 0,
+          node: { kind: "raw", markup: `<Callout />`, imports: [{ localName: "Callout", componentPath: "src/components/Callout.astro" }] },
+        },
+      });
+      expect(result.refused).toBeUndefined();
+      expect(result.replacement.startsWith(`---\nimport Callout from "../components/Callout.astro";\n---\n<main><Callout /></main>`)).toBe(true);
+      expect(result.inverse.op).toBe("deleteBlock");
+    });
+
+    it("an import the page already has is not added twice", async () => {
+      const page = `---\nimport Callout from "../components/Callout.astro";\n---\n<main><Callout /></main>\n`;
+      writePage(page);
+      const { byId } = await indexSource(page);
+      const main = [...byId.values()].find((n) => n.tag === "main");
+      const result = await resolveComponentStructure(projectRoot, {
+        op: "insertBlock",
+        component: {
+          path: "src/pages/index.astro", baseVersion: fileVersion(page), parentId: main.id, index: 1,
+          node: { kind: "raw", markup: `<Callout />`, imports: [{ localName: "Callout", componentPath: "src/components/Callout.astro" }] },
+        },
+      });
+      expect(result.replacement.match(/import Callout/g)).toHaveLength(1);
+    });
+
+    it.each([
+      ["a local name imported from a different file", [{ localName: "Callout", componentPath: "src/components/Other.astro" }], "already imports"],
+      ["an entry with both componentPath and specifier", [{ localName: "X", componentPath: "src/components/X.astro", specifier: "@/X.astro" }], "exactly one"],
+      ["a localName that isn't an identifier", [{ localName: "X; evil()", specifier: "@/X.astro" }], "identifier"],
+      ["a specifier with a quote", [{ localName: "X", specifier: `@/X.astro"; evil()` }], "quotes"],
+      ["a componentPath outside the project", [{ localName: "X", componentPath: "../X.astro" }], "project-relative"],
+    ])("refuses %s", async (_label, imports, message) => {
+      const page = `---\nimport Callout from "../components/Callout.astro";\n---\n<main></main>\n`;
+      writePage(page);
+      const { byId } = await indexSource(page);
+      const main = [...byId.values()].find((n) => n.tag === "main");
+      const result = await resolveComponentStructure(projectRoot, {
+        op: "insertBlock",
+        component: { path: "src/pages/index.astro", baseVersion: fileVersion(page), parentId: main.id, index: 0, node: { kind: "raw", markup: `<p>x</p>`, imports } },
+      });
+      expect(result.refused).toBe(true);
+      expect(result.detail).toContain(message);
+    });
+  });
+
   it("insertBlock's inverse is a deleteBlock targeting the newly created node's post-edit id", async () => {
     const source = `---\n---\n<main></main>\n`;
     writePage(source);
