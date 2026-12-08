@@ -89,7 +89,7 @@ Full ADRs are in `docs/decisions/`.
 
 ## Package managers
 
-The plugin repo uses **pnpm** (pinned via `packageManager` in `package.json`; run `corepack enable` once). Build-script approvals and overrides live in `pnpm-workspace.yaml`. Never commit a root `package-lock.json` — `tests/release.test.ts` fails if one exists.
+The plugin repo uses **pnpm** (pinned via `packageManager` in `package.json`, with corepack's `+sha512` integrity hash; run `corepack enable` once). Bump it with `corepack use pnpm@<version>` so the hash is rewritten too: Anglesite-app's `install-sidecar-deps.sh` refuses a pnpm tarball that doesn't match it. Build-script approvals and overrides live in `pnpm-workspace.yaml`. Never commit a root `package-lock.json` — `tests/release.test.ts` fails if one exists.
 
 The **template stays on npm**: site owners are non-technical and already have npm with Node, so `template/package-lock.json`, skill instructions, and anything run in a scaffolded site use `npm`/`npx`.
 
