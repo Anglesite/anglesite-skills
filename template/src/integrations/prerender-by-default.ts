@@ -52,28 +52,72 @@ const CODE_FENCE =
 /** Page types whose body is prose, not module code, so they can't export. */
 const NO_EXPORTS = /\.(?:md|markdown|mdown|mkdn|mkd|mdwn|mdoc|html?)$/i;
 
-/** Count of unescaped backticks in a line of script. */
-function backticks(line: string): number {
-  return (line.match(/(?<!\\)`/g) ?? []).length;
+/**
+ * Tracks just enough script syntax — quoted strings, comments, and template
+ * literals with nested `${…}` — to tell whether the start of the next line is
+ * top-level code. A backtick inside a string or comment is not a template.
+ * Regex literals aren't tracked.
+ */
+function scriptScanner() {
+  /** Open template literals and `${` expressions, innermost last. */
+  const stack: Array<{ kind: "template" } | { kind: "expr"; depth: number }> = [];
+  let inBlockComment = false;
+  return {
+    /** True when the scanner is in top-level code, outside any literal or comment. */
+    atTopLevel: () => !inBlockComment && stack.length === 0,
+    /** Advance over one line of script (without its newline). */
+    feed(line: string) {
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        const top = stack.at(-1);
+        if (inBlockComment) {
+          if (ch === "*" && line[i + 1] === "/") {
+            inBlockComment = false;
+            i++;
+          }
+        } else if (top?.kind === "template") {
+          if (ch === "\\") i++;
+          else if (ch === "`") stack.pop();
+          else if (ch === "$" && line[i + 1] === "{") {
+            stack.push({ kind: "expr", depth: 0 });
+            i++;
+          }
+        } else if (ch === "/" && line[i + 1] === "/") {
+          return;
+        } else if (ch === "/" && line[i + 1] === "*") {
+          inBlockComment = true;
+          i++;
+        } else if (ch === '"' || ch === "'") {
+          // Quoted strings end at their closing quote or, unterminated, the line.
+          for (i++; i < line.length && line[i] !== ch; i++) if (line[i] === "\\") i++;
+        } else if (ch === "`") {
+          stack.push({ kind: "template" });
+        } else if (top?.kind === "expr") {
+          if (ch === "{") top.depth++;
+          else if (ch === "}" && top.depth-- === 0) stack.pop();
+        }
+      }
+    },
+  };
 }
 
 /**
  * The `---` frontmatter of an `.astro` page, or "" when it has none. A `---`
- * line inside a multi-line template literal doesn't close the frontmatter.
- * Backticks are counted naively, so a lone one in a string or comment can make
- * the scan run off the end; then the first `---` line closes it instead, so
- * the page body is never searched.
+ * line inside a multi-line template literal or block comment doesn't close the
+ * frontmatter; backticks inside strings and comments are ignored. If the scan
+ * still runs off the end (say, a backtick in a regex literal), the first `---`
+ * line closes it instead, so the page body is never searched.
  */
 function astroFrontmatter(source: string): string {
   const lines = source.split(/\r?\n/);
   let start = 0;
   while (start < lines.length && lines[start].trim() === "") start++;
   if (lines[start]?.trim() !== "---") return "";
-  let inTemplate = false;
+  const scanner = scriptScanner();
   let end = start + 1;
   for (; end < lines.length; end++) {
-    if (!inTemplate && lines[end].trim() === "---") break;
-    if (backticks(lines[end]) % 2 === 1) inTemplate = !inTemplate;
+    if (scanner.atTopLevel() && lines[end].trim() === "---") break;
+    scanner.feed(lines[end]);
   }
   if (end === lines.length) {
     const first = lines.findIndex((line, i) => i > start && line.trim() === "---");

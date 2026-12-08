@@ -42,6 +42,8 @@ describe("hasPrerenderExport", () => {
     ["index.astro", "---\nconst hr = `\n---\n`;\nexport const prerender = false;\n---\n<p>{hr}</p>"],
     ["post.mdx", "```inline```\n\nexport const prerender = false;"],
     ["index.astro", "---\nconst tick = \"`\";\nexport const prerender = false;\n---\n<p>x</p>"],
+    ["index.astro", "---\nconst hr = `\n---\n`;\nconst tick = \"`\";\nexport const prerender = false;\n---\n<p/>"],
+    ["index.astro", "---\nconst s = `${`\n---\n`}`;\n/*\n---\n*/\nexport const prerender = false;\n---\n<p/>"],
   ])("detects a real export in %s: %j", (file, source) => {
     expect(hasPrerenderExport(source, file)).toBe(true);
   });
@@ -61,6 +63,8 @@ describe("hasPrerenderExport", () => {
     ["docs.astro", "---\nconst tick = \"`\";\n---\n<pre>\nexport const prerender = false;\n</pre>"],
     ["docs.astro", "---\n// wrap it in `\nconst a = 1;\n---\n<pre>\nexport { prerender };\n</pre>"],
     ["post.mdx", "Do this; export { prerender } in your page."],
+    ["docs.astro", "---\nconst tick = \"`\";\n---\n<p>use <code>x`</code></p>\n<pre>\nexport const prerender = false;\n</pre>\n---\n"],
+    ["docs.astro", "---\nconst a = '`'; /* ` */\n---\n<p>`</p>\n<pre>\nexport { prerender };\n</pre>\n---\n"],
   ])("ignores a code sample in %s: %j", (file, source) => {
     expect(hasPrerenderExport(source, file)).toBe(false);
   });
