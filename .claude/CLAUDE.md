@@ -2,7 +2,7 @@
 
 Anglesite is a Claude plugin that scaffolds and manages websites for small businesses. It works with Claude Cowork (non-technical site owners, GUI) and Claude Code (developers, CLI). It generates Astro + Keystatic sites deployed to Cloudflare Workers (Static Assets, via the `@astrojs/cloudflare` adapter).
 
-**Version:** 1.14.0
+**Version:** 1.15.0
 
 > Don't hand-edit or remove that line: `bin/release.ts` rewrites it on every bump and **throws** if it's missing, and `tests/release.test.ts` asserts it matches `package.json`.
 
@@ -31,7 +31,7 @@ Two levels of agent instructions exist — do not confuse them:
 | Tool | Purpose |
 |---|---|
 | `add_annotation` / `list_annotations` / `resolve_annotation` | Pin, list, and resolve feedback notes anchored to page elements |
-| `apply_edit` | Patch source from an `ElementInfo` selector or a `component` payload. Closed op enum: `replace-text`, `replace-attr`, `replace-image-src`, `edit-style`, `apply-instruction`, the Component Editor ops, and the WYSIWYG block-editor ops `insertBlock`/`moveBlock`/`deleteBlock`/`setProp`/`editText`/`setDesignToken` — every block-editor op returns a computed `inverse` for host-side undo. Supports `dry_run`; responses are `edit-applied` / `edit-failed` (`server/apply-edit-schema.mjs`, `apply-edit-dispatcher.mjs`) |
+| `apply_edit` | Patch source from an `ElementInfo` selector or a `component` payload. Closed op enum: `replace-text`, `replace-attr`, `replace-image-src`, `edit-style`, `apply-instruction`, the Component Editor ops, and the WYSIWYG block-editor ops `insertBlock`/`moveBlock`/`deleteBlock`/`duplicateBlock`/`setProp`/`editText`/`setDesignToken` — every block-editor op returns a computed `inverse` for host-side undo. Supports `dry_run`; responses are `edit-applied` / `edit-failed` (`server/apply-edit-schema.mjs`, `apply-edit-dispatcher.mjs`) |
 | `get_page_model` | Parse a page `.astro` file into a block-annotated template tree — `get_component_model`'s shape plus a `block` descriptor on nodes that resolve against `blocks.manifest.json` |
 | `get_file_version` | Return `{path, version}` — the content hash `apply_edit` checks `component.baseVersion` against — for files with no model tool (e.g. `src/styles/global.css` for `setDesignToken`). Project-confined, never returns content |
 | `undo_edit` | Revert the last applied edit via the `anglesite/edits` history branch |
@@ -44,7 +44,7 @@ Two levels of agent instructions exist — do not confuse them:
 
 **Typed content.** `server/content-types.mjs` is a mirror of the app's `ContentTypeRegistry.swift` — the Swift file is the source of truth. Change it there first, then mirror the change here.
 
-**Block manifest.** `blocks.manifest.json` (project root) registers Astro components and custom elements that the WYSIWYG block editor can insert, move, and edit (via `insertBlock`, `moveBlock`, `deleteBlock`, `setProp`, `editText`, `setDesignToken` ops in `apply_edit`). The file is optional — absence means no registered blocks. See `server/block-manifest-schema.mjs` for the source of truth on structure, validation, and prop-editor kinds.
+**Block manifest.** `blocks.manifest.json` (project root) registers Astro components and custom elements that the WYSIWYG block editor can insert, move, and edit (via `insertBlock`, `moveBlock`, `deleteBlock`, `duplicateBlock`, `setProp`, `editText`, `setDesignToken` ops in `apply_edit`). The file is optional — absence means no registered blocks. See `server/block-manifest-schema.mjs` for the source of truth on structure, validation, and prop-editor kinds.
 
 ## Skills reference
 
