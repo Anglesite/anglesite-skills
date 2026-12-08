@@ -26,6 +26,31 @@ describe("blockManifestSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it("accepts the media file editors (audio, video, captions)", () => {
+    const result = blockManifestSchema.safeParse({
+      schemaVersion: "anglesite-block-manifest/1",
+      modules: [
+        {
+          path: "src/components/VideoPlayer.astro",
+          export: "VideoPlayer",
+          name: "Video Player",
+          propEditors: [
+            { prop: "src", editor: "video" },
+            { prop: "poster", editor: "image" },
+            { prop: "captions", editor: "captions" },
+          ],
+        },
+        {
+          path: "src/components/AudioPlayer.astro",
+          export: "AudioPlayer",
+          name: "Audio Player",
+          propEditors: [{ prop: "src", editor: "audio" }],
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
+  });
+
   it("rejects an unknown propEditor kind", () => {
     const result = blockManifestSchema.safeParse({
       schemaVersion: "anglesite-block-manifest/1",

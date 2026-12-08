@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-export const propEditorKinds = ["text", "richtext", "image", "boolean", "number", "select", "color", "array"];
+// `audio`, `video` and `captions` (Anglesite/Anglesite#2366): a file the owner chooses for a media
+// block, which the app copies into the site — the same "the owner never types a path" posture as
+// `image`. Captions are WebVTT files.
+export const propEditorKinds = ["text", "richtext", "image", "audio", "video", "captions", "boolean", "number", "select", "color", "array"];
 
 const blockManifestModuleSchema = z.object({
   path: z.string().describe("Project-relative component path, e.g. src/components/Hcard.astro"),
