@@ -17,9 +17,9 @@
  * - A page that exports `prerender` in any form (`export const prerender =
  *   false`, a typed or `let` declaration, an env-driven value, or
  *   `export { prerender }`) is left alone, so Astro's own evaluation wins.
- *   Only the page's code is searched: an `.astro` page's frontmatter, an
- *   `.mdx` page outside fenced code blocks, and the whole of a `.js`/`.ts`
- *   endpoint. Markdown (`.md`, `.mdoc`) and `.html` pages can't export, so a
+ *   Only the page's code is checked: an `.astro` page's frontmatter, parsed
+ *   with Astro's compiler (so a commented-out export doesn't count), an `.mdx`
+ *   page outside fenced code blocks, and the whole of a `.js`/`.ts` endpoint. Markdown (`.md`, `.mdoc`) and `.html` pages can't export, so a
  *   code sample in their body never opts the page out of prerendering.
  * - A page whose source can't be read fails the build instead of being
  *   silently prerendered.
@@ -30,6 +30,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { parse } from "@astrojs/compiler-rs";
 import type { AstroIntegration } from "astro";
 
 /** `export const|let|var prerender …` (any type annotation or initializer). */
@@ -52,83 +53,34 @@ const CODE_FENCE =
 /** Page types whose body is prose, not module code, so they can't export. */
 const NO_EXPORTS = /\.(?:md|markdown|mdown|mkdn|mkd|mdwn|mdoc|html?)$/i;
 
-/**
- * Tracks just enough script syntax — quoted strings, comments, and template
- * literals with nested `${…}` — to tell whether the start of the next line is
- * top-level code. A backtick inside a string or comment is not a template.
- * Regex literals aren't tracked.
- */
-function scriptScanner() {
-  /** Open template literals and `${` expressions, innermost last. */
-  const stack: Array<{ kind: "template" } | { kind: "expr"; depth: number }> = [];
-  let inBlockComment = false;
-  return {
-    /** True when the scanner is in top-level code, outside any literal or comment. */
-    atTopLevel: () => !inBlockComment && stack.length === 0,
-    /** Advance over one line of script (without its newline). */
-    feed(line: string) {
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        const top = stack.at(-1);
-        if (inBlockComment) {
-          if (ch === "*" && line[i + 1] === "/") {
-            inBlockComment = false;
-            i++;
-          }
-        } else if (top?.kind === "template") {
-          if (ch === "\\") i++;
-          else if (ch === "`") stack.pop();
-          else if (ch === "$" && line[i + 1] === "{") {
-            stack.push({ kind: "expr", depth: 0 });
-            i++;
-          }
-        } else if (ch === "/" && line[i + 1] === "/") {
-          return;
-        } else if (ch === "/" && line[i + 1] === "*") {
-          inBlockComment = true;
-          i++;
-        } else if (ch === '"' || ch === "'") {
-          // Quoted strings end at their closing quote or, unterminated, the line.
-          for (i++; i < line.length && line[i] !== ch; i++) if (line[i] === "\\") i++;
-        } else if (ch === "`") {
-          stack.push({ kind: "template" });
-        } else if (top?.kind === "expr") {
-          if (ch === "{") top.depth++;
-          else if (ch === "}" && top.depth-- === 0) stack.pop();
-        }
-      }
-    },
-  };
+/** The subset of an ESTree node this module reads. */
+interface EstreeNode {
+  type: string;
+  declaration?: { declarations?: Array<{ id?: { type: string; name?: string } }> } | null;
+  specifiers?: Array<{ exported?: { name?: string; value?: string } }>;
 }
 
 /**
- * The `---` frontmatter of an `.astro` page, or "" when it has none. A `---`
- * line inside a multi-line template literal or block comment doesn't close the
- * frontmatter; backticks inside strings and comments are ignored. If the scan
- * still runs off the end (say, a backtick in a regex literal), the first `---`
- * line closes it instead, so the page body is never searched.
+ * True when an `.astro` page's frontmatter exports `prerender`. Astro's own
+ * compiler parses the frontmatter, so its end is found exactly as Astro finds
+ * it, and strings, comments, template and regex literals can't fool the check.
  */
-function astroFrontmatter(source: string): string {
-  const lines = source.split(/\r?\n/);
-  let start = 0;
-  while (start < lines.length && lines[start].trim() === "") start++;
-  if (lines[start]?.trim() !== "---") return "";
-  const scanner = scriptScanner();
-  let end = start + 1;
-  for (; end < lines.length; end++) {
-    if (scanner.atTopLevel() && lines[end].trim() === "---") break;
-    scanner.feed(lines[end]);
-  }
-  if (end === lines.length) {
-    const first = lines.findIndex((line, i) => i > start && line.trim() === "---");
-    if (first !== -1) end = first;
-  }
-  return lines.slice(start + 1, end).join("\n");
+function astroExportsPrerender(source: string): boolean {
+  const body: EstreeNode[] = parse(source).ast.frontmatter?.program?.body ?? [];
+  return body.some(
+    (node) =>
+      node.type === "ExportNamedDeclaration" &&
+      (node.declaration?.declarations?.some(
+        (d) => d.id?.type === "Identifier" && d.id.name === "prerender",
+      ) ||
+        node.specifiers?.some(
+          (s) => (s.exported?.name ?? s.exported?.value) === "prerender",
+        )),
+  );
 }
 
-/** The part of a page's source that can hold module exports. */
+/** The part of a non-Astro page's source that can hold module exports. */
 function exportScope(source: string, file: string): string {
-  if (/\.astro$/i.test(file)) return astroFrontmatter(source);
   if (/\.mdx$/i.test(file)) return source.replace(CODE_FENCE, "");
   if (NO_EXPORTS.test(file)) return "";
   return source;
@@ -136,10 +88,12 @@ function exportScope(source: string, file: string): string {
 
 /**
  * True when a page declares its own `prerender` export in any form.
- * `file` picks which part of `source` is code (see {@link exportScope});
- * it defaults to a script, where the whole source is searched.
+ * `file` picks how `source` is read: an `.astro` page's frontmatter is parsed,
+ * other pages are searched within {@link exportScope}. It defaults to a
+ * script, where the whole source is searched.
  */
 export function hasPrerenderExport(source: string, file = "page.ts"): boolean {
+  if (/\.astro$/i.test(file)) return astroExportsPrerender(source);
   const code = exportScope(source, file);
   const list = /\.mdx$/i.test(file) ? LINE_LIST_EXPORT : LIST_EXPORT;
   return DECLARED_EXPORT.test(code) || list.test(code);
