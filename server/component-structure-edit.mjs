@@ -511,19 +511,12 @@ function applyRemoveNode(file, source, byId, rootId, component) {
   // #2316), and a raw insert re-adds them, so undoing the delete of a component's last usage
   // restores its import too.
   //
-  // KNOWN WHITESPACE-FIDELITY GAP (documented, not fixed — out of scope for this slice, same as
-  // the import-pruning gap above): `inverse.component.node.markup` below is captured from
-  // `span[0]`/`span[1]` only — the node's OWN exact text, not the leading indentation/newline
-  // that the trim below (`start`..`span[0]`) is about to strip from the surrounding document.
-  // Re-inserting that raw markup via insertBlock therefore restores the right node at the right
-  // parent/index, but NOT the original line break + indentation around it — e.g. removing
-  // `\n  <p id="gone">b</p>` from a multi-line, indented `<main>` and reinserting via this
-  // inverse lands the reinserted `<p>` immediately after its sibling with no newline/indent in
-  // between (structurally correct, not byte-identical to the pre-delete source). Fixing this
-  // would mean capturing and re-splicing the stripped whitespace too, which `insertBlock`'s
-  // insertion-offset logic (anchored to sibling spans, not to "was there whitespace here
-  // before") doesn't currently support. Task 8's golden round-trip tests should account for this
-  // rather than assert byte-identical restoration.
+  // Whitespace fidelity (#2362): `inverse.component.node.markup` below is the node's OWN text
+  // (`span[0]`..`span[1]`), not the newline + indentation the trim below strips. Replaying it
+  // still restores the original bytes on one-per-line markup, because insertBlock lays a node
+  // out to match its siblings (`layoutInsert`): own line, same indentation, or one step deeper
+  // in a now-childless parent. Inline markup restores byte-for-byte too. What is NOT restored is
+  // layout the siblings don't show, e.g. a blank line above the removed node.
   const removedComponentNames = collectComponentTags(byId, nodeId);
   // The removed subtree's component imports ride along on the inverse (#2316), so replaying it
   // — an undo, or the app pasting a cut block, possibly into another page — can put back an
@@ -540,9 +533,9 @@ function applyRemoveNode(file, source, byId, rootId, component) {
   // Trim a single leading run of horizontal whitespace back to (but not past) a preceding
   // newline, then swallow that newline too — mirrors remove-style-property's cleanup so
   // removing a node doesn't leave a blank line in its place. Clamped to never cross back
-  // into the frontmatter delimiter's own newline (see frontmatterBodyEnd). NOTE: this
-  // trimmed whitespace is NOT captured by `inverse` above — see the comment there for the
-  // resulting fidelity gap.
+  // into the frontmatter delimiter's own newline (see frontmatterBodyEnd). This trimmed
+  // whitespace is not in `inverse`; insertBlock's `layoutInsert` re-creates it on replay
+  // (see the comment above `inverse`).
   let start = span[0];
   while (start > 0 && (source[start - 1] === " " || source[start - 1] === "\t")) start--;
   if (start > 0 && source[start - 1] === "\n") start--;
@@ -639,33 +632,92 @@ function childlessInsertionPoint(parent, rootId, spans, source) {
 //
 // Returns null when no insertion point could be resolved.
 export function resolveInsertionOffset(byId, rootId, spans, source, parent, index, excludeChildId) {
+  return resolveInsertionPoint(byId, rootId, spans, source, parent, index, excludeChildId)?.at ?? null;
+}
+
+// Same resolution as `resolveInsertionOffset`, plus which edge of which sibling the offset is
+// anchored to, so `layoutInsert` can match the siblings' line layout (#2362). `edge` is "after"
+// (appended after `anchorStart`'s sibling, at its span end), "before" (at the sibling's span
+// start) or "childless" (no resolvable sibling). Returns null when no point resolves.
+function resolveInsertionPoint(byId, rootId, spans, source, parent, index, excludeChildId) {
   const children = parent.childIds.filter((id) => id !== excludeChildId).map((id) => byId.get(id));
-  if (children.length === 0) {
-    return childlessInsertionPoint(parent, rootId, spans, source);
-  }
+  const childless = () => {
+    const at = childlessInsertionPoint(parent, rootId, spans, source);
+    if (at == null) return null;
+    const grandparent = parent.parentId == null ? null : byId.get(parent.parentId);
+    return {
+      at,
+      edge: "childless",
+      anchorStart: null,
+      parentStart: parent.id === rootId ? null : spans.get(parent.id)?.[0] ?? null,
+      grandparentStart: grandparent && grandparent.id !== rootId ? spans.get(grandparent.id)?.[0] ?? null : null,
+    };
+  };
+  if (children.length === 0) return childless();
   const clampedIndex = Math.max(0, Math.min(index, children.length));
-  let insertAt = null;
   if (clampedIndex === children.length) {
-    for (let i = children.length - 1; i >= 0 && insertAt == null; i--) {
+    for (let i = children.length - 1; i >= 0; i--) {
       const span = spans.get(children[i].id);
-      if (span) insertAt = span[1];
+      if (span) return { at: span[1], edge: "after", anchorStart: span[0] };
     }
   } else {
-    for (let i = clampedIndex; i < children.length && insertAt == null; i++) {
+    for (let i = clampedIndex; i < children.length; i++) {
       const span = spans.get(children[i].id);
-      if (span) insertAt = span[0];
+      if (span) return { at: span[0], edge: "before", anchorStart: span[0] };
     }
-    if (insertAt == null) {
-      for (let i = clampedIndex - 1; i >= 0 && insertAt == null; i--) {
-        const span = spans.get(children[i].id);
-        if (span) insertAt = span[1];
-      }
+    for (let i = clampedIndex - 1; i >= 0; i--) {
+      const span = spans.get(children[i].id);
+      if (span) return { at: span[1], edge: "after", anchorStart: span[0] };
     }
   }
-  if (insertAt == null) {
-    insertAt = childlessInsertionPoint(parent, rootId, spans, source);
+  return childless();
+}
+
+// The indentation in front of `offset` when only spaces/tabs separate it from a preceding
+// newline — i.e. the thing at `offset` starts its own line. `null` otherwise (inline layout, or
+// the very start of the file).
+function ownLineIndent(source, offset) {
+  let i = offset;
+  while (i > 0 && (source[i - 1] === " " || source[i - 1] === "\t")) i--;
+  return i > 0 && source[i - 1] === "\n" ? source.slice(i, offset) : null;
+}
+
+// Wraps `markup` for insertion at `point` so it follows the parent's existing layout (#2362):
+// when the anchor sibling sits on its own line, the new node gets its own line at the same
+// indentation; a childless parent whose open and close tags each start their own line gets
+// the child on its own line one step deeper; inline layouts stay inline. `offset` is where the
+// node's own markup starts inside `text`; `at`, when present, overrides `point.at` as the place
+// to insert `text`.
+//
+// The wrapping is exactly what remove-node's leading-whitespace trim strips back out, so an
+// insert's deleteBlock inverse — and a delete's raw insertBlock inverse — now restore the
+// original bytes on one-per-line markup, closing most of the whitespace-fidelity gap
+// documented in applyRemoveNode/applyMoveNode.
+function layoutInsert(source, point, markup) {
+  if (point.edge === "after") {
+    const indent = ownLineIndent(source, point.anchorStart);
+    if (indent !== null) return { text: `\n${indent}${markup}`, offset: 1 + indent.length };
+  } else if (point.edge === "before") {
+    const indent = ownLineIndent(source, point.anchorStart);
+    if (indent !== null) return { text: `${markup}\n${indent}`, offset: 0 };
+  } else if (point.edge === "childless" && point.parentStart != null) {
+    // A childless parent whose open and close tags each start their own line: the child goes
+    // on its own line between them, one indentation step deeper. The step is the parent's
+    // own step from ITS parent (two spaces when that can't be told), e.g. `<main>` at 0 and
+    // `<section>` at 2 put the section's child at 4.
+    const closeIndent = ownLineIndent(source, point.at);
+    const parentIndent = ownLineIndent(source, point.parentStart);
+    if (closeIndent !== null && parentIndent !== null && closeIndent === parentIndent) {
+      const grandIndent = point.grandparentStart != null ? ownLineIndent(source, point.grandparentStart) : "";
+      const step = grandIndent !== null && parentIndent.startsWith(grandIndent) && parentIndent.length > grandIndent.length
+        ? parentIndent.slice(grandIndent.length)
+        : "  ";
+      const childIndent = parentIndent + step;
+      // Insert at the start of the close tag's line, so the new line sits above it.
+      return { text: `${childIndent}${markup}\n`, offset: childIndent.length, at: point.at - closeIndent.length };
+    }
   }
-  return insertAt;
+  return { text: markup, offset: 0 };
 }
 
 function applyInsertNode(file, source, byId, rootId, component) {
@@ -713,13 +765,16 @@ function applyInsertNode(file, source, byId, rootId, component) {
     );
   }
 
-  const insertAt = resolveInsertionOffset(byId, rootId, spans, source, parent, index, undefined);
-  if (insertAt == null) {
+  const point = resolveInsertionPoint(byId, rootId, spans, source, parent, index, undefined);
+  if (point == null) {
     return refuse("no-match", "could not resolve an insertion point for the given parent/index");
   }
 
-  const markup = buildMarkup(nodeSpec);
-  const withNode = source.slice(0, insertAt) + markup + source.slice(insertAt);
+  const laidOut = layoutInsert(source, point, buildMarkup(nodeSpec));
+  const at = laidOut.at ?? point.at;
+  const withNode = source.slice(0, at) + laidOut.text + source.slice(at);
+  // Where the node's own markup starts — what computeInsertInverse matches span starts against.
+  const insertAt = at + laidOut.offset;
 
   const imports = nodeSpec.kind === "component"
     ? [{ localName: nodeSpec.tag, specifier: importSpecifier(file, nodeSpec.componentPath) }]
@@ -930,12 +985,17 @@ async function applyMoveNode(file, source, byId, rootId, component) {
   // Resolve the destination offset on the ORIGINAL source, excluding the moving node from
   // `newParent`'s own children list (it may already be one of them, when reordering siblings
   // in place — see the file-level comment above `resolveInsertionOffset`).
-  const insertAt = resolveInsertionOffset(byId, rootId, spans, source, newParent, newIndex, nodeId);
-  if (insertAt == null) {
+  const point = resolveInsertionPoint(byId, rootId, spans, source, newParent, newIndex, nodeId);
+  if (point == null) {
     return refuse("no-match", "could not resolve an insertion point for the given newParentId/newIndex");
   }
-
-  const nodeText = source.slice(nodeSpan[0], nodeSpan[1]);
+  // The node's own text, laid out for its destination (#2362): on its own line at the
+  // destination siblings' indentation when they are one per line. `nodeOffset` is where the
+  // node itself starts inside `nodeText`.
+  const laidOut = layoutInsert(source, point, source.slice(nodeSpan[0], nodeSpan[1]));
+  const insertAt = laidOut.at ?? point.at;
+  const nodeText = laidOut.text;
+  const nodeOffset = laidOut.offset;
 
   // Same whitespace/newline cleanup remove-node uses at the node's old location: trim a
   // leading run of horizontal whitespace back to (but not past) a preceding newline, then
@@ -945,18 +1005,11 @@ async function applyMoveNode(file, source, byId, rootId, component) {
   //
   // (The import-pruning gap this comment described is closed: see `removedImports` below.)
   //
-  // KNOWN WHITESPACE-FIDELITY GAP (documented, not fixed — same class of gap as
-  // applyRemoveNode's inverse, see the comment above that function's own trim/`inverse`
-  // construction): `nodeText` (captured above, from `nodeSpan[0]`/`nodeSpan[1]`) is the node's
-  // OWN exact text only — it does NOT include the leading indentation/newline this trim is
-  // about to strip from the node's OLD location. moveBlock's own computed inverse is itself
-  // another `moveBlock` op (see below), which on re-invocation resolves its destination offset
-  // via the same `resolveInsertionOffset` sibling-anchored logic this call already used — that
-  // lands the node correctly (right parent, right index) but without reproducing the original
-  // line break + indentation around it, so a multi-line, indented move-then-move-back round trip
-  // is structurally correct, not necessarily byte-identical to the pre-move source. Task 8's
-  // golden round-trip tests should account for this rather than assert byte-identical
-  // restoration.
+  // Whitespace fidelity (#2362): the trim below strips the node's old newline + indentation,
+  // and `layoutInsert` (above) gives it the destination's layout. moveBlock's inverse is
+  // another moveBlock, which does the same in reverse, so a move-then-move-back on
+  // one-per-line markup restores the original bytes. Layout the siblings don't show (e.g. a
+  // blank line above the node) is not restored.
   let removeStart = nodeSpan[0];
   while (removeStart > 0 && (source[removeStart - 1] === " " || source[removeStart - 1] === "\t")) removeStart--;
   if (removeStart > 0 && source[removeStart - 1] === "\n") removeStart--;
@@ -985,7 +1038,7 @@ async function applyMoveNode(file, source, byId, rootId, component) {
   // offset, so it can never itself land inside the removed range or after removeEnd).
   const originalParent = byId.get(node.parentId);
   const originalIndex = originalParent.childIds.indexOf(nodeId);
-  const movedNodeOffsetInFinal = movingBeforeRemoval ? insertAt : removeStart + (insertAt - removeEnd);
+  const movedNodeOffsetInFinal = (movingBeforeRemoval ? insertAt : removeStart + (insertAt - removeEnd)) + nodeOffset;
   let originParentOffsetInFinal; // null sentinel means "the fragment root — reuse newRootId directly"
   if (originalParent.id === rootId) {
     // The fragment root has no lexical span to re-locate (resolveAllSpans never spans it) but

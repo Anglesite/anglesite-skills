@@ -82,13 +82,9 @@ describe("op round trips", () => {
   // name on reinsertion) is out of scope for this slice.
   it.todo("deleteBlock/insertBlock round-trips import pruning when the block was the import's sole use");
 
-  // The three ops below (insertBlock/deleteBlock/moveBlock) use single-line, condensed markup —
-  // no newlines/indentation between the target node and its siblings — deliberately mirroring
-  // the fixtures already proven in tests/component-structure-edit.test.ts's "invertible ops"
-  // suite. Those inverses restore the correct NODE/PARENT/INDEX but do NOT restore surrounding
-  // whitespace on multi-line, indented markup (see the "KNOWN WHITESPACE-FIDELITY GAP" comments
-  // in server/component-structure-edit.mjs at the trim/reinsert sites) — condensed fixtures keep
-  // these assertions about real invertibility rather than about that documented, out-of-scope gap.
+  // The three ops below (insertBlock/deleteBlock/moveBlock) use single-line, condensed markup,
+  // mirroring tests/component-structure-edit.test.ts's "invertible ops" suite. Byte-for-byte
+  // round trips on multi-line, indented markup are covered in tests/minimal-diff.test.ts (#2362).
 
   it("insertBlock round-trips a newly inserted node back out of the tree", async () => {
     const source = `---\n---\n<main></main>\n`;
