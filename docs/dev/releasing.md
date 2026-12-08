@@ -7,7 +7,7 @@ Versions must stay in sync across three files:
 - `.claude-plugin/plugin.json`
 - `template/package.json`
 
-Use `bin/release.ts` (`pnpm tsx bin/release.ts patch`) to bump all at once. It also bumps the version recorded in `template/package-lock.json` (otherwise the next `npm install` in the template rewrites it), then commits the bump on a `release/v<version>` branch cut from `origin/main`, pushes it, and opens a PR (needs `gh`). **Merging that PR publishes the release**: `release.yml` sees the version change on `main`, tags the merge commit `v<version>`, and creates the GitHub release. Don't push to `main` or push tags by hand. It skips npm lockfiles that don't exist, and `tests/release.test.ts` asserts each one present matches its `package.json`. The root `pnpm-lock.yaml` doesn't record the package's own version, so it needs no bump.
+Use `bin/release.ts` (`pnpm tsx bin/release.ts patch`) to bump all at once. It also bumps the version recorded in `template/package-lock.json` (otherwise the next `npm install` in the template rewrites it), then commits the bump on a `release/v<version>` branch cut from `origin/main`, pushes it, opens a PR (needs `gh`), then switches back to your branch and deletes the local release branch. **Merging that PR publishes the release**: `release.yml` sees the version change on `main`, tags the merge commit `v<version>`, and creates the GitHub release. Don't push to `main` or push tags by hand. It skips npm lockfiles that don't exist, and `tests/release.test.ts` asserts each one present matches its `package.json`. The root `pnpm-lock.yaml` doesn't record the package's own version, so it needs no bump.
 
 ## CI/CD
 

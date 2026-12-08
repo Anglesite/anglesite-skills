@@ -117,6 +117,7 @@ if (isDirectRun) {
   }
   run("git fetch origin main");
   const startRef = run("git rev-parse --abbrev-ref HEAD");
+  const startSha = run("git rev-parse HEAD");
 
   // Determine current version from the source of truth (as of origin/main)
   const current = JSON.parse(run("git show origin/main:package.json")).version as string;
@@ -184,5 +185,10 @@ if (isDirectRun) {
     );
   }
 
-  run(`git switch ${startRef}`);
+  // Return to where we started and drop the local release branch: it lives on
+  // origin until the PR merges, so nothing is lost. -D, not -d, because the
+  // branch isn't merged into the starting branch yet.
+  run(startRef === "HEAD" ? `git switch --detach ${startSha}` : `git switch ${startRef}`);
+  run(`git branch -D ${branch}`);
+  console.log(`Removed local branch ${branch} (it stays on origin until the PR merges)`);
 }
