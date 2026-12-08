@@ -61,6 +61,7 @@ export const editOps = [
   "moveBlock",
   "deleteBlock",
   "setProp",
+  "duplicateBlock",
   "editText",
   "setDesignToken",
   "set-props-interface",
@@ -84,10 +85,11 @@ export const COMPONENT_STYLE_OPS = new Set([
  *  remove-node/set-attr dispatch (see `resolveComponentStructure` in
  *  component-structure-edit.mjs) — the WYSIWYG ops-protocol vocabulary (spec
  *  2026-08-03-modern-wysiwyg-editor-design.md §3.2) targeting the exact same span-resolution
- *  machinery, now with a computed inverse attached. */
+ *  machinery, now with a computed inverse attached. `duplicateBlock` has no Component Editor
+ *  twin: it copies an existing node's whole subtree (by `nodeId`) in again as its next sibling. */
 export const COMPONENT_STRUCTURE_OPS = new Set([
   "insert-node", "move-node", "remove-node", "set-attr",
-  "insertBlock", "moveBlock", "deleteBlock", "setProp",
+  "insertBlock", "moveBlock", "deleteBlock", "setProp", "duplicateBlock",
 ]);
 
 /** The subset of `editOps` that codegen/replace a component's frontmatter or client-script
@@ -145,7 +147,7 @@ export const componentEditSchema = z.object({
     .array(z.object({ property: z.string(), value: z.string() }))
     .optional()
     .describe("Initial declarations for add-style-rule"),
-  nodeId: z.string().optional().describe("Identifies an existing template node by its get_component_model id. Required for set-attr, remove-node, move-node's source node."),
+  nodeId: z.string().optional().describe("Identifies an existing template node by its get_component_model id. Required for set-attr, remove-node, move-node's source node, and duplicateBlock's original."),
   name: z.string().optional().describe("Attribute name for set-attr"),
   parentId: z.string().optional().describe("Parent node id for insert-node (the fragment root's id for a top-level insert)"),
   index: z.number().int().optional().describe("Child index to insert at, for insert-node"),
@@ -217,12 +219,12 @@ export const applyEditInputShape = {
   component: componentEditSchema
     .optional()
     .describe(
-      "Structured payload for every op that targets a component/page template or its scoped style rather than a page element via `selector`: set-style-property/remove-style-property/add-style-rule/set-rule-selector (component-style ops), insert-node/move-node/remove-node/set-attr and their WYSIWYG block-editor aliases insertBlock/moveBlock/deleteBlock/setProp (component-structure ops — see node/parentId/index/nodeId/newParentId/newIndex/name/value/manifestBlock), editText (rich-text run editing via textNodeId/runs), setDesignToken (global CSS custom-property editing via token/tokenValue), set-props-interface/set-script-zone (component-frontmatter ops), and extract-component (nodeId + newName)",
+      "Structured payload for every op that targets a component/page template or its scoped style rather than a page element via `selector`: set-style-property/remove-style-property/add-style-rule/set-rule-selector (component-style ops), insert-node/move-node/remove-node/set-attr and their WYSIWYG block-editor aliases insertBlock/moveBlock/deleteBlock/setProp/duplicateBlock (component-structure ops — see node/parentId/index/nodeId/newParentId/newIndex/name/value/manifestBlock), editText (rich-text run editing via textNodeId/runs), setDesignToken (global CSS custom-property editing via token/tokenValue), set-props-interface/set-script-zone (component-frontmatter ops), and extract-component (nodeId + newName)",
     ),
   op: z
     .enum(editOps)
     .describe(
-      "Edit operation: replace-text (innerText), replace-attr (value is {name, value}), replace-image-src (value is {filename, mimeType, dataURL}), insert-image (value is {filename, mimeType, dataURL, alt?}; inserts a brand-new <img> into the page identified by path — no selector, no existing image required), edit-style (value is {property, value}; merges a rule into the owning component's scoped <style>), apply-instruction (reserved: sent only by the Anglesite-app Foundation Models chat path; always returns edit-failed/needs-agent — do not use from external callers), set-style-property/remove-style-property/add-style-rule/set-rule-selector (component-style ops), insert-node/move-node/remove-node/set-attr (component-structure ops), set-props-interface/set-script-zone (component-frontmatter ops), extract-component (nodeId + newName — writes a new src/components/<newName>.astro from the selected subtree, hoists obvious literal props, and replaces the selection in the source file with an instance + import — see componentEditSchema), and the WYSIWYG block-editor ops (same component-structure/text/style-token machinery, protocol-facing vocabulary, each returning a computed `inverse` for host-side undo): insertBlock (component.node or component.manifestBlock + parentId/index — insert a new element/component/slot/raw-markup node, or a blocks.manifest.json-registered block, as a child), moveBlock (component.nodeId + newParentId/newIndex — reparent/reorder an existing node), deleteBlock (component.nodeId — remove a node and its subtree), setProp (component.nodeId/name/value — set or, with value null, remove an attribute), editText (component.textNodeId/runs — replace an element/component/slot's inner content with re-serialized rich-text runs), setDesignToken (component.token/tokenValue — edit a global CSS custom property)",
+      "Edit operation: replace-text (innerText), replace-attr (value is {name, value}), replace-image-src (value is {filename, mimeType, dataURL}), insert-image (value is {filename, mimeType, dataURL, alt?}; inserts a brand-new <img> into the page identified by path — no selector, no existing image required), edit-style (value is {property, value}; merges a rule into the owning component's scoped <style>), apply-instruction (reserved: sent only by the Anglesite-app Foundation Models chat path; always returns edit-failed/needs-agent — do not use from external callers), set-style-property/remove-style-property/add-style-rule/set-rule-selector (component-style ops), insert-node/move-node/remove-node/set-attr (component-structure ops), set-props-interface/set-script-zone (component-frontmatter ops), extract-component (nodeId + newName — writes a new src/components/<newName>.astro from the selected subtree, hoists obvious literal props, and replaces the selection in the source file with an instance + import — see componentEditSchema), and the WYSIWYG block-editor ops (same component-structure/text/style-token machinery, protocol-facing vocabulary, each returning a computed `inverse` for host-side undo): insertBlock (component.node or component.manifestBlock + parentId/index — insert a new element/component/slot/raw-markup node, or a blocks.manifest.json-registered block, as a child), moveBlock (component.nodeId + newParentId/newIndex — reparent/reorder an existing node), deleteBlock (component.nodeId — remove a node and its subtree), duplicateBlock (component.nodeId — copy a node and its whole subtree in again as its next sibling; the inverse is a deleteBlock of the copy), setProp (component.nodeId/name/value — set or, with value null, remove an attribute), editText (component.textNodeId/runs — replace an element/component/slot's inner content with re-serialized rich-text runs), setDesignToken (component.token/tokenValue — edit a global CSS custom property)",
     ),
   value: z
     .unknown()
