@@ -1,7 +1,7 @@
 // `editText` — rich-text run editing for .astro template elements (WYSIWYG in-canvas text
 // editing). Replaces an element's inner content with re-serialized "honest" inline HTML:
-// strong/em/code/a href, nested in a fixed order so round-tripping the same runs is
-// byte-identical. Deliberately does NOT touch Markdoc/markdown content-collection body text
+// strong/em/code/a href. The element's own line layout and the content's mark nesting order
+// are kept, so writing back the runs a page holds is byte-identical (#2362). Deliberately does NOT touch Markdoc/markdown content-collection body text
 // (src/content/**/*.mdoc) — no markdown AST parser exists in this sidecar (no remark/mdast/
 // micromark dependency), and adding one is a separate, dependency-approval-gated slice.
 // patcher.mjs's `resolveMdoc` text-search-and-replace remains the only markdown-body editing
@@ -33,20 +33,65 @@ function escapeText(s) {
 
 const MARK_TAGS = { strong: "strong", em: "em", code: "code" };
 
+/** Default wrapper nesting, outermost first: a link wraps strong, which wraps em, which wraps
+ *  code. `serializeRuns` follows the ORIGINAL content's order instead when it shows one (see
+ *  `wrapperOrder`), so an edit doesn't re-nest `<em><strong>` as `<strong><em>` (#2362). */
+const DEFAULT_ORDER = ["a", "strong", "em", "code"];
+
+/** A run's value for one wrapper kind: its href for "a", whether it has the mark otherwise. */
+function wrapperValue(run, kind) {
+  if (kind === "a") return run.href;
+  return (run.marks ?? []).includes(kind) ? true : undefined;
+}
+
 /** Serializes runs into the small honest inline set the spec allows (§4): strong, em, code,
- *  link. Marks nest in a fixed, deterministic order (code innermost) so round-tripping the
- *  same runs always produces byte-identical markup — required for the golden tests in Task 8. */
-function serializeRuns(runs) {
-  return runs
-    .map(({ text, marks = [], href }) => {
-      let out = escapeText(text);
-      for (const mark of ["code", "em", "strong"]) {
-        if (marks.includes(mark)) out = `<${MARK_TAGS[mark]}>${out}</${MARK_TAGS[mark]}>`;
-      }
-      if (href !== undefined) out = `<a href="${escapeAttr(href)}">${out}</a>`;
-      return out;
-    })
-    .join("");
+ *  link. Wrappers nest in `order` (outermost first, default `DEFAULT_ORDER`), and consecutive
+ *  runs that share an outer wrapper share ONE element (`<strong>a <em>b</em></strong>`, not
+ *  `<strong>a </strong><strong><em>b</em></strong>`), so re-serializing parsed content gives
+ *  back the same markup (#2362). Deterministic: the same runs and order always produce
+ *  byte-identical markup — required for the golden tests. */
+function serializeRuns(runs, order = DEFAULT_ORDER) {
+  const level = (group, depth) => {
+    if (depth === order.length) return group.map((r) => escapeText(r.text)).join("");
+    const kind = order[depth];
+    let out = "";
+    for (let i = 0; i < group.length; ) {
+      const value = wrapperValue(group[i], kind);
+      let j = i + 1;
+      while (j < group.length && wrapperValue(group[j], kind) === value) j++;
+      const inner = level(group.slice(i, j), depth + 1);
+      if (value === undefined) out += inner;
+      else if (kind === "a") out += `<a href="${escapeAttr(value)}">${inner}</a>`;
+      else out += `<${MARK_TAGS[kind]}>${inner}</${MARK_TAGS[kind]}>`;
+      i = j;
+    }
+    return out;
+  };
+  return level(runs, 0);
+}
+
+/** The wrapper nesting order the original content uses, outermost first. Each open-tag stack
+ *  seen while parsing (`stacks`, outermost first) says "x wraps y" for each pair in it. Picks
+ *  the first order, in DEFAULT_ORDER-closest enumeration, that agrees with every such pair;
+ *  falls back to DEFAULT_ORDER when the content disagrees with itself. */
+function wrapperOrder(stacks) {
+  const before = new Set();
+  for (const stack of stacks) {
+    for (let i = 0; i < stack.length; i++) {
+      for (let j = i + 1; j < stack.length; j++) before.add(`${stack[i]}>${stack[j]}`);
+    }
+  }
+  if (before.size === 0) return DEFAULT_ORDER;
+  const permutations = (items) =>
+    items.length <= 1 ? [items] : items.flatMap((x, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [x, ...rest]));
+  for (const order of permutations(DEFAULT_ORDER)) {
+    const ok = [...before].every((pair) => {
+      const [x, y] = pair.split(">");
+      return order.indexOf(x) < order.indexOf(y);
+    });
+    if (ok) return order;
+  }
+  return DEFAULT_ORDER;
 }
 
 function unescapeText(s) {
@@ -89,6 +134,9 @@ const MARK_ORDER = ["strong", "em", "code"];
  *  canonical form — mark nesting order (`serializeRuns` always nests strong > em > code), a bare
  *  `&`/`>` written as an entity — never in content.
  *
+ *  Returns `{runs, order}`: `order` is the wrapper nesting the content uses (`wrapperOrder`),
+ *  for `serializeRuns` to keep.
+ *
  *  Text entity handling is unchanged from the earlier best-effort parser: a text segment is
  *  decoded through `unescapeText` only when it holds no entity that table can't reverse
  *  (`hasUnrecoverableEntity`); otherwise it stays raw, and `escapeText`'s entity passthrough
@@ -98,6 +146,7 @@ function parseHonestRuns(innerHtml) {
   if (/[{}]/.test(innerHtml)) return null;
   const runs = [];
   const stack = []; // open tags, innermost last: "strong" | "em" | "code" | "a"
+  const stacks = []; // every multi-tag stack a run sat under, for `wrapperOrder`
   let href;
   let text = "";
   const flush = () => {
@@ -105,6 +154,7 @@ function parseHonestRuns(innerHtml) {
     const decoded = hasUnrecoverableEntity(text) ? text : unescapeText(text);
     const marks = MARK_ORDER.filter((m) => stack.includes(m));
     runs.push({ text: decoded, marks, ...(href !== undefined ? { href } : {}) });
+    if (stack.length > 1) stacks.push([...stack]);
     text = "";
   };
   let i = 0;
@@ -140,7 +190,29 @@ function parseHonestRuns(innerHtml) {
   }
   flush();
   if (stack.length > 0) return null;
-  return runs.length > 0 ? runs : [{ text: "", marks: [] }];
+  return { runs: runs.length > 0 ? runs : [{ text: "", marks: [] }], order: wrapperOrder(stacks) };
+}
+
+/** Trims leading whitespace from the first run (`start`) and trailing whitespace from the last
+ *  (`end`), dropping runs that become empty. Always returns at least one run. */
+function trimEdges(runs, start, end) {
+  let out = runs.map((r) => ({ ...r }));
+  if (start) {
+    while (out.length > 0) {
+      out[0].text = out[0].text.replace(/^\s+/, "");
+      if (out[0].text !== "") break;
+      out.shift();
+    }
+  }
+  if (end) {
+    while (out.length > 0) {
+      const last = out[out.length - 1];
+      last.text = last.text.replace(/\s+$/, "");
+      if (last.text !== "") break;
+      out.pop();
+    }
+  }
+  return out.length > 0 ? out : [{ text: "", marks: [] }];
 }
 
 export async function resolveTextRuns(projectRoot, edit) {
@@ -211,14 +283,27 @@ export async function resolveTextRuns(projectRoot, edit) {
   const originalInner = source.slice(openEnd, closeStart);
   // #2361: never rewrite markup the runs model can't hold. Replacing it would delete it, and the
   // inverse could not bring it back.
-  const originalRuns = parseHonestRuns(originalInner);
-  if (!originalRuns) {
+  const parsed = parseHonestRuns(originalInner);
+  if (!parsed) {
     return refuse(
       "unsupported-content",
       "the element holds markup editText cannot represent (a child component or element outside strong/em/code/a, an attribute other than a lone href, an {expression}, a comment, or a <br>) — refusing rather than deleting it",
     );
   }
+
+  // Keep the element's own layout (#2362): when its content starts on a new line (or its close
+  // tag does), that newline + indentation is formatting, not text. It stays as it is, and the
+  // runs are written between it — trimmed of their own edge whitespace, which in HTML renders
+  // the same. The inverse runs drop that formatting too, so undo restores the original bytes.
+  // Whitespace-only content has no text to sit between, so it keeps no layout.
+  const blank = /^\s*$/.test(originalInner);
+  const lead = blank ? "" : /^\s*/.exec(originalInner)[0];
+  const trail = blank ? "" : /\s*$/.exec(originalInner)[0];
+  const keepLead = lead.includes("\n") ? lead : "";
+  const keepTrail = trail.includes("\n") ? trail : "";
+  const originalRuns = trimEdges(parsed.runs, keepLead !== "", keepTrail !== "");
   const inverse = { op: "editText", component: { path: relPath, textNodeId, runs: originalRuns } };
-  const replacement = serializeRuns(runs);
+  const newRuns = trimEdges(runs, keepLead !== "", keepTrail !== "");
+  const replacement = keepLead + serializeRuns(newRuns, parsed.order) + keepTrail;
   return { file: relPath, range: { start: openEnd, end: closeStart }, replacement, inverse };
 }
