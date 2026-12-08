@@ -121,6 +121,16 @@ export async function resolveComponentStructure(projectRoot, edit) {
     case "move-node":
     case "moveBlock":
       return await applyMoveNode(relPath, source, byId, rootId, component);
+    case "duplicateBlock": {
+      const result = applyDuplicateNode(relPath, source, byId, rootId, component);
+      if (result.refused) return result;
+      const { __insertAt, __final, ...rest } = result;
+      const inverse = await computeInsertInverse(relPath, __final, __insertAt);
+      if (!inverse) {
+        return refuse("internal-error", "could not compute duplicateBlock's inverse (span resolution failed on the post-duplicate re-parse) — refusing rather than applying an edit with no undo");
+      }
+      return { ...rest, inverse };
+    }
     default:
       return refuse("invalid-input", `unsupported component-structure op: ${edit.op}`);
   }
@@ -571,6 +581,64 @@ function applyRemoveNode(file, source, byId, rootId, component) {
   }
   const rewritten = withoutNode.slice(0, fmBodyStart) + newFmBody + withoutNode.slice(fmBodyStart + fmBody.length);
   return { file, range: { start: 0, end: source.length }, replacement: rewritten, inverse };
+}
+
+// duplicateBlock: copies a node's whole subtree (children, text, attributes, expressions) by
+// splicing its exact source text in again right after it, as its next sibling. The host's
+// block editor can't do this with insertBlock: it only knows the node's tag and props, not the
+// source markup of its descendants. No frontmatter change is needed — the copy lives in the
+// same file as the original, so every component it uses is already imported there.
+//
+// Same span discipline as remove-node/insert-node: the node's boundary comes only from
+// `resolveAllSpans`, never from `node.span`. The copy also gets the original's leading line
+// break + indentation (when the original starts its own line), so a duplicate in an indented
+// block lands on its own, equally indented line. `__insertAt` points at the copy's own first
+// character (after that whitespace) so computeInsertInverse finds the new node there.
+function applyDuplicateNode(file, source, byId, rootId, component) {
+  const { nodeId } = component;
+  if (typeof nodeId !== "string") {
+    return refuse("invalid-input", "duplicateBlock requires component.nodeId");
+  }
+  const node = byId.get(nodeId);
+  if (!node) return refuse("no-match", "no node found at the given id — the file may have changed");
+  if (node.parentId === null) return refuse("invalid-input", "cannot duplicate the component's root");
+  if (node.kind !== "element" && node.kind !== "component" && node.kind !== "slot") {
+    return refuse("invalid-input", `duplicateBlock requires a tag-shaped node (element/component/slot), got kind=${node.kind}`);
+  }
+
+  let spans;
+  try {
+    spans = resolveAllSpans(byId, rootId, source);
+  } catch (err) {
+    if (!(err instanceof SpanResolutionError)) throw err;
+    return refuse(
+      "no-match",
+      "could not lexically re-locate the node's true source span without trusting compiler offsets — refusing rather than risking corruption"
+    );
+  }
+  const span = spans.get(nodeId);
+  if (!span) {
+    return refuse(
+      "no-match",
+      "could not lexically re-locate the node's true source span without trusting compiler offsets — refusing rather than risking corruption"
+    );
+  }
+
+  let indentStart = span[0];
+  while (indentStart > 0 && (source[indentStart - 1] === " " || source[indentStart - 1] === "\t")) indentStart--;
+  const startsOwnLine = indentStart > 0 && source[indentStart - 1] === "\n";
+  const separator = startsOwnLine ? "\n" + source.slice(indentStart, span[0]) : "";
+
+  const insertAt = span[1];
+  const copy = separator + source.slice(span[0], span[1]);
+  const withCopy = source.slice(0, insertAt) + copy + source.slice(insertAt);
+  return {
+    file,
+    range: { start: 0, end: source.length },
+    replacement: withCopy,
+    __insertAt: insertAt + separator.length,
+    __final: withCopy,
+  };
 }
 
 export function collectComponentTags(byId, nodeId) {

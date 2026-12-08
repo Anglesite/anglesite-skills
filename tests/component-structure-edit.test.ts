@@ -988,6 +988,67 @@ describe("resolveComponentStructure — invertible ops (insertBlock/moveBlock/de
     expect(target?.tag).toBe("p");
   });
 
+  it("duplicateBlock copies the whole subtree as the next sibling, and its inverse deletes the copy", async () => {
+    const source = `---\n---\n<main>\n  <section class="hero">\n    <h2>Title</h2>\n    <p>Body <em>text</em></p>\n  </section>\n  <footer></footer>\n</main>\n`;
+    writePage(source);
+    const { byId } = await indexSource(source);
+    const section = [...byId.values()].find((n) => n.tag === "section");
+    const result = await resolveComponentStructure(projectRoot, {
+      op: "duplicateBlock",
+      component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), nodeId: section.id },
+    });
+    expect(result.refused).toBeFalsy();
+    const sectionMarkup = `<section class="hero">\n    <h2>Title</h2>\n    <p>Body <em>text</em></p>\n  </section>`;
+    expect(result.replacement).toBe(
+      `---\n---\n<main>\n  ${sectionMarkup}\n  ${sectionMarkup}\n  <footer></footer>\n</main>\n`,
+    );
+
+    // The inverse targets the COPY (the second <section>), not the original.
+    expect(result.inverse.op).toBe("deleteBlock");
+    const { byId: newById } = await indexSource(result.replacement);
+    const main = [...newById.values()].find((n) => n.tag === "main");
+    const sections = main.childIds.map((id) => newById.get(id)).filter((n) => n.tag === "section");
+    expect(sections).toHaveLength(2);
+    expect(result.inverse.component.nodeId).toBe(sections[1].id);
+
+    // Applying the inverse gives back the original source, byte for byte.
+    writePage(result.replacement);
+    const undone = await resolveComponentStructure(projectRoot, {
+      op: "deleteBlock",
+      component: { ...result.inverse.component, baseVersion: fileVersion(result.replacement) },
+    });
+    expect(undone.replacement).toBe(source);
+  });
+
+  it("duplicateBlock keeps a component instance's import as is (the copy is in the same file)", async () => {
+    const source = `---\nimport Card from "../components/Card.astro";\n---\n<Card title="A"><p>child</p></Card>\n`;
+    writePage(source);
+    const { byId } = await indexSource(source);
+    const card = [...byId.values()].find((n) => n.tag === "Card");
+    const result = await resolveComponentStructure(projectRoot, {
+      op: "duplicateBlock",
+      component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), nodeId: card.id },
+    });
+    expect(result.refused).toBeFalsy();
+    expect(result.replacement).toBe(
+      `---\nimport Card from "../components/Card.astro";\n---\n<Card title="A"><p>child</p></Card>\n<Card title="A"><p>child</p></Card>\n`,
+    );
+  });
+
+  it("duplicateBlock refuses a text node, the root, and an unknown id", async () => {
+    const source = `---\n---\n<p>hello</p>\n`;
+    writePage(source);
+    const { byId, rootId } = await indexSource(source);
+    const text = [...byId.values()].find((n) => n.kind === "text" && n.parentId !== rootId);
+    const base = { path: "src/pages/index.astro", baseVersion: fileVersion(source) };
+    for (const nodeId of [text.id, rootId, "n999"]) {
+      const result = await resolveComponentStructure(projectRoot, { op: "duplicateBlock", component: { ...base, nodeId } });
+      expect(result.refused).toBe(true);
+    }
+    const missing = await resolveComponentStructure(projectRoot, { op: "duplicateBlock", component: base });
+    expect(missing.reason).toBe("invalid-input");
+  });
+
   it("moveBlock's inverse moves the node back to its original parent/index", async () => {
     const source = `---\n---\n<main><section id="from"><p id="m">x</p></section><section id="to"></section></main>\n`;
     writePage(source);
