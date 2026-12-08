@@ -285,3 +285,89 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     expect(edited).toBe(source.replace("Old <em>text</em>", "New"));
   });
 });
+
+// #2362: an editText changes the text, not the element's layout or markup shape.
+describe("resolveTextRuns keeps the element's layout and markup shape (#2362)", () => {
+  async function edit(inner: string, runs, wrap = (i: string) => `<p id="t">${i}</p>`) {
+    const source = `---\n---\n${wrap(inner)}\n`;
+    const filePath = join(projectRoot, "src/pages/index.astro");
+    writeFileSync(filePath, source);
+    const { byId } = await indexSource(source);
+    const node = [...byId.values()].find((n) => n.attrs?.some((a) => a.name === "id" && a.value === "t"))!;
+    const result = await resolveTextRuns(projectRoot, {
+      op: "editText",
+      component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), textNodeId: node.id, runs },
+    });
+    expect(result.refused, result.detail).toBeFalsy();
+    const after = source.slice(0, result.range.start) + result.replacement + source.slice(result.range.end);
+    return { source, after, result, filePath, nodeId: node.id };
+  }
+
+  it("keeps a multi-line element's line breaks and indentation", async () => {
+    const wrap = (i: string) => `<section>\n  <h2 id="t" class='heading'>${i}</h2>\n</section>`;
+    const { source, after } = await edit(`\n    Our hours\n  `, [{ text: "Our new hours", marks: [] }], wrap);
+    expect(after).toBe(source.replace("Our hours", "Our new hours"));
+  });
+
+  it("gives the multi-line element's undo the trimmed text and restores the original bytes", async () => {
+    const wrap = (i: string) => `<h2 id="t">${i}</h2>`;
+    const { source, after, result, filePath, nodeId } = await edit(`\n  Our <em>hours</em>\n`, [{ text: "New", marks: [] }], wrap);
+    expect(result.inverse.component.runs).toEqual([{ text: "Our ", marks: [] }, { text: "hours", marks: ["em"] }]);
+    writeFileSync(filePath, after);
+    const undo = await resolveTextRuns(projectRoot, {
+      op: "editText",
+      component: { path: "src/pages/index.astro", baseVersion: fileVersion(after), textNodeId: nodeId, runs: result.inverse.component.runs },
+    });
+    expect(after.slice(0, undo.range.start) + undo.replacement + after.slice(undo.range.end)).toBe(source);
+  });
+
+  it("keeps the original nesting order of marks", async () => {
+    const { source, after } = await edit(`Open <em><strong>daily</strong></em> from 9.`, [
+      { text: "Open ", marks: [] },
+      { text: "daily", marks: ["strong", "em"] },
+      { text: " from 10.", marks: [] },
+    ]);
+    expect(after).toBe(source.replace("from 9.", "from 10."));
+  });
+
+  it("keeps a mark wrapping a link", async () => {
+    const { source, after } = await edit(`<strong><a href="/x">Go</a></strong> now`, [
+      { text: "Go!", marks: ["strong"], href: "/x" },
+      { text: " now", marks: [] },
+    ]);
+    expect(after).toBe(source.replace(">Go<", ">Go!<"));
+  });
+
+  it("keeps one element around runs that share a mark", async () => {
+    const { source, after } = await edit(`<strong>Open <em>daily</em></strong>`, [
+      { text: "Open ", marks: ["strong"] },
+      { text: "nightly", marks: ["strong", "em"] },
+    ]);
+    expect(after).toBe(source.replace("daily", "nightly"));
+  });
+
+  it("writes whitespace-only content as plain text", async () => {
+    const { after } = await edit(`\n  `, [{ text: "New", marks: [] }]);
+    expect(after).toBe(`---\n---\n<p id="t">New</p>\n`);
+  });
+
+  // Writing back the runs a page already holds must not change a single byte — for content the
+  // editor wrote AND for honest-markup content a person wrote in another nesting/layout.
+  const unchanged: Record<string, string> = {
+    "plain": `Hello world`,
+    "nested canonical": `<strong><em><code>x</code></em></strong> y`,
+    "nested reversed": `<code><em>x</em></code> y`,
+    "shared outer mark": `<em>a <strong>b</strong> c</em>`,
+    "mark around link": `<em><a href="/x">a</a></em>`,
+    "multi-line": `\n    Hello <strong>world</strong>\n  `,
+    "entities": `Cafe&nbsp;Bar &mdash; 3 &lt; 4`,
+  };
+  for (const [what, inner] of Object.entries(unchanged)) {
+    it(`writing back the page's own runs changes nothing: ${what}`, async () => {
+      // First call only reads the runs (via the inverse); the second writes them back.
+      const probe = await edit(inner, [{ text: "x", marks: [] }]);
+      const { source, after } = await edit(inner, probe.result.inverse.component.runs);
+      expect(after).toBe(source);
+    });
+  }
+});
