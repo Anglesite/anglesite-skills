@@ -1,7 +1,8 @@
 /**
- * Bump version across all manifests, commit, tag, and push.
- * The tag push triggers .github/workflows/release.yml, which builds
- * the plugin zip and creates the GitHub release.
+ * Bump version across all manifests on a release/v<version> branch cut from
+ * origin/main, push it, and open a pull request. Merging that PR publishes the
+ * release: .github/workflows/release.yml sees the version change on main, tags
+ * the merge commit, builds the plugin zip, and creates the GitHub release.
  *
  * Usage:
  *   pnpm tsx bin/release.ts 0.16.0
@@ -109,8 +110,16 @@ if (isDirectRun) {
     process.exit(1);
   }
 
-  // Determine current version from the source of truth
-  const current = readJson("package.json").version as string;
+  // Start from a clean tree on the latest main so the bump PR merges cleanly.
+  if (run("git status --porcelain")) {
+    console.error("Working tree has uncommitted changes — commit or stash them first.");
+    process.exit(1);
+  }
+  run("git fetch origin main");
+  const startRef = run("git rev-parse --abbrev-ref HEAD");
+
+  // Determine current version from the source of truth (as of origin/main)
+  const current = JSON.parse(run("git show origin/main:package.json")).version as string;
   console.log(`Current version: ${current}`);
 
   // Resolve target version
@@ -129,7 +138,10 @@ if (isDirectRun) {
     process.exit(1);
   }
 
-  console.log(`Bumping to: ${next}\n`);
+  const tag = `v${next}`;
+  const branch = `release/${tag}`;
+  run(`git switch -c ${branch} origin/main`);
+  console.log(`Bumping to: ${next} on ${branch}\n`);
 
   // Update all manifests
   for (const file of MANIFEST_FILES) {
@@ -152,18 +164,25 @@ if (isDirectRun) {
   updateClaudeMdVersion(claudeMdPath, next);
   console.log(`  .claude/CLAUDE.md: → ${next}`);
 
-  // Commit and tag
-  const tag = `v${next}`;
+  // Commit and push the release branch. No tag here: CI tags the merge commit.
   run(`git add ${[...MANIFEST_FILES, ...lockfiles].join(" ")} .claude/CLAUDE.md`);
   run(`git commit -m "chore: release ${tag}"`);
-  // Annotated tag with a message: a lightweight `git tag <name>` fails with
-  // "no tag message?" when the releaser has tag.gpgSign enabled.
-  run(`git tag -a -m "chore: release ${tag}" ${tag}`);
-  console.log(`\nCommitted and tagged ${tag}`);
+  run(`git push -u origin ${branch}`);
+  console.log(`\nCommitted and pushed ${branch}`);
 
-  // Push commit + tag — CI creates the release.
-  // Push only the new tag (not `--tags`) so stale local tags can't fail the push.
-  run("git push");
-  run(`git push origin ${tag}`);
-  console.log("Pushed to origin — CI will create the release");
+  // Open the PR. Merging it publishes the release.
+  try {
+    const url = run(
+      `gh pr create --base main --head ${branch} --title "chore: release ${tag}" ` +
+        `--body "Bumps all manifests to ${next}. Merging this PR tags the merge commit ${tag} ` +
+        `and publishes the GitHub release (.github/workflows/release.yml)."`,
+    );
+    console.log(`Opened ${url} — merge it to publish ${tag}`);
+  } catch {
+    console.log(
+      `Could not open the PR with gh — open one from ${branch} into main; merging it publishes ${tag}.`,
+    );
+  }
+
+  run(`git switch ${startRef}`);
 }

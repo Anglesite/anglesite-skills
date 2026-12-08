@@ -1,12 +1,30 @@
 name: Release plugin
 
+# Releases are published by merging a version-bump PR (opened by bin/release.ts).
+# When the merge lands on main and changes .claude-plugin/plugin.json, this
+# workflow tags the merge commit v<version> and creates the GitHub release.
+# A commit that touches plugin.json without changing the version is a no-op,
+# because that version's release already exists.
+#
+# Also runs:
+#   - on a manually pushed v* tag (the tag must match the manifest versions)
+#   - via workflow_dispatch, to (re)release the version currently on main
+
 on:
   push:
+    branches: [main]
+    paths:
+      - .claude-plugin/plugin.json
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   pack:
@@ -18,35 +36,63 @@ jobs:
         with:
           node-version: 24
 
-      - name: Verify versions match
+      - name: Resolve version and verify manifests match
+        id: version
         run: |
           PLUGIN_VERSION="$(node -p "require('./.claude-plugin/plugin.json').version")"
           PKG_VERSION="$(node -p "require('./package.json').version")"
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$PLUGIN_VERSION" != "$TAG_VERSION" ]]; then
-            echo "::error::plugin.json version ($PLUGIN_VERSION) does not match tag ($TAG_VERSION)"
-            exit 1
-          fi
-          if [[ "$PKG_VERSION" != "$TAG_VERSION" ]]; then
-            echo "::error::package.json version ($PKG_VERSION) does not match tag ($TAG_VERSION)"
-            exit 1
-          fi
           TEMPLATE_VERSION="$(node -p "require('./template/package.json').version")"
-          if [[ "$TEMPLATE_VERSION" != "$TAG_VERSION" ]]; then
-            echo "::error::template/package.json version ($TEMPLATE_VERSION) does not match tag ($TAG_VERSION)"
-            exit 1
+
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$PLUGIN_VERSION"
+          fi
+
+          fail=0
+          for pair in "plugin.json:$PLUGIN_VERSION" "package.json:$PKG_VERSION" "template/package.json:$TEMPLATE_VERSION"; do
+            if [[ "${pair#*:}" != "$VERSION" ]]; then
+              echo "::error::${pair%%:*} version (${pair#*:}) does not match release version ($VERSION)"
+              fail=1
+            fi
+          done
+          [[ $fail == 0 ]] || exit 1
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if this version is already released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          # A pushed tag or a manual dispatch always (re)publishes. A push to main
+          # only publishes a version that has no release yet.
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF_TYPE" == "branch" ]] \
+             && gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists — nothing to publish"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Pack plugin zip
+        if: steps.check.outputs.publish == 'true'
         run: bash scripts/pack-plugin.sh
 
       - name: Create GitHub release
+        if: steps.check.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
           ZIP="dist/anglesite-${TAG}.zip"
           gh release delete "$TAG" --yes 2>/dev/null || true
+          # --target creates the tag on this commit when it doesn't exist yet (the
+          # merge-to-main path). A tag created with GITHUB_TOKEN doesn't start
+          # another workflow run, so this doesn't re-trigger itself via the v* filter.
           gh release create "$TAG" "$ZIP" \
+            --target "$GITHUB_SHA" \
             --title "Anglesite $TAG" \
             --generate-notes

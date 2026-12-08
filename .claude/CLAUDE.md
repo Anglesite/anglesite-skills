@@ -100,7 +100,7 @@ Versions must stay in sync across three files:
 - `.claude-plugin/plugin.json`
 - `template/package.json`
 
-Use `bin/release.ts` (`pnpm tsx bin/release.ts patch`) to bump all at once. It also bumps the version recorded in `template/package-lock.json` (otherwise the next `npm install` in the template rewrites it), and creates a git tag (`v*`) which triggers the CI release workflow. It skips npm lockfiles that don't exist, and `tests/release.test.ts` asserts each one present matches its `package.json`. The root `pnpm-lock.yaml` doesn't record the package's own version, so it needs no bump.
+Use `bin/release.ts` (`pnpm tsx bin/release.ts patch`) to bump all at once. It also bumps the version recorded in `template/package-lock.json` (otherwise the next `npm install` in the template rewrites it), then commits the bump on a `release/v<version>` branch cut from `origin/main`, pushes it, and opens a PR (needs `gh`). **Merging that PR publishes the release**: `release.yml` sees the version change on `main`, tags the merge commit `v<version>`, and creates the GitHub release. Don't push to `main` or push tags by hand. It skips npm lockfiles that don't exist, and `tests/release.test.ts` asserts each one present matches its `package.json`. The root `pnpm-lock.yaml` doesn't record the package's own version, so it needs no bump.
 
 The MCP server version reported on `initialize` is **not** a fourth file to bump — `server/index-tools.mjs` reads it from `.claude-plugin/plugin.json` at startup, so it tracks the plugin version automatically.
 
@@ -115,7 +115,7 @@ Anglesite ships two ways from one source — they coexist:
 
 ## CI/CD
 
-`.github/workflows/test.yml` runs on PRs and pushes to `main`; `release.yml` runs on `v*` tags.
+`.github/workflows/test.yml` runs on PRs and pushes to `main`; `release.yml` runs when a push to `main` changes `.claude-plugin/plugin.json` (a merged release PR), on manually pushed `v*` tags, and on `workflow_dispatch`.
 
 When the app bumps its pinned Node version (`Anglesite-app/scripts/node-version.txt`), update the test matrix to match.
 
