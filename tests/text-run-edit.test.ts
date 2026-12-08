@@ -82,12 +82,11 @@ describe("resolveTextRuns", () => {
     expect(result.inverse.component.runs).toEqual([{ text: "text", marks: [] }]);
   });
 
-  // Fix round 1 — Important 1: original content shaped like MULTIPLE runs (e.g. the normal shape
-  // after a first edit) must fall back to the documented safe blunt inverse — one unmarked run of
-  // the stripped text — rather than a garbled reconstruction that leaks literal tag text into the
-  // run's `text` field.
-  it("falls back to a single unmarked run when the original content has more than one run", async () => {
-    const source = `---\n---\n<p id="t">Hello <strong>world</strong></p>\n`;
+  // #2361: multi-run content (the normal shape after a first edit) used to fall back to one
+  // unmarked run of the stripped text, so undo lost every mark. The strict parser now keeps
+  // each run's marks and href exactly.
+  it("computes an exact multi-run inverse, keeping every mark and href", async () => {
+    const source = `---\n---\n<p id="t">Hello <strong>world</strong>, see <a href="/x"><em>this</em></a></p>\n`;
     writeFileSync(join(projectRoot, "src/pages/index.astro"), source);
     const { byId } = await indexSource(source);
     const p = [...byId.values()].find((n) => n.tag === "p")!;
@@ -95,7 +94,12 @@ describe("resolveTextRuns", () => {
       op: "editText",
       component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), textNodeId: p.id, runs: [{ text: "Bye", marks: [] }] },
     });
-    expect(result.inverse.component.runs).toEqual([{ text: "Hello world", marks: [] }]);
+    expect(result.inverse.component.runs).toEqual([
+      { text: "Hello ", marks: [] },
+      { text: "world", marks: ["strong"] },
+      { text: ", see ", marks: [] },
+      { text: "this", marks: ["em"], href: "/x" },
+    ]);
   });
 
   // Fix round 1 — Important 1 (positive case): a genuinely single-run, fully-marked original
@@ -177,5 +181,107 @@ describe("resolveTextRuns", () => {
     });
     expect(result.refused).toBe(true);
     expect(result.reason).toBe("no-match");
+  });
+});
+
+// #2361: editText must never rewrite markup the runs model can't hold. Each case is a hand-edit
+// an owner (or a helper in VS Code) could make in `Source/`. Before the fix every one of these
+// was silently deleted, and the computed inverse could not restore it.
+describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
+  const cases: Record<string, string> = {
+    "a child component": `Call <Icon name="phone" /> us`,
+    "an Astro expression": `Hi {site.owner}, welcome`,
+    "an HTML comment": `Open <!-- TODO hours --> daily`,
+    "a <br>": `Line one<br>Line two`,
+    "a <span> with a class": `Price <span class="sale">$5</span>`,
+    "an <a> with an attribute besides href": `<a href="/x" target="_blank">Go</a>`,
+    "a mark with an attribute": `<strong class="x">Bold</strong>`,
+    "a <b> (not in the honest set)": `<b>Bold</b>`,
+    "a single-quoted href": `<a href='/x'>Go</a>`,
+    "nested links": `<a href="/a">x <a href="/b">y</a></a>`,
+  };
+  for (const [what, inner] of Object.entries(cases)) {
+    it(`refuses when the element holds ${what}`, async () => {
+      const source = `---\n---\n<p id="t">${inner}</p>\n`;
+      writeFileSync(join(projectRoot, "src/pages/index.astro"), source);
+      const { byId } = await indexSource(source);
+      const p = [...byId.values()].find((n) => n.tag === "p")!;
+      const result = await resolveTextRuns(projectRoot, {
+        op: "editText",
+        component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), textNodeId: p.id, runs: [{ text: "Edited", marks: [] }] },
+      });
+      expect(result.refused).toBe(true);
+      expect(result.reason).toBe("unsupported-content");
+      expect(result.range).toBeUndefined();
+    });
+  }
+
+  // Malformed markup: the span resolver already refuses these (`no-match`) before the content
+  // guard runs. Either refusal is safe; what matters is that nothing is written.
+  for (const [what, inner] of Object.entries({
+    "an unclosed mark": `<strong>Bold`,
+    "mismatched closing tags": `<strong><em>x</strong></em>`,
+  })) {
+    it(`refuses when the element holds ${what}`, async () => {
+      const source = `---\n---\n<p id="t">${inner}</p>\n`;
+      writeFileSync(join(projectRoot, "src/pages/index.astro"), source);
+      const { byId } = await indexSource(source);
+      const p = [...byId.values()].find((n) => n.tag === "p")!;
+      const result = await resolveTextRuns(projectRoot, {
+        op: "editText",
+        component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), textNodeId: p.id, runs: [{ text: "Edited", marks: [] }] },
+      });
+      expect(result.refused).toBe(true);
+      expect(result.range).toBeUndefined();
+    });
+  }
+
+  // The guard must not block content the editor itself wrote: every serializeRuns output
+  // parses, and edit-then-undo restores the original bytes exactly.
+  const editorWritten: Record<string, string> = {
+    "plain text": `Hello world`,
+    "multi-run marks": `Hello <strong>world</strong> and <em>more</em>`,
+    "all marks nested canonically": `<strong><em><code>x</code></em></strong>`,
+    "a link wrapping marks": `<a href="/x?a=1&amp;b=2"><strong>Go</strong></a> now`,
+    "entities": `Cafe&nbsp;Bar &mdash; 3 &lt; 4 &amp; done`,
+    "empty content": ``,
+  };
+  for (const [what, inner] of Object.entries(editorWritten)) {
+    it(`accepts and round-trips byte-for-byte: ${what}`, async () => {
+      const source = `---\n---\n<p id="t">${inner}</p>\n`;
+      const filePath = join(projectRoot, "src/pages/index.astro");
+      writeFileSync(filePath, source);
+      const { byId } = await indexSource(source);
+      const p = [...byId.values()].find((n) => n.tag === "p")!;
+      const edit = await resolveTextRuns(projectRoot, {
+        op: "editText",
+        component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), textNodeId: p.id, runs: [{ text: "Edited", marks: ["em"] }] },
+      });
+      expect(edit.refused).toBeFalsy();
+      const edited = source.slice(0, edit.range.start) + edit.replacement + source.slice(edit.range.end);
+      writeFileSync(filePath, edited);
+
+      const undo = await resolveTextRuns(projectRoot, {
+        op: "editText",
+        component: { path: "src/pages/index.astro", baseVersion: fileVersion(edited), textNodeId: p.id, runs: edit.inverse.component.runs },
+      });
+      expect(undo.refused).toBeFalsy();
+      const restored = edited.slice(0, undo.range.start) + undo.replacement + edited.slice(undo.range.end);
+      expect(restored).toBe(source);
+    });
+  }
+
+  it("leaves every byte outside the element's inner content unchanged", async () => {
+    const source = `---\nconst x = 1;\n---\n<!-- keep -->\n<div   class="a">{x}<p id="t">Old <em>text</em></p><Icon /></div>\n<style>p{color:red}</style>\n`;
+    writeFileSync(join(projectRoot, "src/pages/index.astro"), source);
+    const { byId } = await indexSource(source);
+    const p = [...byId.values()].find((n) => n.tag === "p")!;
+    const result = await resolveTextRuns(projectRoot, {
+      op: "editText",
+      component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), textNodeId: p.id, runs: [{ text: "New", marks: [] }] },
+    });
+    expect(result.refused).toBeFalsy();
+    const edited = source.slice(0, result.range.start) + result.replacement + source.slice(result.range.end);
+    expect(edited).toBe(source.replace("Old <em>text</em>", "New"));
   });
 });

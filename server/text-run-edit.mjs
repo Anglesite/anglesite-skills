@@ -19,7 +19,7 @@ function refuse(reason, detail) {
 
 // Matches a "&" that begins a well-formed HTML character reference — named (letters/digits,
 // e.g. `&nbsp;`) or numeric (`&#68;` / `&#x44;`), always semicolon-terminated. Used by
-// `escapeText` below to avoid re-escaping a reference `parseRunsBestEffort`'s fallback
+// `escapeText` below to avoid re-escaping a reference `parseHonestRuns`
 // deliberately left un-decoded (see `hasUnrecoverableEntity`) — re-escaping its "&" would
 // corrupt e.g. `&nbsp;` into `&amp;nbsp;` on write-back.
 const ENTITY_OR_SPECIAL = /&(?:#[0-9]+;|#[xX][0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;)|[&<>]/g;
@@ -67,55 +67,80 @@ function unescapeAttr(s) {
 // `&mdash;`, `&hellip;`, `&copy;`, numeric refs, etc. Decoding only the three `unescapeText`
 // knows and leaving the rest untouched would smuggle a literal "&" into the reconstructed run's
 // `text`, which `escapeText` then re-escapes into `&amp;name;` on write-back — silent corruption.
-// Callers route content matching this to the blunt fallback below instead.
+// `parseHonestRuns` keeps a text segment matching this raw instead of decoding it.
 function hasUnrecoverableEntity(s) {
   return /&(?!lt;|gt;|amp;)(?:#[0-9]+;|#[xX][0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;)/.test(s);
 }
 
-/** Reverses serializeRuns for exactly the shapes it produces — one run whose marks/href nest in
- *  serializeRuns' own fixed order (a outermost, then strong, then em, then code innermost, each
- *  independently optional) — used only to reconstruct the inverse from a node's ORIGINAL
- *  rendered content, not a general HTML-to-runs parser. Peels each wrapper only when the
- *  *entire* remaining string is exactly `<tag>...</tag>` (a plain prefix/suffix check, safe
- *  because `escapeText`/`escapeAttr` always turn any literal "<"/">" in real run content into
- *  entities, so a raw "<" can only appear here as serializeRuns' own structural markup — never
- *  as user text). Out of scope: multi-run content (the normal shape after a first edit) and any
- *  other nested/mixed structure a human hand-edit could introduce outside the editor — after
- *  peeling every wrapper this function recognizes, anything with tag delimiters STILL left over,
- *  OR any entity `unescapeText` can't safely reverse (`hasUnrecoverableEntity`), falls back to a
- *  single unmarked run of the fully-stripped text — WITHOUT unescaping it (a safe, if blunt,
- *  inverse: `escapeText`'s entity-reference passthrough leaves any character reference in that
- *  raw text exactly as it was, so applying this inverse always yields valid honest markup AND,
- *  for this fallback, byte-identical restoration of the entity — just not necessarily of any
- *  marks/href the fallback also discards). */
-function parseRunsBestEffort(innerHtml) {
-  let rest = innerHtml;
+// One honest-markup tag at the start of a string: exactly the tags `serializeRuns` writes —
+// `<strong>`/`<em>`/`<code>` (open or close, no attributes) and `<a href="…">` / `</a>` (href
+// only, double-quoted, as `escapeAttr` writes it).
+const HONEST_TAG = /^(?:<(\/?)(strong|em|code)>|<a href="([^"<>]*)">|(<\/a>))/;
+const MARK_ORDER = ["strong", "em", "code"];
+
+/** Parses an element's ORIGINAL inner HTML into runs, or returns `null` when the content holds
+ *  anything runs cannot represent (#2361): a child element or component other than the honest
+ *  set, an attribute other than a lone `href` on `<a>`, an Astro `{expression}`, an HTML comment,
+ *  a `<br>`, or mismatched/unclosed tags. `null` means `editText` must refuse: replacing that
+ *  content with re-serialized runs would delete it, and the undo inverse could not restore it.
+ *
+ *  For content that parses, the runs carry every mark and href, so the inverse is exact (multi-run
+ *  content included). Re-serializing them can still differ from the original bytes only in
+ *  canonical form — mark nesting order (`serializeRuns` always nests strong > em > code), a bare
+ *  `&`/`>` written as an entity — never in content.
+ *
+ *  Text entity handling is unchanged from the earlier best-effort parser: a text segment is
+ *  decoded through `unescapeText` only when it holds no entity that table can't reverse
+ *  (`hasUnrecoverableEntity`); otherwise it stays raw, and `escapeText`'s entity passthrough
+ *  writes it back byte-for-byte. */
+function parseHonestRuns(innerHtml) {
+  // In Astro template text, `{` always opens an expression (and `}` closes one).
+  if (/[{}]/.test(innerHtml)) return null;
+  const runs = [];
+  const stack = []; // open tags, innermost last: "strong" | "em" | "code" | "a"
   let href;
-  if (rest.startsWith('<a href="') && rest.endsWith("</a>")) {
-    const closeQuote = rest.indexOf('">', 9);
-    if (closeQuote !== -1) {
-      href = unescapeAttr(rest.slice(9, closeQuote));
-      rest = rest.slice(closeQuote + 2, rest.length - 4);
+  let text = "";
+  const flush = () => {
+    if (!text) return;
+    const decoded = hasUnrecoverableEntity(text) ? text : unescapeText(text);
+    const marks = MARK_ORDER.filter((m) => stack.includes(m));
+    runs.push({ text: decoded, marks, ...(href !== undefined ? { href } : {}) });
+    text = "";
+  };
+  let i = 0;
+  while (i < innerHtml.length) {
+    const lt = innerHtml.indexOf("<", i);
+    if (lt === -1) {
+      text += innerHtml.slice(i);
+      break;
     }
-  }
-
-  const marks = [];
-  for (const mark of ["strong", "em", "code"]) {
-    const open = `<${mark}>`;
-    const close = `</${mark}>`;
-    if (rest.startsWith(open) && rest.endsWith(close) && rest.length >= open.length + close.length) {
-      marks.push(mark);
-      rest = rest.slice(open.length, rest.length - close.length);
+    text += innerHtml.slice(i, lt);
+    const m = HONEST_TAG.exec(innerHtml.slice(lt));
+    if (!m) return null;
+    flush();
+    const [whole, closing, mark, openHref, closeA] = m;
+    if (mark) {
+      if (closing) {
+        if (stack.at(-1) !== mark) return null;
+        stack.pop();
+      } else {
+        if (stack.includes(mark)) return null;
+        stack.push(mark);
+      }
+    } else if (openHref !== undefined) {
+      if (stack.includes("a")) return null;
+      stack.push("a");
+      href = unescapeAttr(openHref);
+    } else if (closeA) {
+      if (stack.at(-1) !== "a") return null;
+      stack.pop();
+      href = undefined;
     }
+    i = lt + whole.length;
   }
-
-  if (!/[<>]/.test(rest) && !hasUnrecoverableEntity(rest)) {
-    return [{ text: unescapeText(rest), marks, ...(href !== undefined ? { href } : {}) }];
-  }
-  // Blunt fallback: strip tags only, do NOT attempt entity-unescaping on text that can't be
-  // safely round-tripped through unescapeText's narrow lt/gt/amp table — see
-  // `hasUnrecoverableEntity` above and `escapeText`'s entity-reference passthrough.
-  return [{ text: innerHtml.replace(/<[^>]+>/g, ""), marks: [] }];
+  flush();
+  if (stack.length > 0) return null;
+  return runs.length > 0 ? runs : [{ text: "", marks: [] }];
 }
 
 export async function resolveTextRuns(projectRoot, edit) {
@@ -184,7 +209,16 @@ export async function resolveTextRuns(projectRoot, edit) {
   if (closeStart < openEnd) return refuse("no-match", "could not resolve the element's inner-content boundary");
 
   const originalInner = source.slice(openEnd, closeStart);
-  const inverse = { op: "editText", component: { path: relPath, textNodeId, runs: parseRunsBestEffort(originalInner) } };
+  // #2361: never rewrite markup the runs model can't hold. Replacing it would delete it, and the
+  // inverse could not bring it back.
+  const originalRuns = parseHonestRuns(originalInner);
+  if (!originalRuns) {
+    return refuse(
+      "unsupported-content",
+      "the element holds markup editText cannot represent (a child component or element outside strong/em/code/a, an attribute other than a lone href, an {expression}, a comment, or a <br>) — refusing rather than deleting it",
+    );
+  }
+  const inverse = { op: "editText", component: { path: relPath, textNodeId, runs: originalRuns } };
   const replacement = serializeRuns(runs);
   return { file: relPath, range: { start: openEnd, end: closeStart }, replacement, inverse };
 }
