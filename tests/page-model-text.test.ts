@@ -1,0 +1,158 @@
+// get_page_model's editable-text fields (#2393): `runs` on nodes editText can rewrite without
+// loss, `textEditable: false` on nodes whose text it would refuse.
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { buildPageModel } from "../server/page-model.mjs";
+import { resolveTextRuns } from "../server/text-run-edit.mjs";
+
+let dir: string;
+const PAGE = "src/pages/index.astro";
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "anglesite-page-model-text-"));
+  mkdirSync(join(dir, "src", "pages"), { recursive: true });
+  writeFileSync(join(dir, "blocks.manifest.json"), JSON.stringify({ schemaVersion: "anglesite-block-manifest/1", modules: [] }));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+type Node = { id: string; kind: string; tag: string | null; text?: string; runs?: unknown[]; textEditable?: boolean; children: Node[] };
+
+async function model(body: string) {
+  writeFileSync(join(dir, PAGE), `---\nconst price = 5;\n---\n${body}\n`);
+  return buildPageModel(dir, PAGE);
+}
+
+function find(node: Node, tag: string): Node | undefined {
+  if (node.tag === tag) return node;
+  for (const c of node.children) {
+    const hit = find(c, tag);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+function all(node: Node): Node[] {
+  return [node, ...node.children.flatMap(all)];
+}
+
+const LONG = "this is a long paragraph that goes on well past eighty characters, to be sure, yes.";
+
+describe("get_page_model editable text (#2393)", () => {
+  it("gives a paragraph with marks its full runs, with no 80-character cut", async () => {
+    const m = await model(`<main>\n  <p>Hello <strong>world</strong>, ${LONG}</p>\n</main>`);
+    const p = find(m.tree, "p")!;
+    expect(p.runs).toEqual([
+      { text: "Hello ", marks: [] },
+      { text: "world", marks: ["strong"] },
+      { text: `, ${LONG}`, marks: [] },
+    ]);
+    expect(p.textEditable).toBeUndefined();
+  });
+
+  it("carries links and stacked marks", async () => {
+    const m = await model(`<p>See <a href="/about"><em>about</em> us</a>.</p>`);
+    expect(find(m.tree, "p")!.runs).toEqual([
+      { text: "See ", marks: [] },
+      { text: "about", marks: ["em"], href: "/about" },
+      { text: " us", marks: [], href: "/about" },
+      { text: ".", marks: [] },
+    ]);
+  });
+
+  it("gives runs to an element whose only child is a mark", async () => {
+    const m = await model(`<p><strong>All bold</strong></p>`);
+    expect(find(m.tree, "p")!.runs).toEqual([{ text: "All bold", marks: ["strong"] }]);
+    expect(find(m.tree, "strong")!.runs).toBeUndefined();
+  });
+
+  it("trims the element's own layout whitespace from the runs", async () => {
+    const m = await model(`<p>\n    Hello there\n  </p>`);
+    expect(find(m.tree, "p")!.runs).toEqual([{ text: "Hello there", marks: [] }]);
+  });
+
+  it("does not mark the runs' own children, and leaves containers alone", async () => {
+    const m = await model(`<main>\n  <p>Hi <em>you</em></p>\n</main>`);
+    const nodes = all(m.tree as Node);
+    expect(nodes.filter((n) => n.runs).map((n) => n.tag)).toEqual(["p"]);
+    expect(find(m.tree, "main")!.textEditable).toBeUndefined();
+  });
+
+  it("treats several links with no text of their own as a container", async () => {
+    const m = await model(`<nav>\n  <a href="/">Home</a>\n  <a href="/b">Blog</a>\n</nav>`);
+    expect(find(m.tree, "nav")!.runs).toBeUndefined();
+    expect(all(m.tree as Node).filter((n) => n.tag === "a").map((n) => n.runs)).toEqual([
+      [{ text: "Home", marks: [] }],
+      [{ text: "Blog", marks: [] }],
+    ]);
+  });
+
+  it.each([
+    ["an expression", `<p>Price: {price} dollars</p>`],
+    ["a component", `<p>Hello <Badge>new</Badge> there</p>`],
+    ["a line break", `<p>One<br>two</p>`],
+    ["a span", `<p>Hello <span class="x">there</span></p>`],
+    ["an attribute on a mark", `<p>Hello <strong class="x">there</strong></p>`],
+  ])("locks a paragraph that holds %s", async (_label, body) => {
+    const m = await model(body);
+    const p = find(m.tree, "p")!;
+    expect(p.textEditable).toBe(false);
+    expect(p.runs).toBeUndefined();
+  });
+
+  it("does not give runs to a locked paragraph's own marks", async () => {
+    const m = await model(`<p>Pay <strong>now</strong>: {price}</p>`);
+    expect(find(m.tree, "p")!.textEditable).toBe(false);
+    expect(find(m.tree, "strong")!.runs).toBeUndefined();
+  });
+
+  it("still finds editable text inside a locked node's elements", async () => {
+    const m = await model(`<section>Intro {price}<h2>Title</h2></section>`);
+    expect(find(m.tree, "section")!.textEditable).toBe(false);
+    expect(find(m.tree, "h2")!.runs).toEqual([{ text: "Title", marks: [] }]);
+  });
+
+  it("gives runs to a component with plain text content", async () => {
+    const m = await model(`<p><Badge>New</Badge> and more</p>`);
+    expect(find(m.tree, "p")!.textEditable).toBe(false);
+    expect(find(m.tree, "Badge")!.runs).toEqual([{ text: "New", marks: [] }]);
+  });
+
+  it("marks nothing on an element with no text", async () => {
+    const m = await model(`<div></div><img src="a.png" alt="A">`);
+    for (const n of all(m.tree as Node)) {
+      expect(n.runs).toBeUndefined();
+      expect(n.textEditable).toBeUndefined();
+    }
+  });
+
+  it("keeps the truncated text field on text nodes as before", async () => {
+    const m = await model(`<p>${LONG}</p>`);
+    const text = find(m.tree, "p")!.children[0];
+    expect(text.kind).toBe("text");
+    expect(text.text).toBe(LONG.slice(0, 80));
+  });
+
+  it.each([
+    ["plain", `<p>Hello there</p>`],
+    ["marks", `<p>Hello <strong>world</strong> and <em>you</em>.</p>`],
+    ["link", `<p>See <a href="/a?b=1&amp;c=2">the <code>docs</code></a>.</p>`],
+    ["layout", `<p>\n    Hello <em>there</em>\n  </p>`],
+    ["entities", `<p>Fish &amp; chips &lt;3</p>`],
+    ["component", `<Badge>New</Badge>`],
+  ])("round-trips: editText with the model's runs writes the same bytes (%s)", async (_label, body) => {
+    const m = await model(body);
+    const target = all(m.tree as Node).find((n) => n.runs)!;
+    const result = await resolveTextRuns(dir, {
+      component: { path: PAGE, baseVersion: m.version, textNodeId: target.id, runs: target.runs },
+    });
+    expect(result.refused).toBeUndefined();
+    const source = `---\nconst price = 5;\n---\n${body}\n`;
+    const out = source.slice(0, result.range.start) + result.replacement + source.slice(result.range.end);
+    expect(out).toBe(source);
+  });
+});

@@ -5,6 +5,7 @@ import { fileVersion } from "./file-version.mjs";
 import { buildTemplateNodeIndex, toPublicNode } from "./component-node-index.mjs";
 import { parseImports } from "./frontmatter-imports.mjs";
 import { loadBlockManifest, indexManifestByPath, BlockManifestError } from "./block-manifest.mjs";
+import { editableTextByNode } from "./text-run-edit.mjs";
 
 export class PageModelError extends Error {
   constructor(reason, message) {
@@ -34,6 +35,14 @@ function resolveComponentPaths(relPath, frontmatterSource) {
     byLocalName.set(localName, resolved);
   }
   return byLocalName;
+}
+
+/** Adds the editable-text fields from `editableTextByNode` (#2393): `runs` on a node `editText`
+ *  can rewrite without loss, `textEditable: false` on one whose text it would refuse. Both are
+ *  absent everywhere else, so a reader that doesn't know them sees the same tree as before. */
+function annotateText(node, editable) {
+  const entry = editable.get(node.id);
+  return { ...node, ...(entry ?? {}), children: node.children.map((c) => annotateText(c, editable)) };
 }
 
 function annotateBlocks(node, byLocalName, manifestByPath) {
@@ -73,7 +82,7 @@ export async function buildPageModel(projectRoot, relPath) {
     throw new PageModelError("parse-failed", `parse ${relPath}: ${err.message}`);
   }
   const { byId, rootId } = buildTemplateNodeIndex(ast, source);
-  const tree = toPublicNode(byId, rootId);
+  const tree = annotateText(toPublicNode(byId, rootId), editableTextByNode(byId, rootId, source));
   const fmNode = (ast.children ?? []).find((n) => n.type === "frontmatter");
   const byLocalName = resolveComponentPaths(relPath, fmNode?.value ?? "");
   let manifest;
