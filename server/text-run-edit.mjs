@@ -215,6 +215,77 @@ function trimEdges(runs, start, end) {
   return out.length > 0 ? out : [{ text: "", marks: [] }];
 }
 
+/** The inner content of the tag-shaped node at `outer`: from its open tag's end to its close
+ *  tag's start. Returns "no-open-tag" or "no-inner" when they can't be found. */
+function innerBounds(source, outer) {
+  const tagInfo = scanTagOpen(source, outer[0]);
+  if (!tagInfo) return "no-open-tag";
+  const openEnd = tagInfo.end;
+  const closeStart = source.lastIndexOf("<", outer[1] - 1);
+  // A self-closing/void element (e.g. `<img ... />`, `<br>`) has no real close tag to search
+  // for, so `closeStart` lands back at (or before) `outer[0]`, which is always < `openEnd`.
+  if (closeStart < openEnd) return "no-inner";
+  return { openEnd, closeStart };
+}
+
+const TAG_KINDS = new Set(["element", "component", "slot"]);
+const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
+
+/**
+ * Which nodes hold text `editText` can edit, for `get_page_model` (#2393). Returns a Map from
+ * node id to either `{ runs }` (the full runs, edges trimmed — what `editText` would accept back
+ * without loss) or `{ textEditable: false }` (the node has its own text, but also content
+ * `editText` would refuse to rewrite: a component, an `{expression}`, a `<br>`, …).
+ *
+ * A node gets runs when its whole inner content passes `parseHonestRuns` and holds text — either
+ * a direct text child or a single strong/em/code/a child (`<p><strong>All bold</strong></p>`).
+ * Several inline children and no direct text (`<nav><a>…</a><a>…</a></nav>`) is a container, not
+ * a paragraph, so its children are looked at instead. Nothing below a node with runs is reported:
+ * the runs already cover it. Below a locked node, its own inline marks are skipped too, so the
+ * bold word inside a locked sentence doesn't become editable on its own.
+ *
+ * If the page's spans can't be resolved, nothing is reported, and every node stays read-only.
+ */
+export function editableTextByNode(byId, rootId, source) {
+  const result = new Map();
+  let spans;
+  try {
+    spans = resolveAllSpans(byId, rootId, source);
+  } catch (err) {
+    if (!(err instanceof SpanResolutionError)) throw err;
+    return result;
+  }
+  const visit = (id, parentLocked) => {
+    const node = byId.get(id);
+    if (!node) return;
+    if (parentLocked && node.kind === "element" && MARK_ELEMENTS.has(node.tag)) return;
+    let locked = false;
+    if (TAG_KINDS.has(node.kind)) {
+      const children = node.childIds.map((cid) => byId.get(cid));
+      const hasText = children.some((c) => c?.kind === "text");
+      const loneMark = children.length === 1 && children[0]?.kind === "element" && MARK_ELEMENTS.has(children[0].tag);
+      if (hasText || loneMark) {
+        const outer = spans.get(id);
+        const bounds = outer ? innerBounds(source, outer) : null;
+        const parsed = typeof bounds === "object" && bounds !== null
+          ? parseHonestRuns(source.slice(bounds.openEnd, bounds.closeStart))
+          : null;
+        if (parsed && parsed.runs.some((r) => r.text.trim() !== "")) {
+          result.set(id, { runs: trimEdges(parsed.runs, true, true) });
+          return;
+        }
+        if (hasText) {
+          result.set(id, { textEditable: false });
+          locked = true;
+        }
+      }
+    }
+    for (const cid of node.childIds) visit(cid, locked);
+  };
+  visit(rootId, false);
+  return result;
+}
+
 export async function resolveTextRuns(projectRoot, edit) {
   const { component } = edit;
   if (!component || typeof component !== "object") return refuse("invalid-input", "component payload is required for editText");
@@ -271,14 +342,10 @@ export async function resolveTextRuns(projectRoot, edit) {
   // attribute list, corrupting the splice. `scanTagOpen` skips quoted values and brace-delimited
   // attribute expressions the same way `resolveAllSpans` already does when it first resolved
   // `outer` itself.
-  const tagInfo = scanTagOpen(source, outer[0]);
-  if (!tagInfo) return refuse("no-match", "could not resolve the element's opening tag");
-  const openEnd = tagInfo.end;
-  const closeStart = source.lastIndexOf("<", outer[1] - 1);
-  // Also refuses cleanly for a self-closing/void element (e.g. `<img ... />`, `<br>`) — there's
-  // no real close tag to search for, so `closeStart` lands back at (or before) `outer[0]`,
-  // which is always < `openEnd`.
-  if (closeStart < openEnd) return refuse("no-match", "could not resolve the element's inner-content boundary");
+  const bounds = innerBounds(source, outer);
+  if (bounds === "no-open-tag") return refuse("no-match", "could not resolve the element's opening tag");
+  if (bounds === "no-inner") return refuse("no-match", "could not resolve the element's inner-content boundary");
+  const { openEnd, closeStart } = bounds;
 
   const originalInner = source.slice(openEnd, closeStart);
   // #2361: never rewrite markup the runs model can't hold. Replacing it would delete it, and the

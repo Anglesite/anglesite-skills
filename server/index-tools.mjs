@@ -200,7 +200,7 @@ export function buildServer(projectRoot) {
     "get_page_model",
     {
       description:
-        "Parse a page .astro file into a block-annotated template tree: the same node shape get_component_model returns, with each component instance that resolves to a theme block-manifest entry carrying owner-facing name/description/icon/propEditors/slots. Used by the WYSIWYG block editor.",
+        "Parse a page .astro file into a block-annotated template tree: the same node shape get_component_model returns, with each component instance that resolves to a theme block-manifest entry carrying owner-facing name/description/icon/propEditors/slots. An element/component/slot whose whole content is text with strong/em/code/a href carries `runs` ([{text, marks, href?}], untruncated) — pass them to apply_edit's editText unchanged and the file stays byte-identical; one with its own text plus content editText would refuse (a component, an {expression}, a <br>, …) carries `textEditable: false`. Used by the WYSIWYG block editor.",
       inputSchema: z.object({
         path: z.string().describe("Page path relative to the project root, e.g. src/pages/index.astro"),
       }),
