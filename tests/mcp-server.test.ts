@@ -187,6 +187,7 @@ describe("MCP annotation server", () => {
         "create_post",
         "get_component_model",
         "get_file_version",
+        "get_node_source",
         "get_page_model",
         "list_annotations",
         "list_content",
@@ -781,6 +782,66 @@ describe("MCP annotation server", () => {
       expect(body.inverse.op).toBe("editText");
       const written = readFileSync(join(tmpDir, "src", "pages", "index.astro"), "utf-8");
       expect(written).toContain("<strong>Bye</strong>");
+    } finally {
+      proc.kill();
+    }
+  });
+
+  it("get_node_source returns a node's markup and imports from a get_page_model id, without writing (#2316)", async () => {
+    mkdirSync(join(tmpDir, "src", "pages"), { recursive: true });
+    const source = `---\nimport Callout from "../components/Callout.astro";\n---\n<main><Callout title="x"><p>in</p></Callout></main>\n`;
+    writeFileSync(join(tmpDir, "src", "pages", "index.astro"), source);
+    const proc = startServer(tmpDir);
+    try {
+      await sendMessage(proc, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "test", version: "1.0.0" },
+        },
+      });
+      sendNotification(proc, { jsonrpc: "2.0", method: "notifications/initialized" });
+
+      const modelResponse = await sendMessage(proc, {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_page_model", arguments: { path: "src/pages/index.astro" } },
+      });
+      const model = JSON.parse((modelResponse.result as { content: { text: string }[] }).content[0].text);
+      const main = model.tree.children.find((n: { tag?: string }) => n.tag === "main");
+      const callout = main.children.find((n: { tag?: string }) => n.tag === "Callout");
+
+      const readResponse = await sendMessage(proc, {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "get_node_source", arguments: { path: "src/pages/index.astro", nodeId: callout.id, baseVersion: model.version } },
+      });
+      const readResult = readResponse.result as { content: { text: string }[]; isError?: boolean };
+      expect(readResult.isError).toBeFalsy();
+      expect(JSON.parse(readResult.content[0].text)).toEqual({
+        type: "anglesite:node-source",
+        path: "src/pages/index.astro",
+        nodeId: callout.id,
+        version: model.version,
+        markup: `<Callout title="x"><p>in</p></Callout>`,
+        imports: [{ localName: "Callout", componentPath: "src/components/Callout.astro" }],
+      });
+      expect(readFileSync(join(tmpDir, "src", "pages", "index.astro"), "utf-8")).toBe(source);
+
+      const staleResponse = await sendMessage(proc, {
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: { name: "get_node_source", arguments: { path: "src/pages/index.astro", nodeId: callout.id, baseVersion: "sha256:000000000000" } },
+      });
+      const staleResult = staleResponse.result as { content: { text: string }[]; isError?: boolean };
+      expect(staleResult.isError).toBe(true);
+      expect(JSON.parse(staleResult.content[0].text)).toMatchObject({ type: "anglesite:node-source-failed", reason: "stale" });
     } finally {
       proc.kill();
     }
