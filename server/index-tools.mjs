@@ -18,6 +18,7 @@ import { creatableContentTypeIds } from "./content-types.mjs";
 import { buildComponentModel, ComponentModelError } from "./component-model.mjs";
 import { buildPageModel, PageModelError } from "./page-model.mjs";
 import { readFileVersion, FileVersionError } from "./file-version.mjs";
+import { readNodeSource } from "./component-structure-edit.mjs";
 
 /**
  * The plugin version is the single source of truth (`bin/release.ts` keeps the
@@ -245,6 +246,33 @@ export function buildServer(projectRoot) {
           isError: true,
         };
       }
+    },
+  );
+
+  // #2316: Copy of a whole node or block. Read-only; the same `{markup, imports?}` a remove-node
+  // inverse carries, so the app pastes a copied node exactly like a cut one.
+  server.registerTool(
+    "get_node_source",
+    {
+      description:
+        "Return one template node's own source markup and the component imports it needs, without changing the file — for copying a node or block. Works on components and pages (ids from get_component_model / get_page_model). baseVersion is required: ids are positional, so it proves nodeId still names the same node. Returns {path, nodeId, version, markup, imports?}; each import is {localName, componentPath} (project-relative) or {localName, specifier}, the shape apply_edit's raw insertBlock node.imports takes.",
+      inputSchema: z.object({
+        path: z.string().describe("Component or page path relative to the project root, e.g. src/components/Card.astro"),
+        nodeId: z.string().describe("The node's id from get_component_model / get_page_model"),
+        baseVersion: z.string().describe("The model's version; refused as stale if the file has changed since"),
+      }),
+    },
+    async ({ path, nodeId, baseVersion }) => {
+      const result = await readNodeSource(projectRoot, { path, nodeId, baseVersion });
+      if (result.refused) {
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ type: "anglesite:node-source-failed", reason: result.reason, detail: result.detail }) },
+          ],
+          isError: true,
+        };
+      }
+      return { content: [{ type: "text", text: JSON.stringify({ type: "anglesite:node-source", ...result }) }] };
     },
   );
 

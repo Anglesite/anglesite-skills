@@ -488,15 +488,12 @@ function frontmatterBodyEnd(source) {
   return trailingNewline ? afterDashes + trailingNewline[0].length : afterDashes;
 }
 
-function applyRemoveNode(file, source, byId, rootId, component) {
-  const { nodeId } = component;
-  if (typeof nodeId !== "string") {
-    return refuse("invalid-input", "remove-node requires component.nodeId");
-  }
-  const node = byId.get(nodeId);
-  if (!node) return refuse("no-match", "no node found at the given id — the file may have changed");
-  if (node.parentId === null) return refuse("invalid-input", "cannot remove the component's root");
-
+// A node's own source text and the component imports it needs, as a `{kind: "raw", markup,
+// imports?}` node spec an insertBlock can replay — shared by remove-node's inverse and the
+// `get_node_source` read tool (#2316 Copy), so a copied node and a cut node paste the same way.
+// `imports` is omitted when there are none, so a plain element keeps the exact `{kind, markup}`
+// shape. Returns `{ span, rawNode }`, or a refusal when the span can't be re-located lexically.
+function rawNodeSource(file, source, byId, rootId, nodeId) {
   let spans;
   try {
     spans = resolveAllSpans(byId, rootId, source);
@@ -514,6 +511,50 @@ function applyRemoveNode(file, source, byId, rootId, component) {
       "could not lexically re-locate the node's true source span without trusting compiler offsets — refusing rather than risking corruption"
     );
   }
+  const rawNode = { kind: "raw", markup: source.slice(span[0], span[1]) };
+  const imports = importsForComponents(file, source, collectComponentTags(byId, nodeId));
+  if (imports.length > 0) rawNode.imports = imports;
+  return { span, rawNode };
+}
+
+/**
+ * `get_node_source` (#2316): one template node's own markup and the component imports it needs,
+ * without changing the file — what the app's Copy puts on the pasteboard, in the same shape a
+ * Cut takes from remove-node's inverse. `baseVersion` is required: node ids are positional, so
+ * it is what proves `nodeId` still names the node the caller means.
+ * Returns `{ path, nodeId, version, markup, imports? }`, or a refusal (`{refused, reason, detail}`).
+ */
+export async function readNodeSource(projectRoot, { path: relPath, nodeId, baseVersion } = {}) {
+  if (!validPath(relPath)) {
+    return refuse("invalid-input", `not a project-relative .astro path: ${relPath}`);
+  }
+  if (typeof nodeId !== "string") return refuse("invalid-input", "nodeId is required");
+  if (typeof baseVersion !== "string") return refuse("invalid-input", "baseVersion is required");
+  const loaded = await loadFresh(projectRoot, relPath, baseVersion);
+  if (loaded.error) return loaded.error;
+  const { source, byId, rootId } = loaded;
+  const node = byId.get(nodeId);
+  if (!node) return refuse("no-match", "no node found at the given id — the file may have changed");
+  if (node.parentId === null) return refuse("invalid-input", "the root has no markup of its own to copy");
+  const found = rawNodeSource(relPath, source, byId, rootId, nodeId);
+  if (found.refused) return found;
+  const result = { path: relPath, nodeId, version: baseVersion, markup: found.rawNode.markup };
+  if (found.rawNode.imports) result.imports = found.rawNode.imports;
+  return result;
+}
+
+function applyRemoveNode(file, source, byId, rootId, component) {
+  const { nodeId } = component;
+  if (typeof nodeId !== "string") {
+    return refuse("invalid-input", "remove-node requires component.nodeId");
+  }
+  const node = byId.get(nodeId);
+  if (!node) return refuse("no-match", "no node found at the given id — the file may have changed");
+  if (node.parentId === null) return refuse("invalid-input", "cannot remove the component's root");
+
+  const found = rawNodeSource(file, source, byId, rootId, nodeId);
+  if (found.refused) return found;
+  const { span, rawNode } = found;
 
   const parent = byId.get(node.parentId);
   const removedIndex = parent.childIds.indexOf(nodeId);
@@ -527,14 +568,11 @@ function applyRemoveNode(file, source, byId, rootId, component) {
   // out to match its siblings (`layoutInsert`): own line, same indentation, or one step deeper
   // in a now-childless parent. Inline markup restores byte-for-byte too. What is NOT restored is
   // layout the siblings don't show, e.g. a blank line above the removed node.
+  //
+  // The removed subtree's component imports ride along on `rawNode` (#2316, see
+  // `rawNodeSource`), so replaying it — an undo, or the app pasting a cut block, possibly into
+  // another page — can put back an import the prune below is about to delete.
   const removedComponentNames = collectComponentTags(byId, nodeId);
-  // The removed subtree's component imports ride along on the inverse (#2316), so replaying it
-  // — an undo, or the app pasting a cut block, possibly into another page — can put back an
-  // import the prune below is about to delete. Omitted when there are none, so a plain-element
-  // delete's inverse keeps its exact `{kind, markup}` shape.
-  const rawNode = { kind: "raw", markup: source.slice(span[0], span[1]) };
-  const removedImports = importsForComponents(file, source, removedComponentNames);
-  if (removedImports.length > 0) rawNode.imports = removedImports;
   const inverse = {
     op: "insertBlock",
     component: { path: file, parentId: node.parentId, index: removedIndex, node: rawNode },
