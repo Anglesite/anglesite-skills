@@ -14,10 +14,10 @@ export function parseProps(frontmatterSource) {
   const destructure = frontmatterSource.match(/const\s*\{([\s\S]*?)\}\s*=\s*Astro\.props/);
   if (destructure) {
     for (const part of splitTopLevel(destructure[1])) {
-      const dm = part.match(/^\s*(\w+)\s*=\s*(.+?)\s*$/s);
+      const dm = part.match(/^\s*(\w+)\s*=/);
       if (!dm) continue;
       const prop = props.find((p) => p.name === dm[1]);
-      if (prop && isBalanced(dm[2].trim())) prop.default = dm[2].trim();
+      if (prop) prop.default = destructureDefault(part);
     }
   }
   return props;
@@ -26,7 +26,13 @@ export function parseProps(frontmatterSource) {
 // Split the destructure body on commas at bracket depth zero, outside string
 // literals, so defaults like ["a", "b"] or { x: 1, y: 2 } survive whole.
 function splitTopLevel(source) {
-  const parts = [];
+  return splitTopLevelSpans(source).map(([start, end]) => source.slice(start, end));
+}
+
+/** Like `splitTopLevel`, but returns each part's `[start, end)` offsets in `source` — the
+ *  `set-props-interface` writer (component-frontmatter-edit.mjs) edits parts in place. */
+export function splitTopLevelSpans(source) {
+  const spans = [];
   let depth = 0;
   let quote = null;
   let start = 0;
@@ -39,12 +45,23 @@ function splitTopLevel(source) {
     else if ("([{".includes(ch)) depth++;
     else if (")]}".includes(ch)) depth--;
     else if (ch === "," && depth === 0) {
-      parts.push(source.slice(start, i));
+      spans.push([start, i]);
       start = i + 1;
     }
   }
-  parts.push(source.slice(start));
-  return parts;
+  spans.push([start, source.length]);
+  return spans;
+}
+
+/** The default `parseProps` reports for one destructure part: the value of a plain
+ *  `name = value` part, or `null` (no default, an aliased `name: alias = value` part, or a
+ *  value with unbalanced brackets or quotes). Shared with the writer so it changes a default
+ *  only when the requested one differs from what the reader showed. */
+export function destructureDefault(part) {
+  const dm = part.match(/^\s*(\w+)\s*=\s*(.+?)\s*$/s);
+  if (!dm) return null;
+  const value = dm[2].trim();
+  return isBalanced(value) ? value : null;
 }
 
 // A malformed destructure (mid-edit in the live Component Editor) can leave a

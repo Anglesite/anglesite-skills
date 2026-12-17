@@ -13,6 +13,7 @@ import { fileVersion } from "../server/file-version.mjs";
 import { resolveComponentStructure } from "../server/component-structure-edit.mjs";
 import { resolveComponentStyle } from "../server/component-style-edit.mjs";
 import { resolveDesignToken } from "../server/design-token-edit.mjs";
+import { resolveComponentFrontmatter } from "../server/component-frontmatter-edit.mjs";
 
 const PAGE = `---
 import Card from "../components/Card.astro";
@@ -193,5 +194,100 @@ describe("undo restores the original bytes on multi-line markup (#2362)", () => 
   it("moveBlock then its moveBlock inverse", async () => {
     const { byId } = await index(PAGE);
     await roundTrip({ op: "moveBlock", component: { nodeId: byAttr(byId, "id", "m").id, newParentId: byAttr(byId, "id", "to").id, newIndex: 1 } });
+  });
+});
+
+// set-props-interface (Component Editor ▸ Props form). The form sends the WHOLE props array,
+// so the writer must diff it against what it read: changing one prop changes one line, and
+// doc comments, the destructure's renames and rest element, and the block's layout survive.
+// Shaped like the template's own components (JSDoc on each member, a renamed destructure).
+describe("set-props-interface changes only the prop that changed (#2362)", () => {
+  const COMPONENT = `---
+import { sitePath } from "../lib/paths";
+
+export interface Props {
+  /** The sound file: a path on this site. */
+  src: string;
+  /** The name of the recording. */
+  title?: string;   // shown above the player
+  /** Show a link to download the file. */
+  download?: boolean;
+}
+
+const {
+  src: requestedSrc,
+  title,
+  download = false,
+  ...attrs
+} = Astro.props;
+
+const src = sitePath(requestedSrc);
+---
+<audio src={src} {...attrs}></audio>
+`;
+  const CP = "src/components/AudioPlayer.astro";
+  // What the Props form shows for COMPONENT (parseProps), i.e. what an unedited save sends.
+  const SHOWN = [
+    { name: "src", type: "string", optional: false, default: null },
+    { name: "title", type: "string", optional: true, default: null },
+    { name: "download", type: "boolean", optional: true, default: "false" },
+  ];
+  const withProps = (props) => ({ op: "set-props-interface", component: { props } });
+  const edit = (props) => run(resolveComponentFrontmatter, withProps(props), COMPONENT, CP);
+
+  beforeEach(() => mkdirSync(join(root, "src/components"), { recursive: true }));
+
+  it("an unedited save is byte-identical", async () => {
+    const { after } = await edit(SHOWN);
+    expect(after).toBe(COMPONENT);
+  });
+
+  it("a type change rewrites only that type, keeping the line's comment", async () => {
+    const { after } = await edit(SHOWN.map((p) => (p.name === "title" ? { ...p, type: "string | null" } : p)));
+    expect(after).toBe(COMPONENT.replace("title?: string;", "title?: string | null;"));
+  });
+
+  it("making a prop required removes only its ?", async () => {
+    const { after } = await edit(SHOWN.map((p) => (p.name === "title" ? { ...p, optional: false } : p)));
+    expect(after).toBe(COMPONENT.replace("title?: string;", "title: string;"));
+  });
+
+  it("a default change rewrites only that default", async () => {
+    const { after } = await edit(SHOWN.map((p) => (p.name === "download" ? { ...p, default: "true" } : p)));
+    expect(after).toBe(COMPONENT.replace("download = false,", "download = true,"));
+  });
+
+  it("a new prop adds one member line and one destructure line, before the rest element", async () => {
+    const { after } = await edit([...SHOWN, { name: "loop", type: "boolean", optional: true, default: null }]);
+    expect(after).toBe(
+      COMPONENT.replace("  download?: boolean;\n", "  download?: boolean;\n  loop?: boolean;\n").replace(
+        "  download = false,\n",
+        "  download = false,\n  loop,\n",
+      ),
+    );
+  });
+
+  it("removing a prop removes its member, its doc comment and its destructure line only", async () => {
+    const { after } = await edit(SHOWN.filter((p) => p.name !== "title"));
+    expect(after).toBe(
+      COMPONENT.replace("  /** The name of the recording. */\n  title?: string;   // shown above the player\n", "").replace("  title,\n", ""),
+    );
+  });
+
+  it("keeps a renamed destructure (src: requestedSrc) when that prop is unchanged", async () => {
+    const { after } = await edit(SHOWN.map((p) => (p.name === "download" ? { ...p, default: null } : p)));
+    expect(after).toBe(COMPONENT.replace("  download = false,\n", "  download,\n"));
+    expect(after).toContain("  src: requestedSrc,\n");
+  });
+
+  it("an inline destructure stays on one line", async () => {
+    const source = `---\ninterface Props {\n  a: string;\n  b?: number;\n}\nconst { a, b = 1 } = Astro.props;\n---\n<p>{a}</p>\n`;
+    const props = [
+      { name: "a", type: "string", optional: false, default: null },
+      { name: "b", type: "number", optional: true, default: "1" },
+      { name: "c", type: "string", optional: true, default: '"x"' },
+    ];
+    const { after } = await run(resolveComponentFrontmatter, withProps(props), source, CP);
+    expect(after).toBe(source.replace("  b?: number;\n", "  b?: number;\n  c?: string;\n").replace("b = 1 }", 'b = 1, c = "x" }'));
   });
 });
