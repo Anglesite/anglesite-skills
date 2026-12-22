@@ -3,7 +3,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { recordEdit } from "../server/edit-history.mjs";
+import { OUTSIDE_CHANGE_SUBJECT, recordEdit } from "../server/edit-history.mjs";
+import { undoEdit } from "../server/undo-edit.mjs";
 
 let repo;
 
@@ -73,6 +74,38 @@ describe("recordEdit", () => {
     expect(parents[0]).toBe(b);
     expect(parents[1]).toBe(a);
     expect(git(["show", `${b}:README.md`])).toBe("two");
+  });
+
+  it("builds an edit on the version it started from when the file changed elsewhere (Anglesite#2591)", async () => {
+    writeFileSync(join(repo, "README.md"), "one\n");
+    const first = await recordEdit(repo, {
+      file: "README.md", range: { start: 0, end: 4 }, message: "a", before: { "README.md": "initial\n" },
+    });
+    expect(git(["rev-parse", `${first}^`])).toBe(git(["rev-parse", "HEAD"])); // nothing changed elsewhere
+
+    // Another program's change was copied in; the edit is made on top of it.
+    const outside = "changed in another app\n";
+    writeFileSync(join(repo, "README.md"), "edited on top\n");
+    const second = await recordEdit(repo, {
+      file: "README.md", range: { start: 0, end: 4 }, message: "b", before: { "README.md": outside },
+    });
+    expect(git(["show", `${second}:README.md`])).toBe("edited on top");
+    expect(git(["show", `${second}^:README.md`])).toBe(outside.trim());
+    expect(git(["log", "-1", "--format=%s", `${second}^`])).toBe(OUTSIDE_CHANGE_SUBJECT);
+    expect(git(["rev-parse", `${second}^^`])).toBe(first);
+
+    // Undo takes back the edit only, not the other program's change.
+    expect((await undoEdit(repo, { commit: second })).status).toBe("undone");
+    expect(readFileSync(join(repo, "README.md"), "utf-8")).toBe(outside);
+  });
+
+  it("builds an edit on a file that was added elsewhere", async () => {
+    writeFileSync(join(repo, "new.md"), "edited\n");
+    const sha = await recordEdit(repo, {
+      file: "new.md", range: { start: 0, end: 4 }, message: "a", before: { "new.md": "added elsewhere\n" },
+    });
+    expect(git(["show", `${sha}^:new.md`])).toBe("added elsewhere");
+    expect(git(["show", `${sha}^:README.md`])).toBe("initial");
   });
 
   it("captures an untracked new file too (not just files already tracked)", async () => {

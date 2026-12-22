@@ -28,10 +28,10 @@ function parseContent(response) {
 // Mirrors server/index-tools.mjs's production `onApplied` wiring: single-file ops record
 // `{file, range}`, multi-file ops (extract-component, and image ops per #1422) record `{files}`.
 function wireOnApplied(projectRoot) {
-  return ({ file, range, files, message }) =>
+  return ({ file, range, files, message, before }) =>
     files
-      ? recordEdit(projectRoot, { files, message })
-      : recordEdit(projectRoot, { file, range, message: `anglesite: edit ${file}` });
+      ? recordEdit(projectRoot, { files, message, before })
+      : recordEdit(projectRoot, { file, range, message: `anglesite: edit ${file}`, before });
 }
 
 beforeEach(() => {
@@ -66,12 +66,14 @@ describe("applyEdit — happy path", () => {
 
   it("invokes the onApplied hook and threads its return value into commit", async () => {
     let captured = null;
+    const original = readFileSync(join(root, "src/pages/index.astro"), "utf-8");
     const response = await applyEdit(root, makeEdit(), {
-      onApplied: async ({ file, range }) => {
-        captured = { file, range };
+      onApplied: async ({ file, range, before }) => {
+        captured = { file, range, before };
         return "deadbeef";
       },
     });
+    expect(captured?.before).toEqual({ "src/pages/index.astro": original });
     expect(captured?.file).toBe("src/pages/index.astro");
     expect(captured?.range.start).toBeTypeOf("number");
     const body = parseContent(response);
