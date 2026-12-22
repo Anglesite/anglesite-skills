@@ -126,7 +126,8 @@ export function buildServer(projectRoot) {
   // every single-file op, or `{files, message}` for ops that touch more than one path on disk:
   // extract-component's two-file write (Component Editor slice 5, Anglesite-app#495), and
   // insert-image/replace-image-src's source patch + optimized asset bytes (Anglesite-app#1422)
-  // — `recordEdit`'s `files` mode commits every listed path onto ONE commit.
+  // — `recordEdit`'s `files` mode commits every listed path onto ONE commit. Both forms carry
+  // `before`, each patched file's content just before the edit.
   server.registerTool(
     "apply_edit",
     {
@@ -136,10 +137,10 @@ export function buildServer(projectRoot) {
     },
     async (input) =>
       applyEdit(projectRoot, input, {
-        onApplied: ({ file, range, files, message }) =>
+        onApplied: ({ file, range, files, message, before }) =>
           files
-            ? recordEdit(projectRoot, { files, message })
-            : recordEdit(projectRoot, { file, range, message: `anglesite: edit ${file}` }),
+            ? recordEdit(projectRoot, { files, message, before })
+            : recordEdit(projectRoot, { file, range, message: `anglesite: edit ${file}`, before }),
       }),
   );
 

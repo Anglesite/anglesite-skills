@@ -265,6 +265,7 @@ async function applyExtractComponent(projectRoot, edit, resolution, opts) {
     try {
       commit = await opts.onApplied({
         files: [newFile.path, original.file],
+        before: { [original.file]: freshSource },
         projectRoot,
         message: `anglesite: extract ${newFile.path} from ${original.file}`,
       });
@@ -289,8 +290,8 @@ async function applyExtractComponent(projectRoot, edit, resolution, opts) {
  *
  * @param {string} projectRoot
  * @param {object} edit  payload from the `apply_edit` tool (already zod-validated)
- * @param {{ onApplied?: (info: {file:string, range:{start:number,end:number}, projectRoot:string}
- *   | {files:string[], projectRoot:string, message?:string}) => Promise<string|undefined> | string | undefined }} [opts]
+ * @param {{ onApplied?: (info: {file:string, range:{start:number,end:number}, before:Record<string,string>, projectRoot:string}
+ *   | {files:string[], before:Record<string,string>, projectRoot:string, message?:string}) => Promise<string|undefined> | string | undefined }} [opts]
  */
 export async function applyEdit(projectRoot, edit, opts = {}) {
   // The app's Foundation Models chat path (ApplyEditTool, #251) forwards NL instructions
@@ -399,10 +400,11 @@ export async function applyEdit(projectRoot, edit, opts = {}) {
       commit = imageResult
         ? await opts.onApplied({
             files: [file, ...imageResult.assets],
+            before: { [file]: source },
             projectRoot,
             message: `anglesite: ${edit.op === "insert-image" ? "insert" : "replace"} image in ${file}`,
           })
-        : await opts.onApplied({ file, range, projectRoot });
+        : await opts.onApplied({ file, range, before: { [file]: source }, projectRoot });
     } catch (err) {
       // Patch landed on disk but history-keeping failed. Surface as a successful apply with no
       // commit SHA — the user-visible source change is real; #298 can decide its own policy.

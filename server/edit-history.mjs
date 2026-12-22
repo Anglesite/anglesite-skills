@@ -10,6 +10,10 @@
  *   - `read-tree anglesite/edits` into the temp index, `hash-object -w` the post-patch file,
  *     `update-index --cacheinfo` to stage it, `write-tree`, `commit-tree`, `update-ref`
  *     with CAS (OLDVALUE) so concurrent calls can't lose commits.
+ *   - When a file changed outside this pipeline since the last commit here (the app copied in
+ *     another program's change), first commit the version the edit started from (`before`), so
+ *     the edit's parent always holds what the edit was made on. The app only saves an edit whose
+ *     parent matches the site's own file (Anglesite/Anglesite#2591), and undo restores it.
  *
  * Returns the new commit SHA, or `undefined` on any failure — that includes "projectRoot
  * isn't a git repo", "no commits yet on HEAD", "git binary missing", etc. The dispatcher
@@ -24,11 +28,18 @@ import { ANGLESITE_COMMIT_IDENTITY } from "./git-identity.mjs";
 
 const EDITS_REF = "refs/heads/anglesite/edits";
 
-function runGit(projectRoot, args, env = {}) {
+/**
+ * Subject of a commit that only catches the branch up with changes made elsewhere. The app
+ * matches it (`InProcessEditPersistence`) to tell such a commit from an edit it has to save.
+ */
+export const OUTSIDE_CHANGE_SUBJECT = "anglesite: outside change";
+
+function runGit(projectRoot, args, env = {}, input = undefined) {
   return execFileSync("git", args, {
     cwd: projectRoot,
     encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    input,
     env: { ...process.env, ...env },
   }).trim();
 }
@@ -54,16 +65,18 @@ function formatMessage({ file, files, range, message }) {
 
 /**
  * @param {string} projectRoot
- * @param {{ file: string, range: {start:number,end:number}, message?: string }
- *        | { files: string[], message?: string }} info
+ * @param {{ file: string, range: {start:number,end:number}, message?: string, before?: Record<string, string> }
+ *        | { files: string[], message?: string, before?: Record<string, string> }} info
  *   Single-file form (`file`/`range`) is the original, still-default shape every non-extract op
  *   uses. `files` (2+ paths) commits ALL of them onto ONE anglesite/edits commit — used by
  *   extract-component so "one semantic op → one commit" (the invariant every other op already
  *   gets for free) holds for its two-file write too, and so a single `undo_edit` call reverts
  *   the whole op atomically instead of needing one call per touched file.
+ *   `before` maps a touched path to its content just before the edit. Leave out a path the edit
+ *   created.
  * @returns {Promise<string | undefined>} commit SHA, or undefined on any failure
  */
-export async function recordEdit(projectRoot, { file, files, range, message }) {
+export async function recordEdit(projectRoot, { file, files, range, message, before = {} }) {
   if (!isGitRepo(projectRoot)) return undefined;
   const fileList = files ?? (file ? [file] : []);
   if (fileList.length === 0) return undefined;
@@ -83,22 +96,41 @@ export async function recordEdit(projectRoot, { file, files, range, message }) {
     const tmpIndex = join(tmpDir, "index");
     const env = { GIT_INDEX_FILE: tmpIndex };
     try {
-      runGit(projectRoot, ["read-tree", EDITS_REF], env);
+      const tip = runGit(projectRoot, ["rev-parse", EDITS_REF]);
+      runGit(projectRoot, ["read-tree", tip], env);
+      const stage = (f, blob) =>
+        // --cacheinfo lets us add/replace by blob SHA without consulting the working index;
+        // --add covers both "replace an existing path" and "add a path new to this tree".
+        runGit(projectRoot, ["update-index", "--add", "--cacheinfo", `100644,${blob},${f}`], env);
+
+      let parent = tip;
+      let hasOutsideChange = false;
+      for (const [f, content] of Object.entries(before)) {
+        // --path applies the same attribute filters as hashing the file on disk does.
+        const blob = runGit(projectRoot, ["hash-object", "-w", "--stdin", "--path", f], {}, content);
+        if (blob === tryRunGit(projectRoot, ["rev-parse", "-q", "--verify", `${tip}:${f}`])) continue;
+        stage(f, blob);
+        hasOutsideChange = true;
+      }
+      if (hasOutsideChange) {
+        const tree = runGit(projectRoot, ["write-tree"], env);
+        parent = runGit(projectRoot, [
+          "commit-tree", tree, "-p", tip, "-m", OUTSIDE_CHANGE_SUBJECT,
+        ], ANGLESITE_COMMIT_IDENTITY);
+      }
+
       for (const f of fileList) {
         // hash-object -w writes a blob from the on-disk file content into the object DB,
         // regardless of whether `f` is tracked or .gitignored, already existed, or is brand new.
         const blob = runGit(projectRoot, ["hash-object", "-w", "--", f]);
-        // --cacheinfo lets us add/replace by blob SHA without consulting the working index;
-        // --add covers both "replace an existing path" and "add a path new to this tree".
-        runGit(projectRoot, ["update-index", "--add", "--cacheinfo", `100644,${blob},${f}`], env);
+        stage(f, blob);
       }
       const tree = runGit(projectRoot, ["write-tree"], env);
-      const parent = runGit(projectRoot, ["rev-parse", EDITS_REF]);
       const commit = runGit(projectRoot, [
         "commit-tree", tree, "-p", parent, "-m", formatMessage({ file, files, range, message }),
       ], ANGLESITE_COMMIT_IDENTITY);
       // CAS update with OLDVALUE so two concurrent recordEdits can't silently clobber each other.
-      runGit(projectRoot, ["update-ref", EDITS_REF, commit, parent]);
+      runGit(projectRoot, ["update-ref", EDITS_REF, commit, tip]);
       return commit;
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });

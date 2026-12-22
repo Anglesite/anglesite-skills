@@ -223,10 +223,10 @@ describe("applyEdit — extract-component (real git repo: commit + undo)", () =>
         component: { path: "src/components/Hero.astro", baseVersion, nodeId: h2.id, newName: "CardTitle" },
       },
       {
-        onApplied: ({ file, range, files, message }) =>
+        onApplied: ({ file, range, files, message, before }) =>
           files
-            ? recordEdit(repo, { files, message })
-            : recordEdit(repo, { file, range, message: `anglesite: edit ${file}` }),
+            ? recordEdit(repo, { files, message, before })
+            : recordEdit(repo, { file, range, message: `anglesite: edit ${file}`, before }),
       },
     );
 
