@@ -5,6 +5,7 @@ import { fileVersion } from "./file-version.mjs";
 import { buildTemplateNodeIndex } from "./component-node-index.mjs";
 import { ensureImport, parseImports, pruneImportIfUnused } from "./frontmatter-imports.mjs";
 import { loadBlockManifest, indexManifestByName, BlockManifestError } from "./block-manifest.mjs";
+import { findImportChain } from "./component-import-graph.mjs";
 
 // `resolveAllSpans`/`SpanResolutionError`/`VOID_ELEMENTS`/`escapeAttr`/`importSpecifier`/
 // `collectComponentTags` are exported (in addition to being used locally) so
@@ -99,6 +100,13 @@ export async function resolveComponentStructure(projectRoot, edit) {
       }
       const result = applyInsertNode(relPath, source, byId, rootId, effectiveComponent);
       if (result.refused) return result;
+      const nesting = nestingChain(projectRoot, relPath, effectiveComponent.node);
+      if (nesting) {
+        return refuse(
+          "nests-itself",
+          `inserting this would put ${relPath} inside itself: ${[relPath, ...nesting].join(" → ")}`
+        );
+      }
       const { __insertAt, __final, ...rest } = result;
       const inverse = await computeInsertInverse(relPath, __final, __insertAt);
       if (!inverse) {
@@ -925,6 +933,16 @@ function addImports(source, imports) {
     source: source.slice(0, fmBodyStart) + newFmBody + source.slice(fmBodyStart + fmBody.length),
     shift: newFmBody.length - fmBody.length,
   };
+}
+
+// The import chain that would make `file` render itself if `node` were inserted into it
+// (Anglesite/Anglesite#2625): from a component the node imports to `file`, through relative
+// imports. `null` when the insert is safe. Runs after applyInsertNode has validated `node`.
+function nestingChain(projectRoot, file, node) {
+  const starts = node.kind === "component"
+    ? [node.componentPath]
+    : (node.imports ?? []).map((entry) => entry.componentPath).filter((path) => typeof path === "string");
+  return starts.length === 0 ? null : findImportChain(projectRoot, starts, file);
 }
 
 // The `{localName, componentPath | specifier}` entries a raw insert's markup needs (#2316), for
