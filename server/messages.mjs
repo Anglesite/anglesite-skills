@@ -30,6 +30,7 @@ export const EDIT_FAILED_REASONS = Object.freeze([
   "head-only-mode",
   "initial-commit",
   "working-tree-modified",
+  "nests-itself",
 ]);
 
 const KNOWN_TYPES = new Set(Object.values(MESSAGE_TYPES));
