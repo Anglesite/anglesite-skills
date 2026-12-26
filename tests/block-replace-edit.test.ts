@@ -134,6 +134,8 @@ describe("replaceBlocks", () => {
     const [p] = await ids(source, tag("p"));
     const code = { kind: "element", tag: "pre", children: [{ kind: "element", tag: "code", runs: [text("  if (a) { b }\n")] }] };
     expect(await replace(source, [p], [code])).toBe(page(`<pre><code>  if (a) &#123; b &#125;\n</code></pre>`));
+    const runs = { kind: "element", tag: "pre", runs: [{ text: "  if (a)\n    b", marks: ["code"] }] };
+    expect(await replace(source, [p], [runs])).toBe(page(`<pre><code>  if (a)\n    b</code></pre>`));
 
     const inline = `<main><p>One</p><p>Two</p></main>`;
     const [q] = await ids(inline, tag("p"));

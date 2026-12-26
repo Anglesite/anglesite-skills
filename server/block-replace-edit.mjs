@@ -165,7 +165,7 @@ class MarkupWriter {
     let content = "";
     if (spec.runs !== undefined) {
       const runs = checkedRuns(spec.runs);
-      content = serializeRuns(indent === null ? runs : trimEdges(runs, true, true));
+      content = serializeRuns(indent === null || preformatted ? runs : trimEdges(runs, true, true));
     }
     if (spec.children !== undefined && !Array.isArray(spec.children)) {
       throw new Refusal("invalid-input", "node.children must be an array");

@@ -35,6 +35,26 @@ describe("resolveTextRuns", () => {
     expect(result.replacement).toBe("Hello <strong>world</strong>");
   });
 
+  it("keeps the spaces at the start of code, and its undo gives the same bytes", async () => {
+    const edit = async (source: string, runs: unknown) => {
+      writeFileSync(join(projectRoot, "src/pages/index.astro"), source);
+      const { byId } = await indexSource(source);
+      const pre = [...byId.values()].find((n) => n.tag === "pre")!;
+      const { range, replacement, inverse } = await resolveTextRuns(projectRoot, {
+        op: "editText", component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), textNodeId: pre.id, runs },
+      });
+      return { source: source.slice(0, range.start) + replacement + source.slice(range.end), inverse };
+    };
+    for (const [before, runs, after] of [
+      [`<pre>\n  a\n    b\n</pre>`, [{ text: "    c\n  d", marks: [] }], `<pre>\n    c\n  d\n</pre>`],
+      [`<pre><code>  a</code></pre>`, [{ text: "    c", marks: ["code"] }], `<pre><code>    c</code></pre>`],
+    ] as const) {
+      const done = await edit(before, runs);
+      expect(done.source).toBe(after);
+      expect((await edit(after, done.inverse.component.runs)).source).toBe(before);
+    }
+  });
+
   it("escapes text content so a run's text can never break out as markup", async () => {
     const source = `---\n---\n<p id="t">old</p>\n`;
     writeFileSync(join(projectRoot, "src/pages/index.astro"), source);

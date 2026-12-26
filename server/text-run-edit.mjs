@@ -248,7 +248,7 @@ function innerBounds(source, outer) {
 
 const TAG_KINDS = new Set(["element", "component", "slot"]);
 /** Elements that hold only text when they are empty. An empty `<div>` can be anything. */
-const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption", "th", "td"]);
+const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption", "th", "td", "pre"]);
 const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
 
 /**
@@ -264,8 +264,8 @@ const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
  * the runs already cover it. Below a locked node, its own inline marks are skipped too, so the
  * bold word inside a locked sentence doesn't become editable on its own.
  *
- * An empty paragraph, heading, list item or table cell gets no runs but an empty list: a new one
- * starts empty.
+ * An empty paragraph, heading, list item, table cell or code block gets no runs but an empty list: a
+ * new one starts empty.
  *
  * If the page's spans can't be resolved, nothing is reported, and every node stays read-only.
  */
@@ -292,6 +292,17 @@ export function editableTextByNode(byId, rootId, source) {
           result.set(id, { runs: [] });
         }
         return;
+      }
+      if (node.tag === "pre" && spans.has(id)) {
+        // Spaces count in code. Only the line break right after `<pre>` isn't part of the text.
+        const bounds = innerBounds(source, spans.get(id));
+        const parsed = typeof bounds === "object"
+          ? parseHonestRuns(source.slice(bounds.openEnd, bounds.closeStart).replace(/^\r?\n/, ""))
+          : null;
+        const isBlank = parsed?.runs.every((r) => r.text.trim() === "");
+        if (parsed) result.set(id, { runs: isBlank ? [] : trimEdges(parsed.runs, false, true) });
+        else if (hasText) result.set(id, { textEditable: false });
+        if (parsed) return;
       }
       const loneMark = children.length === 1 && children[0]?.kind === "element" && MARK_ELEMENTS.has(children[0].tag);
       if (hasText || loneMark) {
@@ -394,13 +405,16 @@ export async function resolveTextRuns(projectRoot, edit) {
   // the same. The inverse runs drop that formatting too, so undo restores the original bytes.
   // Whitespace-only content has no text to sit between, so it keeps no layout.
   const blank = /^\s*$/.test(originalInner);
-  const lead = blank ? "" : /^\s*/.exec(originalInner)[0];
+  // In code the spaces at the start are text.
+  const lead = blank ? "" : (node.tag === "pre" ? /^(\r?\n)?/ : /^\s*/).exec(originalInner)[0];
   const trail = blank ? "" : /\s*$/.exec(originalInner)[0];
   const keepLead = lead.includes("\n") ? lead : "";
   const keepTrail = trail.includes("\n") ? trail : "";
-  const originalRuns = trimEdges(parsed.runs, keepLead !== "", keepTrail !== "");
+  const isLeadTrimmed = keepLead !== "" && node.tag !== "pre";
+  const textRuns = isLeadTrimmed || keepLead === "" ? parsed.runs : parseHonestRuns(originalInner.slice(keepLead.length)).runs;
+  const originalRuns = trimEdges(textRuns, isLeadTrimmed, keepTrail !== "");
   const inverse = { op: "editText", component: { path: relPath, textNodeId, runs: originalRuns } };
-  const newRuns = trimEdges(runs, keepLead !== "", keepTrail !== "");
+  const newRuns = trimEdges(runs, isLeadTrimmed, keepTrail !== "");
   const replacement = keepLead + serializeRuns(newRuns, parsed.order, parsed.br) + keepTrail;
   return { file: relPath, range: { start: openEnd, end: closeStart }, replacement, inverse };
 }

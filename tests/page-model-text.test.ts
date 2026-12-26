@@ -120,6 +120,15 @@ describe("get_page_model editable text (#2393)", () => {
     expect(all(m.tree as Node).filter((n) => n.tag === "p")[1].runs).toBeUndefined();
   });
 
+  it("keeps the spaces and lines of code, but not the line break right after <pre>", async () => {
+    const m = await model(`<pre>\n  a\n    b\n</pre>\n<pre><code>  if (x)\n</code></pre>\n<pre><code></code></pre>\n<pre><b>x</b> y</pre>`);
+    const pres = all(m.tree as Node).filter((n) => n.tag === "pre");
+    expect(pres.slice(0, 3).map((n) => n.runs)).toEqual([
+      [{ text: "  a\n    b", marks: [] }], [{ text: "  if (x)", marks: ["code"] }], [],
+    ]);
+    expect(pres[3]).toMatchObject({ textEditable: false });
+  });
+
   it("does not give runs to a locked paragraph's own marks", async () => {
     const m = await model(`<p>Pay <strong>now</strong>: {price}</p>`);
     expect(find(m.tree, "p")!.textEditable).toBe(false);
