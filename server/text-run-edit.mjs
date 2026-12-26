@@ -248,7 +248,7 @@ function innerBounds(source, outer) {
 
 const TAG_KINDS = new Set(["element", "component", "slot"]);
 /** Elements that hold only text when they are empty. An empty `<div>` can be anything. */
-const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption"]);
+const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption", "th", "td"]);
 const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
 
 /**
@@ -264,7 +264,8 @@ const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
  * the runs already cover it. Below a locked node, its own inline marks are skipped too, so the
  * bold word inside a locked sentence doesn't become editable on its own.
  *
- * An empty paragraph, heading or list item gets no runs but an empty list: a new line starts as one.
+ * An empty paragraph, heading, list item or table cell gets no runs but an empty list: a new one
+ * starts empty.
  *
  * If the page's spans can't be resolved, nothing is reported, and every node stays read-only.
  */

@@ -113,9 +113,9 @@ describe("get_page_model editable text (#2393)", () => {
     ]);
   });
 
-  it("gives an empty paragraph, heading or list item an empty list of runs", async () => {
-    const m = await model(`<p></p>\n<h2> </h2>\n<ul><li></li></ul>\n<div></div>\n<p><!-- x --></p>`);
-    expect(["p", "h2", "li"].map((t) => find(m.tree, t)!.runs)).toEqual([[], [], []]);
+  it("gives an empty paragraph, heading, list item or table cell an empty list of runs", async () => {
+    const m = await model(`<p></p>\n<h2> </h2>\n<ul><li></li></ul>\n<table><tr><th></th><td></td></tr></table>\n<div></div>\n<p><!-- x --></p>`);
+    expect(["p", "h2", "li", "th", "td"].map((t) => find(m.tree, t)!.runs)).toEqual([[], [], [], [], []]);
     expect(find(m.tree, "div")!.runs).toBeUndefined();
     expect(all(m.tree as Node).filter((n) => n.tag === "p")[1].runs).toBeUndefined();
   });
