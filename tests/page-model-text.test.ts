@@ -94,7 +94,7 @@ describe("get_page_model editable text (#2393)", () => {
   it.each([
     ["an expression", `<p>Price: {price} dollars</p>`],
     ["a component", `<p>Hello <Badge>new</Badge> there</p>`],
-    ["a line break", `<p>One<br>two</p>`],
+    ["a line break with an attribute", `<p>One<br class="wide">two</p>`],
     ["a span", `<p>Hello <span class="x">there</span></p>`],
     ["an attribute on a mark", `<p>Hello <strong class="x">there</strong></p>`],
   ])("locks a paragraph that holds %s", async (_label, body) => {
@@ -102,6 +102,22 @@ describe("get_page_model editable text (#2393)", () => {
     const p = find(m.tree, "p")!;
     expect(p.textEditable).toBe(false);
     expect(p.runs).toBeUndefined();
+  });
+
+  it("gives a paragraph with a line break its runs", async () => {
+    const m = await model(`<p>One<br>two</p>`);
+    expect(find(m.tree, "p")!.runs).toEqual([
+      { text: "One", marks: [] },
+      { text: "\n", br: true, marks: [] },
+      { text: "two", marks: [] },
+    ]);
+  });
+
+  it("gives an empty paragraph, heading or list item an empty list of runs", async () => {
+    const m = await model(`<p></p>\n<h2> </h2>\n<ul><li></li></ul>\n<div></div>\n<p><!-- x --></p>`);
+    expect(["p", "h2", "li"].map((t) => find(m.tree, t)!.runs)).toEqual([[], [], []]);
+    expect(find(m.tree, "div")!.runs).toBeUndefined();
+    expect(all(m.tree as Node).filter((n) => n.tag === "p")[1].runs).toBeUndefined();
   });
 
   it("does not give runs to a locked paragraph's own marks", async () => {

@@ -68,6 +68,33 @@ describe("resolveTextRuns", () => {
     expect(second.inverse.component.runs).toEqual([{ text: "Use {name} here", marks: [] }]);
   });
 
+  it.each(["<br>", "<br/>", "<br />"])("keeps a line break written as %s, and its undo gives the bytes back", async (br) => {
+    const path = "src/pages/index.astro";
+    const write = async (current: string, runs: unknown[]) => {
+      writeFileSync(join(projectRoot, path), current);
+      const { byId } = await indexSource(current);
+      const p = [...byId.values()].find((n) => n.tag === "p")!;
+      const result = await resolveTextRuns(projectRoot, { op: "editText", component: { path, baseVersion: fileVersion(current), textNodeId: p.id, runs } });
+      expect(result.refused).toBeFalsy();
+      return { result, source: current.slice(0, result.range.start) + result.replacement + current.slice(result.range.end) };
+    };
+    const source = `---\n---\n<p>\n  1 Main St${br}\n  <strong>Santa${br}Clara</strong>${br}\n</p>\n`;
+    const line = { text: "\n", br: true, marks: [] };
+    const edited = await write(source, [{ text: "2 Main St", marks: [] }, line, { text: "Clara", marks: ["strong"] }]);
+    expect(edited.source).toBe(`---\n---\n<p>\n  2 Main St${br}<strong>Clara</strong>\n</p>\n`);
+    expect(edited.result.inverse.component.runs).toEqual([
+      { text: "1 Main St", marks: [] },
+      line,
+      { text: "\n  ", marks: [] },
+      { text: "Santa", marks: ["strong"] },
+      { ...line, marks: ["strong"] },
+      { text: "Clara", marks: ["strong"] },
+      line,
+    ]);
+    const undone = await write(edited.source, edited.result.inverse.component.runs);
+    expect(undone.source).toBe(source);
+  });
+
   it("computes an inverse editText restoring the original runs", async () => {
     const source = `---\n---\n<p id="t">Hello world</p>\n`;
     writeFileSync(join(projectRoot, "src/pages/index.astro"), source);
@@ -213,7 +240,7 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     "a child component": `Call <Icon name="phone" /> us`,
     "an Astro expression": `Hi {site.owner}, welcome`,
     "an HTML comment": `Open <!-- TODO hours --> daily`,
-    "a <br>": `Line one<br>Line two`,
+    "a <br> with an attribute": `Line one<br class="wide">Line two`,
     "a <span> with a class": `Price <span class="sale">$5</span>`,
     "an <a> with an attribute besides href": `<a href="/x" target="_blank">Go</a>`,
     "a mark with an attribute": `<strong class="x">Bold</strong>`,

@@ -62,6 +62,7 @@ export const editOps = [
   "deleteBlock",
   "setProp",
   "duplicateBlock",
+  "replaceBlocks",
   "editText",
   "setDesignToken",
   "set-props-interface",
@@ -111,6 +112,11 @@ export const COMPONENT_EXTRACT_OPS = new Set(["extract-component"]);
  *  reasoning as COMPONENT_EXTRACT_OPS above. */
 export const COMPONENT_TEXT_OPS = new Set(["editText"]);
 
+/** `replaceBlocks`: replaces consecutive sibling blocks with new ones in one edit — the block
+ *  editor's split, join, convert and paste (see `block-replace-edit.mjs`, a module of its own like
+ *  the two above). */
+export const COMPONENT_REPLACE_OPS = new Set(["replaceBlocks"]);
+
 /** `setDesignToken` alone — it edits the theme's global stylesheet via `component`, not a
  *  specific .astro component's template/style/frontmatter, so it's deliberately its own Set
  *  rather than folded into COMPONENT_OPS below (it gets no post-apply `model` refetch — there's
@@ -127,7 +133,26 @@ export const COMPONENT_OPS = new Set([
   ...COMPONENT_FRONTMATTER_OPS,
   ...COMPONENT_EXTRACT_OPS,
   ...COMPONENT_TEXT_OPS,
+  ...COMPONENT_REPLACE_OPS,
 ]);
+
+/** Rich-text runs. A run with `br` is a line break; its `text` is "\n" when the server writes one. */
+const runsSchema = z.array(
+  z.object({
+    text: z.string(),
+    marks: z.array(z.enum(["strong", "em", "code"])).default([]),
+    href: z.string().optional(),
+    br: z.boolean().optional(),
+  }),
+);
+
+const importsSchema = z.array(
+  z.object({
+    localName: z.string().describe("The component's local name in the markup, e.g. \"Callout\""),
+    componentPath: z.string().optional().describe("Project-relative .astro path; the import specifier is computed relative to the edited file"),
+    specifier: z.string().optional().describe("A non-relative import specifier used verbatim (alias or package); exactly one of componentPath/specifier"),
+  }),
+);
 
 /** Structured payload for the four component-style ops. Identifies the target rule by its exact
  *  byte span (from `get_component_model`'s `styles[].span`) plus a `baseVersion` content-hash
@@ -160,14 +185,7 @@ export const componentEditSchema = z.object({
       componentPath: z.string().optional().describe("Project-relative .astro path to import, required when kind=component"),
       slotName: z.string().optional().describe("Named slot, for kind=slot; omitted means the default slot"),
       markup: z.string().optional().describe("Verbatim source markup to splice in as-is, required when kind=raw — used by deleteBlock's computed inverse to reconstruct an exact removed subtree"),
-      imports: z
-        .array(
-          z.object({
-            localName: z.string().describe("The component's local name in the markup, e.g. \"Callout\""),
-            componentPath: z.string().optional().describe("Project-relative .astro path; the import specifier is computed relative to the edited file"),
-            specifier: z.string().optional().describe("A non-relative import specifier used verbatim (alias or package); exactly one of componentPath/specifier"),
-          })
-        )
+      imports: importsSchema
         .optional()
         .describe("For kind=raw: the component imports the markup needs, added to the edited file's frontmatter if missing. deleteBlock's inverse fills this in for the components in the removed subtree"),
     })
@@ -177,9 +195,30 @@ export const componentEditSchema = z.object({
     .string()
     .optional()
     .describe("Owner-facing block-manifest name for insertBlock (e.g. \"Business Card\") — resolved server-side to {tag, componentPath} via blocks.manifest.json instead of the caller supplying them directly. Mutually exclusive with node.tag/node.componentPath."),
+  nodeIds: z
+    .array(z.string())
+    .optional()
+    .describe("For replaceBlocks: the blocks to replace, consecutive children of one parent, in order. In the inverse of an applied replaceBlocks, the ids of the new blocks."),
+  nodes: z
+    .array(
+      z.object({
+        kind: z.enum(["element", "component", "existing", "raw"]),
+        tag: z.string().optional().describe("HTML tag name (element) or component name (component)"),
+        componentPath: z.string().optional().describe("Project-relative .astro path to import, for kind=component without manifestBlock"),
+        manifestBlock: z.string().optional().describe("For kind=component: a blocks.manifest.json name, in place of tag and componentPath"),
+        nodeId: z.string().optional().describe("For kind=existing: one of nodeIds, or a node inside one, written as it is"),
+        attrs: z.record(z.string(), z.string().nullable()).optional().describe("Attributes to write; null leaves out one that attrsFrom would copy"),
+        attrsFrom: z.string().optional().describe("Copies the attributes of this replaced node; its id only the first time"),
+        runs: runsSchema.optional().describe("The text of the block, as in editText"),
+        children: z.array(z.record(z.string(), z.unknown())).optional().describe("Child nodes after the text, each with the same shape as an entry of nodes"),
+        markup: z.string().optional().describe("For kind=raw: source markup of one or more whole sibling blocks"),
+        imports: importsSchema.optional().describe("For kind=raw: the component imports the markup needs, as in insertBlock"),
+      }),
+    )
+    .optional()
+    .describe("For replaceBlocks: what to write in place of nodeIds — see block-replace-edit.mjs"),
   textNodeId: z.string().optional().describe("Target node id for editText — must be an element/component node (get_page_model's block-annotated tree)"),
-  runs: z
-    .array(z.object({ text: z.string(), marks: z.array(z.enum(["strong", "em", "code"])).default([]), href: z.string().optional() }))
+  runs: runsSchema
     .optional()
     .describe("Replacement rich-text runs for editText — see text-run-edit.mjs"),
   token: z.string().optional().describe("CSS custom-property name for setDesignToken, e.g. --color-primary (no --var()/calc() wrapping)"),
@@ -229,7 +268,7 @@ export const applyEditInputShape = {
   component: componentEditSchema
     .optional()
     .describe(
-      "Structured payload for every op that targets a component/page template or its scoped style rather than a page element via `selector`: set-style-property/remove-style-property/add-style-rule/set-rule-selector (component-style ops), insert-node/move-node/remove-node/set-attr and their WYSIWYG block-editor aliases insertBlock/moveBlock/deleteBlock/setProp/duplicateBlock (component-structure ops — see node/parentId/index/nodeId/newParentId/newIndex/name/value/manifestBlock), editText (rich-text run editing via textNodeId/runs), setDesignToken (global CSS custom-property editing via token/tokenValue), set-props-interface/set-script-zone (component-frontmatter ops), and extract-component (nodeId + newName)",
+      "Structured payload for every op that targets a component/page template or its scoped style rather than a page element via `selector`: set-style-property/remove-style-property/add-style-rule/set-rule-selector (component-style ops), insert-node/move-node/remove-node/set-attr and their WYSIWYG block-editor aliases insertBlock/moveBlock/deleteBlock/setProp/duplicateBlock (component-structure ops — see node/parentId/index/nodeId/newParentId/newIndex/name/value/manifestBlock), replaceBlocks (split, join, convert or paste blocks in one edit via nodeIds/nodes), editText (rich-text run editing via textNodeId/runs), setDesignToken (global CSS custom-property editing via token/tokenValue), set-props-interface/set-script-zone (component-frontmatter ops), and extract-component (nodeId + newName)",
     ),
   op: z
     .enum(editOps)

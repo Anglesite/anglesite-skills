@@ -51,10 +51,11 @@ function wrapperValue(run, kind) {
  *  runs that share an outer wrapper share ONE element (`<strong>a <em>b</em></strong>`, not
  *  `<strong>a </strong><strong><em>b</em></strong>`), so re-serializing parsed content gives
  *  back the same markup (#2362). Deterministic: the same runs and order always produce
- *  byte-identical markup — required for the golden tests. */
-function serializeRuns(runs, order = DEFAULT_ORDER) {
+ *  byte-identical markup — required for the golden tests. A run with `br` is a line break, written
+ *  as `br` (the form the page already uses). */
+export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />") {
   const level = (group, depth) => {
-    if (depth === order.length) return group.map((r) => escapeText(r.text)).join("");
+    if (depth === order.length) return group.map((r) => (r.br ? br : escapeText(r.text))).join("");
     const kind = order[depth];
     let out = "";
     for (let i = 0; i < group.length; ) {
@@ -126,23 +127,26 @@ function hasUnrecoverableEntity(s) {
 
 // One honest-markup tag at the start of a string: exactly the tags `serializeRuns` writes —
 // `<strong>`/`<em>`/`<code>` (open or close, no attributes) and `<a href="…">` / `</a>` (href
-// only, double-quoted, as `escapeAttr` writes it).
-const HONEST_TAG = /^(?:<(\/?)(strong|em|code)>|<a href="([^"<>]*)">|(<\/a>))/;
+// only, double-quoted, as `escapeAttr` writes it), and a `<br>` with no attributes.
+const HONEST_TAG = /^(?:<(\/?)(strong|em|code)>|<a href="([^"<>]*)">|(<\/a>)|(<br ?\/?>))/;
 const MARK_ORDER = ["strong", "em", "code"];
 
 /** Parses an element's ORIGINAL inner HTML into runs, or returns `null` when the content holds
  *  anything runs cannot represent (#2361): a child element or component other than the honest
  *  set, an attribute other than a lone `href` on `<a>`, an Astro `{expression}`, an HTML comment,
- *  a `<br>`, or mismatched/unclosed tags. `null` means `editText` must refuse: replacing that
+ *  or mismatched/unclosed tags. `null` means `editText` must refuse: replacing that
  *  content with re-serialized runs would delete it, and the undo inverse could not restore it.
  *
  *  For content that parses, the runs carry every mark and href, so the inverse is exact (multi-run
  *  content included). Re-serializing them can still differ from the original bytes only in
  *  canonical form — mark nesting order (`serializeRuns` always nests strong > em > code), a bare
- *  `&`/`>` written as an entity — never in content.
+ *  `&`/`>` written as an entity, all line breaks in the form of the first — never in content.
  *
- *  Returns `{runs, order}`: `order` is the wrapper nesting the content uses (`wrapperOrder`),
- *  for `serializeRuns` to keep.
+ *  A line break is a run of its own, `{text: "\n", br: true}`. Its text is a line break too, so a
+ *  reader that doesn't know `br` still keeps the words apart.
+ *
+ *  Returns `{runs, order, br}`: `order` is the wrapper nesting the content uses (`wrapperOrder`)
+ *  and `br` how it writes a line break, for `serializeRuns` to keep.
  *
  *  Text entity handling is unchanged from the earlier best-effort parser: a text segment is
  *  decoded through `unescapeText` only when it holds no entity that table can't reverse
@@ -155,13 +159,16 @@ function parseHonestRuns(innerHtml) {
   const stack = []; // open tags, innermost last: "strong" | "em" | "code" | "a"
   const stacks = []; // every multi-tag stack a run sat under, for `wrapperOrder`
   let href;
+  let br;
   let text = "";
+  const push = (run) => {
+    const marks = MARK_ORDER.filter((m) => stack.includes(m));
+    runs.push({ ...run, marks, ...(href !== undefined ? { href } : {}) });
+    if (stack.length > 1) stacks.push([...stack]);
+  };
   const flush = () => {
     if (!text) return;
-    const decoded = hasUnrecoverableEntity(text) ? text : unescapeText(text);
-    const marks = MARK_ORDER.filter((m) => stack.includes(m));
-    runs.push({ text: decoded, marks, ...(href !== undefined ? { href } : {}) });
-    if (stack.length > 1) stacks.push([...stack]);
+    push({ text: hasUnrecoverableEntity(text) ? text : unescapeText(text) });
     text = "";
   };
   let i = 0;
@@ -175,7 +182,7 @@ function parseHonestRuns(innerHtml) {
     const m = HONEST_TAG.exec(innerHtml.slice(lt));
     if (!m) return null;
     flush();
-    const [whole, closing, mark, openHref, closeA] = m;
+    const [whole, closing, mark, openHref, closeA, lineBreak] = m;
     if (mark) {
       if (closing) {
         if (stack.at(-1) !== mark) return null;
@@ -192,27 +199,31 @@ function parseHonestRuns(innerHtml) {
       if (stack.at(-1) !== "a") return null;
       stack.pop();
       href = undefined;
+    } else {
+      br ??= lineBreak;
+      push({ text: "\n", br: true });
     }
     i = lt + whole.length;
   }
   flush();
   if (stack.length > 0) return null;
-  return { runs: runs.length > 0 ? runs : [{ text: "", marks: [] }], order: wrapperOrder(stacks) };
+  return { runs: runs.length > 0 ? runs : [{ text: "", marks: [] }], order: wrapperOrder(stacks), br };
 }
 
 /** Trims leading whitespace from the first run (`start`) and trailing whitespace from the last
- *  (`end`), dropping runs that become empty. Always returns at least one run. */
-function trimEdges(runs, start, end) {
+ *  (`end`), dropping runs that become empty. A line break isn't whitespace. Always returns at least one
+ *  run. */
+export function trimEdges(runs, start, end) {
   let out = runs.map((r) => ({ ...r }));
   if (start) {
-    while (out.length > 0) {
+    while (out.length > 0 && !out[0].br) {
       out[0].text = out[0].text.replace(/^\s+/, "");
       if (out[0].text !== "") break;
       out.shift();
     }
   }
   if (end) {
-    while (out.length > 0) {
+    while (out.length > 0 && !out.at(-1).br) {
       const last = out[out.length - 1];
       last.text = last.text.replace(/\s+$/, "");
       if (last.text !== "") break;
@@ -236,13 +247,15 @@ function innerBounds(source, outer) {
 }
 
 const TAG_KINDS = new Set(["element", "component", "slot"]);
+/** Elements that hold only text when they are empty. An empty `<div>` can be anything. */
+const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption"]);
 const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
 
 /**
  * Which nodes hold text `editText` can edit, for `get_page_model` (#2393). Returns a Map from
  * node id to either `{ runs }` (the full runs, edges trimmed — what `editText` would accept back
  * without loss) or `{ textEditable: false }` (the node has its own text, but also content
- * `editText` would refuse to rewrite: a component, an `{expression}`, a `<br>`, …).
+ * `editText` would refuse to rewrite: a component, an `{expression}`, …).
  *
  * A node gets runs when its whole inner content passes `parseHonestRuns` and holds text — either
  * a direct text child or a single strong/em/code/a child (`<p><strong>All bold</strong></p>`).
@@ -250,6 +263,8 @@ const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
  * a paragraph, so its children are looked at instead. Nothing below a node with runs is reported:
  * the runs already cover it. Below a locked node, its own inline marks are skipped too, so the
  * bold word inside a locked sentence doesn't become editable on its own.
+ *
+ * An empty paragraph, heading or list item gets no runs but an empty list: a new line starts as one.
  *
  * If the page's spans can't be resolved, nothing is reported, and every node stays read-only.
  */
@@ -270,6 +285,13 @@ export function editableTextByNode(byId, rootId, source) {
     if (TAG_KINDS.has(node.kind)) {
       const children = node.childIds.map((cid) => byId.get(cid));
       const hasText = children.some((c) => c?.kind === "text");
+      if (children.length === 0 && TEXT_ELEMENTS.has(node.tag) && spans.has(id)) {
+        const bounds = innerBounds(source, spans.get(id));
+        if (typeof bounds === "object" && /^\s*$/.test(source.slice(bounds.openEnd, bounds.closeStart))) {
+          result.set(id, { runs: [] });
+        }
+        return;
+      }
       const loneMark = children.length === 1 && children[0]?.kind === "element" && MARK_ELEMENTS.has(children[0].tag);
       if (hasText || loneMark) {
         const outer = spans.get(id);
@@ -361,7 +383,7 @@ export async function resolveTextRuns(projectRoot, edit) {
   if (!parsed) {
     return refuse(
       "unsupported-content",
-      "the element holds markup editText cannot represent (a child component or element outside strong/em/code/a, an attribute other than a lone href, an {expression}, a comment, or a <br>) — refusing rather than deleting it",
+      "the element holds markup editText cannot represent (a child component or element outside strong/em/code/a, an attribute other than a lone href, an {expression}, or a comment) — refusing rather than deleting it",
     );
   }
 
@@ -378,6 +400,6 @@ export async function resolveTextRuns(projectRoot, edit) {
   const originalRuns = trimEdges(parsed.runs, keepLead !== "", keepTrail !== "");
   const inverse = { op: "editText", component: { path: relPath, textNodeId, runs: originalRuns } };
   const newRuns = trimEdges(runs, keepLead !== "", keepTrail !== "");
-  const replacement = keepLead + serializeRuns(newRuns, parsed.order) + keepTrail;
+  const replacement = keepLead + serializeRuns(newRuns, parsed.order, parsed.br) + keepTrail;
   return { file: relPath, range: { start: openEnd, end: closeStart }, replacement, inverse };
 }
