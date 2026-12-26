@@ -70,6 +70,16 @@ describe("get_page_model editable text (#2393)", () => {
     expect(find(m.tree, "strong")!.runs).toBeUndefined();
   });
 
+  it("gives runs to a text in which each word has a format (Anglesite/Anglesite#2831)", async () => {
+    const m = await model(`<li><code>npm i</code><br><strong>then</strong> <em>run</em></li>`);
+    expect(find(m.tree, "li")!.runs).toEqual([
+      { text: "npm i", marks: ["code"] }, { text: "\n", br: true, marks: [] }, { text: "then", marks: ["strong"] },
+      { text: " ", marks: [] }, { text: "run", marks: ["em"] },
+    ]);
+    const links = await model(`<p><a href="/">Home</a> <a href="/b">Blog</a></p>`);
+    expect(find(links.tree, "p")!.runs).toBeUndefined();
+  });
+
   it("trims the element's own layout whitespace from the runs", async () => {
     const m = await model(`<p>\n    Hello there\n  </p>`);
     expect(find(m.tree, "p")!.runs).toEqual([{ text: "Hello there", marks: [] }]);

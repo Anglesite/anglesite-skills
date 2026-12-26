@@ -340,8 +340,13 @@ export function editableTextByNode(byId, rootId, source) {
         else if (hasText) result.set(id, { textEditable: false });
         if (parsed) return;
       }
-      const loneMark = children.length === 1 && children[0]?.kind === "element" && MARK_ELEMENTS.has(children[0].tag);
-      if (hasText || loneMark) {
+      const isMark = (child) => child?.kind === "element" && MARK_ELEMENTS.has(child.tag);
+      const loneMark = children.length === 1 && isMark(children[0]);
+      // Such as `<strong>a</strong><br><em>b</em>`: a text in which each word has a format. A row of
+      // links stays a container.
+      const allMarks = TEXT_ELEMENTS.has(node.tag) && children.some((child) => isMark(child) && child.tag !== "a") &&
+        children.every((child) => isMark(child) || (child?.kind === "element" && child.tag === "br"));
+      if (hasText || loneMark || allMarks) {
         const outer = spans.get(id);
         const bounds = outer ? innerBounds(source, outer) : null;
         const parsed = typeof bounds === "object" && bounds !== null
