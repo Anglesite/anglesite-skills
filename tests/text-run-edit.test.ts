@@ -35,6 +35,53 @@ describe("resolveTextRuns", () => {
     expect(result.replacement).toBe("Hello <strong>world</strong>");
   });
 
+  it("keeps the spaces at the start of code, and its undo gives the same bytes", async () => {
+    const edit = async (source: string, runs: unknown) => {
+      writeFileSync(join(projectRoot, "src/pages/index.astro"), source);
+      const { byId } = await indexSource(source);
+      const pre = [...byId.values()].find((n) => n.tag === "pre")!;
+      const { range, replacement, inverse } = await resolveTextRuns(projectRoot, {
+        op: "editText", component: { path: "src/pages/index.astro", baseVersion: fileVersion(source), textNodeId: pre.id, runs },
+      });
+      return { source: source.slice(0, range.start) + replacement + source.slice(range.end), inverse };
+    };
+    for (const [before, runs, after] of [
+      [`<pre>\n  a\n    b\n</pre>`, [{ text: "    c\n  d", marks: [] }], `<pre>\n    c\n  d\n</pre>`],
+      [`<pre><code>  a</code></pre>`, [{ text: "    c", marks: ["code"] }], `<pre><code>    c</code></pre>`],
+      [`<pre>\na</pre>`, [{ text: "\na", marks: [] }], `<pre>\n\na</pre>`],
+    ] as const) {
+      const done = await edit(before, runs);
+      expect(done.source).toBe(after);
+      expect((await edit(after, done.inverse.component.runs)).source).toBe(before);
+    }
+    // What is typed as `&lt;` is shown as that, not as `<`.
+    const typed = await edit(`<pre><code>a</code></pre>`, [{ text: "&lt;b> &amp;", marks: ["code"] }]);
+    expect(typed.source).toBe(`<pre><code>&amp;lt;b&gt; &amp;amp;</code></pre>`);
+    expect((await edit(typed.source, [{ text: "a", marks: ["code"] }])).inverse.component.runs[0].text).toBe("&lt;b> &amp;");
+    // A browser drops a newline right after the tag.
+    expect((await edit(`<pre>a</pre>`, [{ text: "\na", marks: [] }])).source).toBe(`<pre>\n\na</pre>`);
+  });
+
+  it.each([
+    ["on lines of their own", "One\n    <ul>\n      <li>Two</li>\n    </ul>\n  ", "New\n    <ul>\n      <li>Two</li>\n    </ul>\n  "],
+    ["on one line", "One <ul><li>Two</li></ul>", "New<ul><li>Two</li></ul>"],
+    ["with no text yet", "\n    <ul><li>Two</li></ul>", "New\n    <ul><li>Two</li></ul>"],
+  ])("changes only the text before the lists in a list item (Anglesite/Anglesite#2831): %s", async (_, inner, expected) => {
+    const path = "src/pages/index.astro";
+    const page = (content: string) => `---\n---\n<ul>\n  <li class="x">${content}</li>\n</ul>\n`;
+    const edit = async (source: string, runs: unknown[]) => {
+      writeFileSync(join(projectRoot, path), source);
+      const { byId } = await indexSource(source);
+      const li = [...byId.values()].find((n) => n.tag === "li")!;
+      const done = await resolveTextRuns(projectRoot, { op: "editText", component: { path, baseVersion: fileVersion(source), textNodeId: li.id, runs } });
+      expect(done.refused, done.detail).toBeFalsy();
+      return { source: source.slice(0, done.range.start) + done.replacement + source.slice(done.range.end), inverse: done.inverse };
+    };
+    const changed = await edit(page(inner), [{ text: "New", marks: [] }]);
+    expect(changed.source).toBe(page(expected));
+    expect((await edit(changed.source, changed.inverse.component.runs)).source).toBe(page(inner));
+  });
+
   it("escapes text content so a run's text can never break out as markup", async () => {
     const source = `---\n---\n<p id="t">old</p>\n`;
     writeFileSync(join(projectRoot, "src/pages/index.astro"), source);

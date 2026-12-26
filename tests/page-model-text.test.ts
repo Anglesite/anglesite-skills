@@ -70,6 +70,16 @@ describe("get_page_model editable text (#2393)", () => {
     expect(find(m.tree, "strong")!.runs).toBeUndefined();
   });
 
+  it("gives runs to a text in which each word has a format (Anglesite/Anglesite#2831)", async () => {
+    const m = await model(`<li><code>npm i</code><br><strong>then</strong> <em>run</em></li>`);
+    expect(find(m.tree, "li")!.runs).toEqual([
+      { text: "npm i", marks: ["code"] }, { text: "\n", br: true, marks: [] }, { text: "then", marks: ["strong"] },
+      { text: " ", marks: [] }, { text: "run", marks: ["em"] },
+    ]);
+    const links = await model(`<p><a href="/">Home</a> <a href="/b">Blog</a></p>`);
+    expect(find(links.tree, "p")!.runs).toBeUndefined();
+  });
+
   it("trims the element's own layout whitespace from the runs", async () => {
     const m = await model(`<p>\n    Hello there\n  </p>`);
     expect(find(m.tree, "p")!.runs).toEqual([{ text: "Hello there", marks: [] }]);
@@ -113,11 +123,20 @@ describe("get_page_model editable text (#2393)", () => {
     ]);
   });
 
-  it("gives an empty paragraph, heading or list item an empty list of runs", async () => {
-    const m = await model(`<p></p>\n<h2> </h2>\n<ul><li></li></ul>\n<div></div>\n<p><!-- x --></p>`);
-    expect(["p", "h2", "li"].map((t) => find(m.tree, t)!.runs)).toEqual([[], [], []]);
+  it("gives an empty paragraph, heading, list item or table cell an empty list of runs", async () => {
+    const m = await model(`<p></p>\n<h2> </h2>\n<ul><li></li></ul>\n<table><tr><th></th><td></td></tr></table>\n<div></div>\n<p><!-- x --></p>`);
+    expect(["p", "h2", "li", "th", "td"].map((t) => find(m.tree, t)!.runs)).toEqual([[], [], [], [], []]);
     expect(find(m.tree, "div")!.runs).toBeUndefined();
     expect(all(m.tree as Node).filter((n) => n.tag === "p")[1].runs).toBeUndefined();
+  });
+
+  it("keeps the spaces and lines of code, but not the line break right after <pre>", async () => {
+    const m = await model(`<pre>\n  a\n    b\n</pre>\n<pre><code>  if (x)\n</code></pre>\n<pre><code></code></pre>\n<pre><b>x</b> y</pre>`);
+    const pres = all(m.tree as Node).filter((n) => n.tag === "pre");
+    expect(pres.slice(0, 3).map((n) => n.runs)).toEqual([
+      [{ text: "  a\n    b", marks: [] }], [{ text: "  if (x)", marks: ["code"] }], [],
+    ]);
+    expect(pres[3]).toMatchObject({ textEditable: false });
   });
 
   it("does not give runs to a locked paragraph's own marks", async () => {
@@ -182,5 +201,37 @@ describe("get_page_model comments (Anglesite/Anglesite#2831)", () => {
     expect(texts).toEqual(["C", "F"]);
     const holders = all(m.tree as Node).filter((n) => (n as { commentInside?: boolean }).commentInside);
     expect(holders.map((n) => n.tag)).toEqual(["main", "ul"]);
+  });
+});
+
+describe("get_page_model list items with lists in them (Anglesite/Anglesite#2831)", () => {
+  const items = async (body: string) => {
+    const m = await model(body);
+    return all(m.tree as Node).filter((n) => n.tag === "li") as (Node & { ownRuns?: unknown[] })[];
+  };
+
+  it("gives the text before the lists as ownRuns, and the items in the lists as usual", async () => {
+    const [outer, inner] = await items(`<ul>\n  <li>One <strong>bold</strong>\n    <ul>\n      <li>Two</li>\n    </ul>\n  </li>\n</ul>`);
+    expect(outer.ownRuns).toEqual([{ text: "One ", marks: [] }, { text: "bold", marks: ["strong"] }]);
+    // For a reader that doesn't know ownRuns.
+    expect(outer.textEditable).toBe(false);
+    expect(outer.runs).toBeUndefined();
+    expect(inner.runs).toEqual([{ text: "Two", marks: [] }]);
+  });
+
+  it("gives an empty list when there is no text yet", async () => {
+    const [outer] = await items(`<ul><li>\n<ol><li>Two</li></ol></li></ul>`);
+    expect(outer.ownRuns).toEqual([]);
+  });
+
+  it.each([
+    ["a paragraph", `<p>One</p><ul><li>Two</li></ul>`],
+    ["text after the list", `One<ul><li>Two</li></ul>after`],
+    ["a comment", `One<!-- x --><ul><li>Two</li></ul>`],
+    ["a comment between the lists", `One<ul><li>Two</li></ul><!-- x --><ol><li>Three</li></ol>`],
+    ["a live value", `One {price}<ul><li>Two</li></ul>`],
+  ])("gives none with %s", async (_, content) => {
+    const [outer] = await items(`<ul><li>${content}</li></ul>`);
+    expect(outer.ownRuns).toBeUndefined();
   });
 });

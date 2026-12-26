@@ -52,6 +52,40 @@ const page = (body: string) => `---\nconst x = 1;\n---\n<main>\n  ${body}\n</mai
 const text = (t: string, ...marks: string[]) => ({ text: t, marks });
 
 describe("replaceBlocks", () => {
+  describe("lists in lists", () => {
+    const existing = (...nodeIds: string[]) => nodeIds.map((nodeId) => ({ kind: "existing", nodeId }));
+    const list = `<ul class="x">\n    <li id="a">a</li>\n    <li>b <em>it</em></li>\n    <li>c</li>\n  </ul>`;
+
+    it("moves an item into a new list in the item before it, and into the list that is there", async () => {
+      const source = page(list);
+      const [a, b, c] = await ids(source, tag("li"));
+      const nested = await replace(source, [a, b], [
+        { kind: "element", tag: "li", attrsFrom: a, runs: [text("a")], children: [{ kind: "element", tag: "ul", children: existing(b) }] },
+      ]);
+      expect(nested).toBe(page(
+        `<ul class="x">\n    <li id="a">a\n      <ul>\n        <li>b <em>it</em></li>\n      </ul>\n    </li>\n    <li>c</li>\n  </ul>`));
+      const [, inner] = await ids(nested, tag("ul"));
+      const [a2, b2, c2] = await ids(nested, tag("li"));
+      expect(c).toBeDefined();
+      expect(await replace(nested, [a2, c2], [
+        { kind: "element", tag: "li", attrsFrom: a2, runs: [text("a")], children: [{ kind: "element", tag: "ul", attrsFrom: inner, children: existing(b2, c2) }] },
+      ])).toBe(page(
+        `<ul class="x">\n    <li id="a">a\n      <ul>\n        <li>b <em>it</em></li>\n        <li>c</li>\n      </ul>\n    </li>\n  </ul>`));
+    });
+
+    it("moves an item out, with the items after it in a list of its own", async () => {
+      const source = page(`<ul>\n    <li>a\n      <ul>\n        <li>b</li>\n        <li>c</li>\n        <li>d</li>\n      </ul>\n    </li>\n  </ul>`);
+      const [, inner] = await ids(source, tag("ul"));
+      const [a, b, c, d] = await ids(source, tag("li"));
+      const part = (...nodeIds: string[]) => ({ kind: "element", tag: "ul", attrsFrom: inner, children: existing(...nodeIds) });
+      expect(await replace(source, [a], [
+        { kind: "element", tag: "li", attrsFrom: a, runs: [text("a")], children: [part(b)] },
+        { kind: "element", tag: "li", attrsFrom: c, runs: [text("c")], children: [part(d)] },
+      ])).toBe(page(
+        `<ul>\n    <li>a\n      <ul>\n        <li>b</li>\n      </ul>\n    </li>\n    <li>c\n      <ul>\n        <li>d</li>\n      </ul>\n    </li>\n  </ul>`));
+    });
+  });
+
   describe("comments between the children of a replaced block", () => {
     const list = `<ul class="x">\n    <!-- keep in step with the menu -->\n    <li>a</li>\n\n    <!-- b is new --><li>b</li>\n    <li>c</li> <!-- last -->\n  </ul>`;
     const item = (t: string) => ({ kind: "element", tag: "p", runs: [text(t)] });
@@ -134,6 +168,11 @@ describe("replaceBlocks", () => {
     const [p] = await ids(source, tag("p"));
     const code = { kind: "element", tag: "pre", children: [{ kind: "element", tag: "code", runs: [text("  if (a) { b }\n")] }] };
     expect(await replace(source, [p], [code])).toBe(page(`<pre><code>  if (a) &#123; b &#125;\n</code></pre>`));
+    const runs = { kind: "element", tag: "pre", runs: [{ text: "  if (a)\n    b", marks: ["code"] }] };
+    expect(await replace(source, [p], [runs])).toBe(page(`<pre><code>  if (a)\n    b</code></pre>`));
+    // A browser drops a newline right after the tag.
+    const line = { kind: "element", tag: "pre", runs: [{ text: "\na", marks: [] }] };
+    expect(await replace(source, [p], [line])).toBe(page(`<pre>\n\na</pre>`));
 
     const inline = `<main><p>One</p><p>Two</p></main>`;
     const [q] = await ids(inline, tag("p"));
