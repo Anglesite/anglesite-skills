@@ -170,6 +170,9 @@ describe("replaceBlocks", () => {
     expect(await replace(source, [p], [code])).toBe(page(`<pre><code>  if (a) &#123; b &#125;\n</code></pre>`));
     const runs = { kind: "element", tag: "pre", runs: [{ text: "  if (a)\n    b", marks: ["code"] }] };
     expect(await replace(source, [p], [runs])).toBe(page(`<pre><code>  if (a)\n    b</code></pre>`));
+    // A browser drops a newline right after the tag.
+    const line = { kind: "element", tag: "pre", runs: [{ text: "\na", marks: [] }] };
+    expect(await replace(source, [p], [line])).toBe(page(`<pre>\n\na</pre>`));
 
     const inline = `<main><p>One</p><p>Two</p></main>`;
     const [q] = await ids(inline, tag("p"));

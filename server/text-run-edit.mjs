@@ -29,8 +29,11 @@ const ENTITY_OR_SPECIAL = /&(?:#[0-9]+;|#[xX][0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;
 const TEXT_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "{": "&#123;", "}": "&#125;" };
 
 function escapeText(s) {
-  // A well-formed character reference passes through untouched.
-  return String(s).replace(ENTITY_OR_SPECIAL, (m) => TEXT_ESCAPES[m] ?? m);
+  // `parseHonestRuns` leaves a text as it is in the source only when it has a reference that
+  // `unescapeText` can't reverse, and then each reference passes through untouched. In any other
+  // text, `&lt;` is what the reader sees, such as in code about HTML.
+  const special = hasUnrecoverableEntity(s) ? ENTITY_OR_SPECIAL : /[&<>{}]/g;
+  return String(s).replace(special, (m) => TEXT_ESCAPES[m] ?? m);
 }
 
 const MARK_TAGS = { strong: "strong", em: "em", code: "code" };
@@ -449,6 +452,9 @@ export async function resolveTextRuns(projectRoot, edit) {
   const originalRuns = trimEdges(textRuns, isLeadTrimmed, keepTrail !== "");
   const inverse = { op: "editText", component: { path: relPath, textNodeId, runs: originalRuns } };
   const newRuns = trimEdges(runs, isLeadTrimmed, keepTrail !== "");
-  const replacement = keepLead + serializeRuns(newRuns, parsed.order, parsed.br) + keepTrail;
+  const text = serializeRuns(newRuns, parsed.order, parsed.br);
+  // A browser drops a newline right after `<pre>`, so code that starts with one needs two.
+  const extra = node.tag === "pre" && keepLead === "" && text.startsWith("\n") ? "\n" : "";
+  const replacement = keepLead + extra + text + keepTrail;
   return { file: relPath, range: { start: openEnd, end: closeStart }, replacement, inverse };
 }

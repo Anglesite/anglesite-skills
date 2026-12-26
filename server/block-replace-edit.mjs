@@ -166,6 +166,8 @@ class MarkupWriter {
     if (spec.runs !== undefined) {
       const runs = checkedRuns(spec.runs);
       content = serializeRuns(indent === null || preformatted ? runs : trimEdges(runs, true, true));
+      // A browser drops the first newline in these, so a text that starts with one needs two.
+      if (preformatted && content.startsWith("\n")) content = `\n${content}`;
     }
     if (spec.children !== undefined && !Array.isArray(spec.children)) {
       throw new Refusal("invalid-input", "node.children must be an array");

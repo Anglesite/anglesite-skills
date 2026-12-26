@@ -48,11 +48,18 @@ describe("resolveTextRuns", () => {
     for (const [before, runs, after] of [
       [`<pre>\n  a\n    b\n</pre>`, [{ text: "    c\n  d", marks: [] }], `<pre>\n    c\n  d\n</pre>`],
       [`<pre><code>  a</code></pre>`, [{ text: "    c", marks: ["code"] }], `<pre><code>    c</code></pre>`],
+      [`<pre>\na</pre>`, [{ text: "\na", marks: [] }], `<pre>\n\na</pre>`],
     ] as const) {
       const done = await edit(before, runs);
       expect(done.source).toBe(after);
       expect((await edit(after, done.inverse.component.runs)).source).toBe(before);
     }
+    // What is typed as `&lt;` is shown as that, not as `<`.
+    const typed = await edit(`<pre><code>a</code></pre>`, [{ text: "&lt;b> &amp;", marks: ["code"] }]);
+    expect(typed.source).toBe(`<pre><code>&amp;lt;b&gt; &amp;amp;</code></pre>`);
+    expect((await edit(typed.source, [{ text: "a", marks: ["code"] }])).inverse.component.runs[0].text).toBe("&lt;b> &amp;");
+    // A browser drops a newline right after the tag.
+    expect((await edit(`<pre>a</pre>`, [{ text: "\na", marks: [] }])).source).toBe(`<pre>\n\na</pre>`);
   });
 
   it.each([
