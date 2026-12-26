@@ -246,6 +246,27 @@ function innerBounds(source, outer) {
   return { openEnd, closeStart };
 }
 
+/** The place of the text of the node at `id`. For a list item that ends with lists, that is what it
+ *  has before them: its lists are blocks of their own (Anglesite/Anglesite#2831). `hasLists` says so.
+ *  A comment between or after the lists isn't text, so then it is the whole content. */
+function textBounds(source, byId, spans, id) {
+  const bounds = innerBounds(source, spans.get(id));
+  const node = byId.get(id);
+  if (typeof bounds !== "object" || node.kind !== "element" || node.tag !== "li") return bounds;
+  const children = node.childIds.map((cid) => byId.get(cid));
+  const isList = (child) => child?.kind === "element" && (child.tag === "ul" || child.tag === "ol");
+  const lists = children.slice(children.findIndex(isList));
+  if (!children.some(isList) || !lists.every((list) => isList(list) && spans.has(list.id))) return bounds;
+  let end = spans.get(lists[0].id)[0];
+  for (const { id: listId } of lists) {
+    const [start, listEnd] = spans.get(listId);
+    if (source.slice(end, start).trim() !== "") return bounds;
+    end = listEnd;
+  }
+  if (source.slice(end, bounds.closeStart).trim() !== "") return bounds;
+  return { openEnd: bounds.openEnd, closeStart: spans.get(lists[0].id)[0], hasLists: true };
+}
+
 const TAG_KINDS = new Set(["element", "component", "slot"]);
 /** Elements that hold only text when they are empty. An empty `<div>` can be anything. */
 const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption"]);
@@ -266,6 +287,9 @@ const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
  *
  * An empty paragraph, heading or list item gets no runs but an empty list: a new line starts as one.
  *
+ * A list item with text and then lists in it gets `ownRuns`, the text before the lists. It isn't
+ * `runs`, because those are all that a node holds. The items in its lists are looked at as usual.
+ *
  * If the page's spans can't be resolved, nothing is reported, and every node stays read-only.
  */
 export function editableTextByNode(byId, rootId, source) {
@@ -285,6 +309,15 @@ export function editableTextByNode(byId, rootId, source) {
     if (TAG_KINDS.has(node.kind)) {
       const children = node.childIds.map((cid) => byId.get(cid));
       const hasText = children.some((c) => c?.kind === "text");
+      const own = spans.has(id) ? textBounds(source, byId, spans, id) : null;
+      const ownText = own?.hasLists ? parseHonestRuns(source.slice(own.openEnd, own.closeStart)) : null;
+      if (ownText) {
+        const isBlank = ownText.runs.every((r) => r.text.trim() === "");
+        // A reader that doesn't know `ownRuns` must still leave the text alone.
+        result.set(id, { ownRuns: isBlank ? [] : trimEdges(ownText.runs, true, true), ...(hasText ? { textEditable: false } : {}) });
+        for (const child of children) if (child.tag === "ul" || child.tag === "ol") visit(child.id, false);
+        return;
+      }
       if (children.length === 0 && TEXT_ELEMENTS.has(node.tag) && spans.has(id)) {
         const bounds = innerBounds(source, spans.get(id));
         if (typeof bounds === "object" && /^\s*$/.test(source.slice(bounds.openEnd, bounds.closeStart))) {
@@ -371,7 +404,7 @@ export async function resolveTextRuns(projectRoot, edit) {
   // attribute list, corrupting the splice. `scanTagOpen` skips quoted values and brace-delimited
   // attribute expressions the same way `resolveAllSpans` already does when it first resolved
   // `outer` itself.
-  const bounds = innerBounds(source, outer);
+  const bounds = textBounds(source, byId, spans, textNodeId);
   if (bounds === "no-open-tag") return refuse("no-match", "could not resolve the element's opening tag");
   if (bounds === "no-inner") return refuse("no-match", "could not resolve the element's inner-content boundary");
   const { openEnd, closeStart } = bounds;
@@ -394,7 +427,8 @@ export async function resolveTextRuns(projectRoot, edit) {
   // Whitespace-only content has no text to sit between, so it keeps no layout.
   const blank = /^\s*$/.test(originalInner);
   const lead = blank ? "" : /^\s*/.exec(originalInner)[0];
-  const trail = blank ? "" : /\s*$/.exec(originalInner)[0];
+  // Before a list, the space at the end is the layout of that list.
+  const trail = blank && !bounds.hasLists ? "" : /\s*$/.exec(originalInner)[0];
   const keepLead = lead.includes("\n") ? lead : "";
   const keepTrail = trail.includes("\n") ? trail : "";
   const originalRuns = trimEdges(parsed.runs, keepLead !== "", keepTrail !== "");
