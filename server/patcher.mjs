@@ -9,6 +9,7 @@ import { resolveComponentFrontmatter } from "./component-frontmatter-edit.mjs";
 import { resolveComponentExtract } from "./component-extract-edit.mjs";
 import { resolveInsertImage } from "./insert-image-edit.mjs";
 import { resolveTextRuns } from "./text-run-edit.mjs";
+import { resolveReplaceBlocks } from "./block-replace-edit.mjs";
 import { resolveDesignToken } from "./design-token-edit.mjs";
 import {
   COMPONENT_STYLE_OPS,
@@ -16,6 +17,7 @@ import {
   COMPONENT_FRONTMATTER_OPS,
   COMPONENT_EXTRACT_OPS,
   COMPONENT_TEXT_OPS,
+  COMPONENT_REPLACE_OPS,
   DESIGN_TOKEN_OPS,
 } from "./apply-edit-schema.mjs";
 
@@ -30,7 +32,7 @@ import {
  *
  * Tries resolvers in priority order: edit-style → component-style ops →
  * component-structure ops → component-frontmatter ops → component-extract op →
- * editText → setDesignToken → content-frontmatter image → .mdoc → Keystatic
+ * editText → replaceBlocks → setDesignToken → content-frontmatter image → .mdoc → Keystatic
  * YAML/JSON → .astro. Returns the first non-refusal. If all refuse, returns
  * the most informative refusal (from the highest-priority resolver that had
  * an opinion).
@@ -75,6 +77,9 @@ export async function resolve(projectRoot, edit) {
   }
   if (COMPONENT_TEXT_OPS.has(edit.op)) {
     return resolveTextRuns(projectRoot, edit);
+  }
+  if (COMPONENT_REPLACE_OPS.has(edit.op)) {
+    return resolveReplaceBlocks(projectRoot, edit);
   }
   if (DESIGN_TOKEN_OPS.has(edit.op)) {
     return resolveDesignToken(projectRoot, edit);

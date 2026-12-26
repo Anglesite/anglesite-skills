@@ -34,11 +34,11 @@ export function escapeAttr(s) {
   return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 }
 
-function validPath(relPath) {
+export function validPath(relPath) {
   return typeof relPath === "string" && relPath.endsWith(".astro") && !normalize(relPath).startsWith("..") && !relPath.startsWith("/");
 }
 
-async function loadFresh(projectRoot, relPath, baseVersion) {
+export async function loadFresh(projectRoot, relPath, baseVersion) {
   const absPath = join(projectRoot, relPath);
   let source;
   try {
@@ -309,6 +309,32 @@ export function scanTagOpen(s, start) {
     j++;
   }
   return null;
+}
+
+/** The attributes of the opening tag at `start`, as `{ name, text }` with `text` exactly as the
+ *  source has it (`class="a"`, `{...rest}`, `open`). Null when the tag has no end. */
+export function scanAttributes(s, start) {
+  const tag = scanTagOpen(s, start);
+  if (!tag) return null;
+  const end = tag.end - (tag.selfClosing ? 2 : 1);
+  let j = start + 1;
+  while (isWordChar(s[j])) j++;
+  const attributes = [];
+  while (j < end) {
+    if (/\s/.test(s[j])) {
+      j++;
+      continue;
+    }
+    const from = j;
+    while (j < end && !/\s/.test(s[j])) {
+      if (s[j] === '"' || s[j] === "'" || s[j] === "`") j = skipQuoted(s, j, s[j]);
+      else if (s[j] === "{") j = scanBraceBlock(s, j);
+      else j++;
+    }
+    const text = s.slice(from, j);
+    attributes.push({ name: text.split("=", 1)[0], text });
+  }
+  return attributes;
 }
 
 // If `s[i]` starts a tag (open or close), returns { closing, name, afterName }; else null.
@@ -792,7 +818,7 @@ function resolveInsertionPoint(byId, rootId, spans, source, parent, index, exclu
 // The indentation in front of `offset` when only spaces/tabs separate it from a preceding
 // newline — i.e. the thing at `offset` starts its own line. `null` otherwise (inline layout, or
 // the very start of the file).
-function ownLineIndent(source, offset) {
+export function ownLineIndent(source, offset) {
   let i = offset;
   while (i > 0 && (source[i - 1] === " " || source[i - 1] === "\t")) i--;
   return i > 0 && source[i - 1] === "\n" ? source.slice(i, offset) : null;
@@ -914,7 +940,7 @@ function applyInsertNode(file, source, byId, rootId, component) {
 // far the template after the frontmatter moved, for correcting an insertion offset. Refuses
 // (via `error`) when a local name is already imported from a different file: a second import of
 // the same name would break the page's build.
-function addImports(source, imports) {
+export function addImports(source, imports) {
   const fmMatch = source.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
   if (!fmMatch) {
     const lines = imports.map((i) => `import ${i.localName} from "${i.specifier}";\n`).join("");
@@ -954,7 +980,7 @@ function nestingChain(projectRoot, file, node) {
 // every component tag in `names` that `source`'s frontmatter imports. A relative specifier is
 // returned as a project-relative `componentPath`, so the entry still resolves when replayed
 // into a different file; anything else (an alias or package specifier) is returned verbatim.
-function importsForComponents(file, source, names) {
+export function importsForComponents(file, source, names) {
   if (names.length === 0) return [];
   const fmMatch = source.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
   if (!fmMatch) return [];
@@ -975,7 +1001,7 @@ function importsForComponents(file, source, names) {
 // Validates a raw insert's caller-supplied `node.imports` and resolves each entry to
 // `{localName, specifier}` relative to `file`. Strict, because each entry becomes a line of
 // code in the page's frontmatter.
-function resolveRawImports(file, imports) {
+export function resolveRawImports(file, imports) {
   if (!Array.isArray(imports)) return { error: "node.imports must be an array" };
   const resolved = [];
   for (const entry of imports) {
@@ -1042,7 +1068,7 @@ async function reresolveSpans(finalSource) {
 // True if `nodeId` is a descendant of `ancestorId`, walking `byId`'s `parentId` chain
 // upward from `nodeId`. Used to refuse move-node when the requested destination sits
 // inside the subtree of the node being moved (which would otherwise create a cycle).
-function isDescendant(byId, ancestorId, nodeId) {
+export function isDescendant(byId, ancestorId, nodeId) {
   const node = byId.get(nodeId);
   let cur = node?.parentId ?? null;
   while (cur !== null) {
