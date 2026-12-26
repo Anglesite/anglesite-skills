@@ -172,3 +172,15 @@ describe("get_page_model editable text (#2393)", () => {
     expect(out).toBe(source);
   });
 });
+
+describe("get_page_model comments (Anglesite/Anglesite#2831)", () => {
+  it("marks a node with a comment between it and the one before it, and a node with one beside its children", async () => {
+    const m = await model(
+      `<main>\n  <!-- first -->\n  <h1>A</h1>\n  <p>B</p><!-- one -->\n  <!-- two -->\n  <p>C {price}</p>\n  <ul><li>D <!-- in it --></li><li>E</li><!-- x --><li>F</li></ul>\n</main>`);
+    const marked = all(m.tree as Node).filter((n) => (n as { commentBefore?: boolean }).commentBefore);
+    const texts = marked.map((n) => all(n).find((c) => c.text)?.text ?? n.tag);
+    expect(texts).toEqual(["C", "F"]);
+    const holders = all(m.tree as Node).filter((n) => (n as { commentInside?: boolean }).commentInside);
+    expect(holders.map((n) => n.tag)).toEqual(["main", "ul"]);
+  });
+});

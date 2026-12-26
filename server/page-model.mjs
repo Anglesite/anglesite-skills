@@ -6,6 +6,7 @@ import { buildTemplateNodeIndex, toPublicNode } from "./component-node-index.mjs
 import { parseImports } from "./frontmatter-imports.mjs";
 import { loadBlockManifest, indexManifestByPath, BlockManifestError } from "./block-manifest.mjs";
 import { editableTextByNode } from "./text-run-edit.mjs";
+import { SpanResolutionError, resolveAllSpans } from "./component-structure-edit.mjs";
 
 export class PageModelError extends Error {
   constructor(reason, message) {
@@ -45,6 +46,36 @@ function annotateText(node, editable) {
   return { ...node, ...(entry ?? {}), children: node.children.map((c) => annotateText(c, editable)) };
 }
 
+/** Marks where HTML comments are (#2831), because the tree has no node for them: `commentBefore: true`
+ *  on a node with one between it and the sibling before it, and `commentInside: true` on a node with
+ *  one beside its children. An edit that joins the two siblings, or that takes the last child out of
+ *  the node, would delete the comment. */
+function annotateComments(node, spans, source) {
+  const isComment = (from, to) => from !== undefined && to !== undefined && source.slice(from, to).includes("<!--");
+  const [start, end] = spans.get(node.id) ?? [];
+  let previousEnd;
+  let inside = false;
+  const children = node.children.map((child) => {
+    const [childStart, childEnd] = spans.get(child.id) ?? [];
+    const before = isComment(previousEnd, childStart);
+    inside ||= before || (previousEnd === undefined && isComment(start, childStart));
+    previousEnd = childEnd;
+    return { ...annotateComments(child, spans, source), ...(before ? { commentBefore: true } : {}) };
+  });
+  inside ||= isComment(previousEnd, end);
+  return { ...node, children, ...(inside ? { commentInside: true } : {}) };
+}
+
+/** Where each node is in the source, or nothing when the source and the tree can't be matched. */
+function spansOf(byId, rootId, source) {
+  try {
+    return resolveAllSpans(byId, rootId, source);
+  } catch (err) {
+    if (err instanceof SpanResolutionError) return new Map();
+    throw err;
+  }
+}
+
 function annotateBlocks(node, byLocalName, manifestByPath) {
   let block = null;
   if (node.kind === "component" && node.tag) {
@@ -82,7 +113,9 @@ export async function buildPageModel(projectRoot, relPath) {
     throw new PageModelError("parse-failed", `parse ${relPath}: ${err.message}`);
   }
   const { byId, rootId } = buildTemplateNodeIndex(ast, source);
-  const tree = annotateText(toPublicNode(byId, rootId), editableTextByNode(byId, rootId, source));
+  const tree = annotateComments(
+    annotateText(toPublicNode(byId, rootId), editableTextByNode(byId, rootId, source)),
+    spansOf(byId, rootId, source), source);
   const fmNode = (ast.children ?? []).find((n) => n.type === "frontmatter");
   const byLocalName = resolveComponentPaths(relPath, fmNode?.value ?? "");
   let manifest;

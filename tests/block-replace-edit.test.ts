@@ -52,6 +52,42 @@ const page = (body: string) => `---\nconst x = 1;\n---\n<main>\n  ${body}\n</mai
 const text = (t: string, ...marks: string[]) => ({ text: t, marks });
 
 describe("replaceBlocks", () => {
+  describe("comments between the children of a replaced block", () => {
+    const list = `<ul class="x">\n    <!-- keep in step with the menu -->\n    <li>a</li>\n\n    <!-- b is new --><li>b</li>\n    <li>c</li> <!-- last -->\n  </ul>`;
+    const item = (t: string) => ({ kind: "element", tag: "p", runs: [text(t)] });
+    const part = (from: string, ...children: string[]) => ({
+      kind: "element", tag: "ul", attrsFrom: from, children: children.map((nodeId) => ({ kind: "existing", nodeId })),
+    });
+
+    it("stay where they are when an item leaves the list, with the space between the items", async () => {
+      const source = page(list);
+      const [ul] = await ids(source, tag("ul"));
+      const [a, b, c] = await ids(source, tag("li"));
+      expect(await replace(source, [ul], [part(ul, a, b), item("c")])).toBe(page(
+        `<ul class="x">\n    <!-- keep in step with the menu -->\n    <li>a</li>\n\n    <!-- b is new --><li>b</li>\n    <!-- last -->\n  </ul>\n  <p>c</p>`));
+      expect(await replace(source, [ul], [part(ul, a), item("b"), part(ul, c)])).toBe(page(
+        `<ul class="x">\n    <!-- keep in step with the menu -->\n    <li>a</li>\n\n    <!-- b is new -->\n  </ul>\n  <p>b</p>\n  <ul class="x">\n    <li>c</li> <!-- last -->\n  </ul>`));
+      expect(await replace(source, [ul], [item("a"), part(ul, b, c)])).toBe(page(
+        `<p>a</p>\n  <ul class="x">\n    <!-- keep in step with the menu -->\n    <!-- b is new --><li>b</li>\n    <li>c</li> <!-- last -->\n  </ul>`));
+    });
+
+    it("stay in a list on one line", async () => {
+      const source = `<div><ul><!-- 1 --><li>a</li><!-- 2 --><li>b</li></ul></div>`;
+      const [ul] = await ids(source, tag("ul"));
+      const [a, b] = await ids(source, tag("li"));
+      expect(await replace(source, [ul], [part(ul, a), item("b")])).toBe(
+        `<div><ul><!-- 1 --><li>a</li><!-- 2 --></ul><p>b</p></div>`);
+      expect(await replace(source, [ul], [item("a"), part(ul, b)])).toBe(
+        `<div><p>a</p><ul><!-- 1 --><!-- 2 --><li>b</li></ul></div>`);
+    });
+
+    it("refuses an edit that would delete one", async () => {
+      const source = page(`<ul>\n    <!-- only -->\n    <li>a</li>\n  </ul>`);
+      const [ul] = await ids(source, tag("ul"));
+      expect(await send(source, { nodeIds: [ul], nodes: [item("a")] })).toMatchObject({ refused: true, reason: "unsupported-content" });
+    });
+  });
+
   it("splits a paragraph in two, and gives back the ids of both", async () => {
     const source = page(`<p id="a" class="lede">Open <strong>daily</strong>. Closed Mondays.</p>\n  <p>Next</p>`);
     const [p] = await ids(source, tag("p"));
