@@ -700,6 +700,8 @@ function buildMarkup(nodeSpec) {
   if (nodeSpec.kind === "component") {
     return `<${nodeSpec.tag} />`;
   }
+  // `<img></img>` isn't valid HTML.
+  if (VOID_ELEMENTS.has(nodeSpec.tag)) return `<${nodeSpec.tag} />`;
   return `<${nodeSpec.tag}></${nodeSpec.tag}>`;
 }
 
@@ -916,6 +918,9 @@ function addImports(source, imports) {
   const fmMatch = source.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
   if (!fmMatch) {
     const lines = imports.map((i) => `import ${i.localName} from "${i.specifier}";\n`).join("");
+    // `---` directly followed by `---` is a frontmatter with no line in it, which `fmMatch` misses.
+    const empty = source.match(/^---\r?\n(?=---)/);
+    if (empty) return { source: empty[0] + lines + source.slice(empty[0].length), shift: lines.length };
     const prefix = `---\n${lines}---\n`;
     return { source: prefix + source, shift: prefix.length };
   }

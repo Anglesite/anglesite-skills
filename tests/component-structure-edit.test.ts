@@ -988,6 +988,47 @@ describe("resolveComponentStructure — invertible ops (insertBlock/moveBlock/de
     expect(target?.tag).toBe("p");
   });
 
+  // Anglesite/Anglesite#2831: the second insert added the import again, and the page couldn't build.
+  it.each([
+    ["ends with an import", `---\nimport Base from "../components/Base.astro";\n---\n<Base>\n  <p>Hi</p>\n</Base>\n`, `import Base from "../components/Base.astro";\nimport Card from "../components/Card.astro";`],
+    ["is empty", `---\n---\n<main>\n  <p>Hi</p>\n</main>\n`, `import Card from "../components/Card.astro";`],
+  ])("inserts a component twice with one import when the frontmatter %s, and undoes both", async (_, source, imports) => {
+    const path = "src/pages/index.astro";
+    const run = async (op, current, component) => {
+      writePage(current);
+      const result = await resolveComponentStructure(projectRoot, { op, component: { path, baseVersion: fileVersion(current), ...component } });
+      expect(result.refused).toBeFalsy();
+      return result;
+    };
+    const node = { kind: "component", tag: "Card", componentPath: "src/components/Card.astro" };
+    const { rootId, byId } = await indexSource(source);
+    const parentId = byId.get(rootId).childIds[0];
+    const first = await run("insertBlock", source, { parentId, index: 1, node });
+    const second = await run("insertBlock", first.replacement, { parentId, index: 2, node });
+    expect(second.replacement.startsWith(`---\n${imports}\n---\n<`)).toBe(true);
+    expect(second.replacement.match(/<Card \/>/g)).toHaveLength(2);
+
+    const undoSecond = await run("deleteBlock", second.replacement, { nodeId: second.inverse.component.nodeId });
+    expect(undoSecond.replacement).toBe(first.replacement);
+    const undoFirst = await run("deleteBlock", undoSecond.replacement, { nodeId: first.inverse.component.nodeId });
+    // An empty frontmatter gets one blank line; Astro reads both the same.
+    expect(undoFirst.replacement.replace("---\n\n---", "---\n---")).toBe(source);
+  });
+
+  it("inserts an element that has no end tag as one tag", async () => {
+    const source = `<main>\n  <p>Hi</p>\n</main>\n`;
+    writePage(source);
+    const { rootId, byId } = await indexSource(source);
+    const result = await resolveComponentStructure(projectRoot, {
+      op: "insertBlock",
+      component: {
+        path: "src/pages/index.astro", baseVersion: fileVersion(source),
+        parentId: byId.get(rootId).childIds[0], index: 1, node: { kind: "element", tag: "img" },
+      },
+    });
+    expect(result.replacement).toBe(`<main>\n  <p>Hi</p>\n  <img />\n</main>\n`);
+  });
+
   it("duplicateBlock copies the whole subtree as the next sibling, and its inverse deletes the copy", async () => {
     const source = `---\n---\n<main>\n  <section class="hero">\n    <h2>Title</h2>\n    <p>Body <em>text</em></p>\n  </section>\n  <footer></footer>\n</main>\n`;
     writePage(source);

@@ -22,13 +22,15 @@ function refuse(reason, detail) {
 // `escapeText` below to avoid re-escaping a reference `parseHonestRuns`
 // deliberately left un-decoded (see `hasUnrecoverableEntity`) — re-escaping its "&" would
 // corrupt e.g. `&nbsp;` into `&amp;nbsp;` on write-back.
-const ENTITY_OR_SPECIAL = /&(?:#[0-9]+;|#[xX][0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;)|[&<>]/g;
+const ENTITY_OR_SPECIAL = /&(?:#[0-9]+;|#[xX][0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;)|[&<>{}]/g;
+
+// "{" starts an expression in an Astro template: `<p>{name}</p>` doesn't show "{name}", it looks
+// for a variable, and the page can't be built when there is none (Anglesite/Anglesite#2831).
+const TEXT_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "{": "&#123;", "}": "&#125;" };
 
 function escapeText(s) {
-  return String(s).replace(ENTITY_OR_SPECIAL, (m) => {
-    if (m.length > 1) return m; // a well-formed character reference — pass through untouched
-    return m === "&" ? "&amp;" : m === "<" ? "&lt;" : "&gt;";
-  });
+  // A well-formed character reference passes through untouched.
+  return String(s).replace(ENTITY_OR_SPECIAL, (m) => TEXT_ESCAPES[m] ?? m);
 }
 
 const MARK_TAGS = { strong: "strong", em: "em", code: "code" };
@@ -95,7 +97,12 @@ function wrapperOrder(stacks) {
 }
 
 function unescapeText(s) {
-  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  return s
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#123;/g, "{")
+    .replace(/&#125;/g, "}")
+    .replace(/&amp;/g, "&");
 }
 
 // Inverts escapeAttr (component-structure-edit.mjs): that escapes "&" first, then '"', so
@@ -107,14 +114,14 @@ function unescapeAttr(s) {
 }
 
 // True when `s` contains an HTML character reference `unescapeText` doesn't fully reverse — any
-// named or numeric reference other than `&lt;`/`&gt;`/`&amp;`. The node's ORIGINAL inner HTML is
+// named or numeric reference other than `&lt;`/`&gt;`/`&amp;`/`&#123;`/`&#125;`. The node's ORIGINAL inner HTML is
 // whatever a site author (or a prior hand-edit) wrote — it can carry ANY entity: `&nbsp;`,
-// `&mdash;`, `&hellip;`, `&copy;`, numeric refs, etc. Decoding only the three `unescapeText`
+// `&mdash;`, `&hellip;`, `&copy;`, numeric refs, etc. Decoding only the five `unescapeText`
 // knows and leaving the rest untouched would smuggle a literal "&" into the reconstructed run's
 // `text`, which `escapeText` then re-escapes into `&amp;name;` on write-back — silent corruption.
 // `parseHonestRuns` keeps a text segment matching this raw instead of decoding it.
 function hasUnrecoverableEntity(s) {
-  return /&(?!lt;|gt;|amp;)(?:#[0-9]+;|#[xX][0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;)/.test(s);
+  return /&(?!lt;|gt;|amp;|#123;|#125;)(?:#[0-9]+;|#[xX][0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;)/.test(s);
 }
 
 // One honest-markup tag at the start of a string: exactly the tags `serializeRuns` writes —
