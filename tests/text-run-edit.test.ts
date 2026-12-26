@@ -47,6 +47,27 @@ describe("resolveTextRuns", () => {
     expect(result.replacement).toBe("&lt;b&gt;x&lt;/b&gt; &amp; y");
   });
 
+  it("writes braces as text, not as an Astro expression, and reads them back (Anglesite/Anglesite#2831)", async () => {
+    const path = "src/pages/index.astro";
+    const source = `---\n---\n<p>old</p>\n`;
+    writeFileSync(join(projectRoot, path), source);
+    const edit = async (current: string, text: string) => {
+      const { byId } = await indexSource(current);
+      const p = [...byId.values()].find((n) => n.tag === "p")!;
+      return resolveTextRuns(projectRoot, {
+        op: "editText", component: { path, baseVersion: fileVersion(current), textNodeId: p.id, runs: [{ text, marks: [] }] },
+      });
+    };
+    const first = await edit(source, "Use {name} here");
+    expect(first.replacement).toBe("Use &#123;name&#125; here");
+    const written = `---\n---\n<p>${first.replacement}</p>\n`;
+    writeFileSync(join(projectRoot, path), written);
+    const { ast } = await parse(written, { position: true });
+    expect(JSON.stringify(ast)).not.toContain('"expression"');
+    const second = await edit(written, "new");
+    expect(second.inverse.component.runs).toEqual([{ text: "Use {name} here", marks: [] }]);
+  });
+
   it("computes an inverse editText restoring the original runs", async () => {
     const source = `---\n---\n<p id="t">Hello world</p>\n`;
     writeFileSync(join(projectRoot, "src/pages/index.astro"), source);

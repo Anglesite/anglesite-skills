@@ -25,6 +25,43 @@ describe("parseImports", () => {
   });
 });
 
+// Most page templates end their frontmatter with an import, so the frontmatter body has no line
+// break after it (Anglesite/Anglesite#2831).
+describe("an import that is the last line of the frontmatter", () => {
+  const base = `import Base from "../Base.astro";`;
+  const card = { localName: "Card", specifier: "../Card.astro" };
+  const cardLine = `import Card from "../Card.astro";`;
+
+  it("gets the new import on its own line, and a second one is not added", () => {
+    const once = ensureImport(base, card);
+    expect(once.source).toBe(`${base}\n${cardLine}`);
+    expect(ensureImport(once.source, card)).toEqual({ source: once.source, added: false });
+  });
+
+  it("uses the file's own line breaks", () => {
+    const crlf = `import A from "../A.astro";\r\n${base}`;
+    expect(ensureImport(crlf, card).source).toBe(`${crlf}\r\n${cardLine}`);
+    expect(pruneImportIfUnused(`${crlf}\r\n${cardLine}`, "", "Card").source).toBe(crlf);
+  });
+
+  it("is removed with the line break before it, so an undo gives the first bytes back", () => {
+    expect(pruneImportIfUnused(`${base}\n${cardLine}`, "", "Card").source).toBe(base);
+    expect(pruneImportIfUnused(base, "", "Base").source).toBe("");
+  });
+
+  it("is found on a page where an older version wrote two on one line", () => {
+    const joined = `${base}${cardLine}\nconst x = 1;`;
+    expect(parseImports(joined).map((i) => i.localName)).toEqual(["Base", "Card"]);
+    expect(ensureImport(joined, card).added).toBe(false);
+    expect(pruneImportIfUnused(joined, "", "Card").source).toBe(`${base}\nconst x = 1;`);
+    expect(pruneImportIfUnused(joined, "", "Base").source).toBe(`${cardLine}\nconst x = 1;`);
+  });
+
+  it("does not take text in a comment or a string for an import", () => {
+    expect(parseImports(`// x; import Card from "../Card.astro";\nconst s = 'a;import B from "b"';`)).toEqual([]);
+  });
+});
+
 describe("ensureImport", () => {
   it("appends a new import after the last existing import", () => {
     const { source, added } = ensureImport(FM_WITH_IMPORTS, { localName: "Callout", specifier: "./Callout.astro" });

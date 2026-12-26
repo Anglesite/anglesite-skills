@@ -107,6 +107,10 @@ function replacePropsInterfaceBlock(fmBody, newInterface, props) {
   // placement convention), or at the top of the frontmatter body if there are none.
   const imports = parseImports(fmBody);
   const insertAt = imports.length > 0 ? imports[imports.length - 1].span[1] : fmBody.startsWith("\n") ? 1 : 0;
+  if (imports.length > 0 && fmBody[insertAt - 1] !== "\n") {
+    // The last import is the end of the frontmatter, so its line has no break of its own.
+    return fmBody.slice(0, insertAt) + "\n" + newInterface + fmBody.slice(insertAt);
+  }
   return fmBody.slice(0, insertAt) + newInterface + "\n" + fmBody.slice(insertAt);
 }
 
