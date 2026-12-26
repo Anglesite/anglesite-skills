@@ -11,7 +11,9 @@
 //   { kind: "existing", nodeId }          one of the replaced blocks, or a node inside one, as it is
 //   { kind: "raw", markup, imports? }     source text, as in insertBlock; may hold several siblings
 // `runs` are editText's. `children` are nodes again, after the runs. `attrsFrom` copies the
-// attributes of a replaced node, so that a split or converted paragraph keeps its class.
+// attributes of a replaced node, so that a split or converted paragraph keeps its class. Existing
+// children of that node that stay next to each other keep the source between them, and a comment
+// beside one goes with it. An edit that would drop a comment is refused: the caller can't see them.
 //
 // The inverse is another replaceBlocks: its `nodeIds` are the new blocks' ids in the written file,
 // which is also how the caller learns them, and its one raw node is the replaced source text.
@@ -30,6 +32,7 @@ import {
   resolveAllSpans,
   resolveRawImports,
   scanAttributes,
+  scanTagOpen,
   validPath,
 } from "./component-structure-edit.mjs";
 import { buildTemplateNodeIndex } from "./component-node-index.mjs";
@@ -85,13 +88,16 @@ class MarkupWriter {
   /** Nodes whose `id` attribute is in the new markup already: an id must stay unique. */
   #idsUsed = new Set();
 
-  constructor({ file, projectRoot, source, byId, spans, nodeIds }) {
+  #staying = new Set();
+
+  constructor({ file, projectRoot, source, byId, spans, nodeIds, nodes }) {
     this.#file = file;
     this.#projectRoot = projectRoot;
     this.#source = source;
     this.#byId = byId;
     this.#spans = spans;
     this.#nodeIds = nodeIds;
+    this.#findStaying(nodes);
   }
 
   /** `indent` is the indentation of the line the node starts on, or null for inline layout. */
@@ -164,13 +170,83 @@ class MarkupWriter {
     if (spec.children !== undefined && !Array.isArray(spec.children)) {
       throw new Refusal("invalid-input", "node.children must be an array");
     }
-    const children = (spec.children ?? []).map((child) => this.write(child, childIndent));
+    const children = this.#children(spec, childIndent);
     if (children.length > 0) {
       content += childIndent === null
         ? children.join("")
         : children.map((c) => `\n${childIndent}${c}`).join("") + `\n${indent}`;
     }
     return `${open}>${content}</${tag}>`;
+  }
+
+  /** The markup of `spec.children`, with what the source has between and beside existing ones. */
+  #children(spec, indent) {
+    const children = spec.children ?? [];
+    const siblings = this.#siblings(spec);
+    const placeOf = (child) => (child?.kind === "existing" ? siblings.indexOf(child.nodeId) : -1);
+    const written = [];
+    for (let i = 0; i < children.length; i++) {
+      const markup = this.write(children[i], indent);
+      const first = placeOf(children[i]);
+      if (first === -1) {
+        written.push(markup);
+        continue;
+      }
+      let last = first;
+      while (i + 1 < children.length && placeOf(children[i + 1]) === last + 1) {
+        this.write(children[++i], indent);
+        last++;
+      }
+      const [start] = this.#spans.get(siblings[first]);
+      const [, end] = this.#spans.get(siblings[last]);
+      const { before, after } = this.#comments(spec.attrsFrom, siblings, first, last, indent);
+      written.push(before + this.#source.slice(start, end) + after);
+    }
+    return written;
+  }
+
+  /**
+   * The comments that go with the children `first` to `last` of a replaced node. A comment goes with
+   * the child before it. If that one is taken out, it goes with the next that stays, or else with the
+   * last that does.
+   */
+  #comments(parentId, siblings, first, last, indent) {
+    const [parentStart, parentEnd] = this.#spans.get(parentId);
+    const gap = (i) => {
+      const from = i === 0 ? scanTagOpen(this.#source, parentStart)?.end : this.#spans.get(siblings[i - 1])?.[1];
+      const to = i === siblings.length ? this.#source.lastIndexOf("<", parentEnd - 1) : this.#spans.get(siblings[i])?.[0];
+      return from === undefined || to === undefined ? "" : this.#source.slice(from, to);
+    };
+    const stays = (i) => this.#staying.has(siblings[i]);
+    const separator = indent === null ? "" : `\n${indent}`;
+    let before = "";
+    for (let i = first; i >= 0 && !stays(i - 1); i--) {
+      if (i === first) before = gap(i).trimStart();
+      else if (gap(i).trim() !== "") before = gap(i).trim() + separator + before;
+    }
+    let after = gap(last + 1).trimEnd();
+    if (!siblings.slice(last + 1).some((id) => this.#staying.has(id))) {
+      for (let i = last + 2; i <= siblings.length; i++) {
+        if (gap(i).trim() !== "") after += separator + gap(i).trim();
+      }
+    }
+    return { before, after };
+  }
+
+  /** The children of the node that `spec` copies its attributes from. */
+  #siblings(spec) {
+    return (spec?.attrsFrom !== undefined && this.#byId.get(spec.attrsFrom)?.childIds) || [];
+  }
+
+  /** The existing nodes that stay in a copy of their own parent. */
+  #findStaying(specs) {
+    for (const spec of Array.isArray(specs) ? specs : []) {
+      const siblings = this.#siblings(spec);
+      for (const child of Array.isArray(spec?.children) ? spec.children : []) {
+        if (child?.kind === "existing" && siblings.includes(child.nodeId)) this.#staying.add(child.nodeId);
+      }
+      this.#findStaying(spec?.children);
+    }
   }
 
   #attributes(spec) {
@@ -248,8 +324,13 @@ async function replaceBlocks(projectRoot, { path: file, baseVersion, nodeIds, no
   const end = replaced.at(-1)[1];
 
   const indent = start === 0 ? "" : ownLineIndent(source, start);
-  const writer = new MarkupWriter({ file, projectRoot, source, byId, spans, nodeIds });
+  const writer = new MarkupWriter({ file, projectRoot, source, byId, spans, nodeIds, nodes });
   const markup = nodes.map((spec) => writer.write(spec, indent)).join(indent === null ? "" : `\n${indent}`);
+
+  // Raw markup is all that its sender wants there, such as an inverse.
+  if (!nodes.some((spec) => spec.kind === "raw") && losesComment(source.slice(start, end), markup)) {
+    return refuse("unsupported-content", "there is a comment in the blocks — refusing rather than deleting it");
+  }
 
   const chain = writer.componentPaths.length === 0 ? null : findImportChain(projectRoot, writer.componentPaths, file);
   if (chain) {
@@ -278,6 +359,11 @@ async function replaceBlocks(projectRoot, { path: file, baseVersion, nodeIds, no
     replacement: final,
     inverse: { op: "replaceBlocks", component: { path: file, nodeIds: newIds, nodes: [raw] } },
   };
+}
+
+function losesComment(before, after) {
+  const count = (source) => source.split("<!--").length;
+  return count(after) < count(before);
 }
 
 function onlySpaceBetween(source, spans) {
