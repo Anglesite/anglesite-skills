@@ -55,6 +55,26 @@ describe("resolveTextRuns", () => {
     }
   });
 
+  it.each([
+    ["on lines of their own", "One\n    <ul>\n      <li>Two</li>\n    </ul>\n  ", "New\n    <ul>\n      <li>Two</li>\n    </ul>\n  "],
+    ["on one line", "One <ul><li>Two</li></ul>", "New<ul><li>Two</li></ul>"],
+    ["with no text yet", "\n    <ul><li>Two</li></ul>", "New\n    <ul><li>Two</li></ul>"],
+  ])("changes only the text before the lists in a list item (Anglesite/Anglesite#2831): %s", async (_, inner, expected) => {
+    const path = "src/pages/index.astro";
+    const page = (content: string) => `---\n---\n<ul>\n  <li class="x">${content}</li>\n</ul>\n`;
+    const edit = async (source: string, runs: unknown[]) => {
+      writeFileSync(join(projectRoot, path), source);
+      const { byId } = await indexSource(source);
+      const li = [...byId.values()].find((n) => n.tag === "li")!;
+      const done = await resolveTextRuns(projectRoot, { op: "editText", component: { path, baseVersion: fileVersion(source), textNodeId: li.id, runs } });
+      expect(done.refused, done.detail).toBeFalsy();
+      return { source: source.slice(0, done.range.start) + done.replacement + source.slice(done.range.end), inverse: done.inverse };
+    };
+    const changed = await edit(page(inner), [{ text: "New", marks: [] }]);
+    expect(changed.source).toBe(page(expected));
+    expect((await edit(changed.source, changed.inverse.component.runs)).source).toBe(page(inner));
+  });
+
   it("escapes text content so a run's text can never break out as markup", async () => {
     const source = `---\n---\n<p id="t">old</p>\n`;
     writeFileSync(join(projectRoot, "src/pages/index.astro"), source);

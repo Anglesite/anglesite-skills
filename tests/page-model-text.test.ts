@@ -193,3 +193,35 @@ describe("get_page_model comments (Anglesite/Anglesite#2831)", () => {
     expect(holders.map((n) => n.tag)).toEqual(["main", "ul"]);
   });
 });
+
+describe("get_page_model list items with lists in them (Anglesite/Anglesite#2831)", () => {
+  const items = async (body: string) => {
+    const m = await model(body);
+    return all(m.tree as Node).filter((n) => n.tag === "li") as (Node & { ownRuns?: unknown[] })[];
+  };
+
+  it("gives the text before the lists as ownRuns, and the items in the lists as usual", async () => {
+    const [outer, inner] = await items(`<ul>\n  <li>One <strong>bold</strong>\n    <ul>\n      <li>Two</li>\n    </ul>\n  </li>\n</ul>`);
+    expect(outer.ownRuns).toEqual([{ text: "One ", marks: [] }, { text: "bold", marks: ["strong"] }]);
+    // For a reader that doesn't know ownRuns.
+    expect(outer.textEditable).toBe(false);
+    expect(outer.runs).toBeUndefined();
+    expect(inner.runs).toEqual([{ text: "Two", marks: [] }]);
+  });
+
+  it("gives an empty list when there is no text yet", async () => {
+    const [outer] = await items(`<ul><li>\n<ol><li>Two</li></ol></li></ul>`);
+    expect(outer.ownRuns).toEqual([]);
+  });
+
+  it.each([
+    ["a paragraph", `<p>One</p><ul><li>Two</li></ul>`],
+    ["text after the list", `One<ul><li>Two</li></ul>after`],
+    ["a comment", `One<!-- x --><ul><li>Two</li></ul>`],
+    ["a comment between the lists", `One<ul><li>Two</li></ul><!-- x --><ol><li>Three</li></ol>`],
+    ["a live value", `One {price}<ul><li>Two</li></ul>`],
+  ])("gives none with %s", async (_, content) => {
+    const [outer] = await items(`<ul><li>${content}</li></ul>`);
+    expect(outer.ownRuns).toBeUndefined();
+  });
+});
