@@ -39,7 +39,7 @@ Covers: bands, solo artists, singer-songwriters, DJs, cover bands, tribute acts,
 - **Linktree** (free tier) or a simple links page on the website — For the "link in bio" on social media. The website itself is better than Linktree if the artist has one.
 - **Big Cartel** (free for up to 5 products) — Simple online store for merch. Popular with indie bands. bigcartel.com
 - **Square** (free POS, 2.6% per transaction) — For selling merch at shows. The standard for live merch sales.
-- **Mailchimp** (free up to 500 contacts) or **Buttondown** (~$9/mo, indie) — For mailing list management. Buttondown is simpler and respects privacy.
+- **Mailchimp** (free up to 250 contacts) or **Buttondown** (~$9/mo, indie) — For mailing list management. Buttondown is simpler and respects privacy.
 - **SoundCloud** (free tier) — Good for demos, unreleased tracks, DJ mixes, and discovery. Less relevant for finished releases than Bandcamp/streaming. soundcloud.com
 
 ## Review platforms

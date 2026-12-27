@@ -36,7 +36,7 @@ Covers: independent pharmacies, compounding pharmacies, specialty pharmacies, ap
 - **Refill requests**: Many pharmacy systems have patient-facing refill portals. Link to the portal from the website. If no portal exists, a simple refill request form on the website (name, date of birth, prescription numbers, phone) that emails the pharmacy works.
 - **Google Business Profile** — Essential. People search "pharmacy near me" and "24-hour pharmacy." Keep hours accurate, especially holiday hours.
 - **Square** (free POS, 2.6% per transaction) — For front-end retail sales if not using the pharmacy system's POS.
-- **Mailchimp** (free up to 500 contacts) or **Buttondown** (~$9/mo, indie) — For health newsletters, flu shot reminders, and seasonal promotions.
+- **Mailchimp** (free up to 250 contacts) or **Buttondown** (~$9/mo, indie) — For health newsletters, flu shot reminders, and seasonal promotions.
 
 ## Compliance
 

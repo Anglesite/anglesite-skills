@@ -284,7 +284,7 @@ After any change, run `npm run build` and verify the RSS feed still validates.
 
 ## Cross-skill notes
 
-- **Newsletter integration** (`/anglesite:newsletter`) — when an episode is published, the newsletter skill can syndicate it. The episode body is markdown, so it works the same as a blog post. Suggest this once the show has a few episodes.
+- **Newsletter integration** (`/anglesite:newsletter`) — when an episode is published, the newsletter skill can draft an email about it for the owner to send. The episode body is markdown, so it works the same as a blog post. Suggest this once the show has a few episodes.
 - **QR codes** — read and follow `${CLAUDE_PLUGIN_ROOT}/skills/qr/SKILL.md` (it is not a slash command) to offer a QR code for each episode page (e.g., for a sticker, a flyer at a live show, or a guest's social bio).
 - **Photography** (`/anglesite:photography`) — show artwork and guest portraits matter more for podcasts than most verticals. The photography shot list for podcasters covers this.
 - **SEO** (`/anglesite:seo`) — the podcast pages get the standard SEO pass. The transcript is the biggest single SEO contribution; remind the owner not to skip it.

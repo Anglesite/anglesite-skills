@@ -7,14 +7,14 @@ Connect your site to a newsletter service for email updates to subscribers.
 | Platform | Free tier | Recommended for |
 |---|---|---|
 | Buttondown | 100 subscribers | Most businesses (simple, indie, private) |
-| Mailchimp | 500 contacts | Businesses already using Mailchimp |
+| Mailchimp | 250 contacts | Businesses already using Mailchimp |
 
 ## What gets set up
 
 - **Subscribe page** (`/subscribe`) — email signup form
 - **Worker proxy** — protects your API key (subscribers never see it)
-- **Auto-syndication** — blog posts marked with `sendNewsletter: true` are emailed on deploy
-- **Subscriber count** — shown in `/anglesite:stats`
+- **Email drafts** — the Webmaster drafts an email from a blog post, and the owner sends it. Nothing is emailed on deploy
+- **New signups** — signups from the site's form are shown in `/anglesite:stats`. The total subscriber count is on the platform's dashboard
 
 ## Configuration
 
@@ -34,9 +34,9 @@ Secrets stored in Cloudflare (not in code):
 | `NEWSLETTER_PLATFORM` | Platform identifier |
 | `MAILCHIMP_LIST_ID` | Audience ID (Mailchimp only) |
 
-## Auto-syndication
+## Sending a post
 
-To send a blog post as a newsletter, add `sendNewsletter: true` to the post's frontmatter:
+To mark a blog post for the newsletter, tick **Send to Newsletter** in Keystatic, or add `sendNewsletter: true` to the post's frontmatter:
 
 ```yaml
 title: Spring Menu Update
@@ -44,7 +44,7 @@ description: Five new seasonal dishes
 sendNewsletter: true
 ```
 
-On deploy, the agent will ask before sending. After sending, the newsletter URL is added to the post's `syndication` field and `sendNewsletter` is set back to `false`.
+This does not send anything. After the post is published, run `/anglesite:newsletter` and ask for the email. The Webmaster drafts it (see `docs/newsletter-sending.md`), and the owner sends it from Buttondown or Mailchimp. When the owner confirms that it went out, the Webmaster adds the email's web link to the post's `syndication` field, if there is one, and sets `sendNewsletter` back to `false`.
 
 ## Privacy
 

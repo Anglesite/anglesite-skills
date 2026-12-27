@@ -41,7 +41,7 @@ Covers: fishing guides, hunting outfitters, adventure tours (zip lines, rafting,
 - **GetYourGuide** — European-strong but growing in US. Alternative OTA for tour distribution. getyourguide.com
 - **Google Business Profile** — Essential. People search "fishing guide [lake name]," "kayak tour [city]," "ghost tour [city]."
 - **Square** (free POS, 2.6% per transaction) — For on-site payments, tips, and merchandise.
-- **Mailchimp** (free up to 500 contacts) or **Buttondown** (~$9/mo, indie) — For trip announcements, seasonal updates, and fishing/conditions reports.
+- **Mailchimp** (free up to 250 contacts) or **Buttondown** (~$9/mo, indie) — For trip announcements, seasonal updates, and fishing/conditions reports.
 
 ## Review platforms
 

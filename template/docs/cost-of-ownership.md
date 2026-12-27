@@ -66,7 +66,7 @@ If the business sends newsletters or email updates:
 | Tool | Cost | Notes |
 |---|---|---|
 | Buttondown | Free (up to 100 subscribers) or $9/month | Indie-run, privacy-respecting. Recommended. |
-| Mailchimp | Free (up to 500 contacts) | Larger free tier but increasingly aggressive upselling. |
+| Mailchimp | Free (up to 250 contacts, 500 emails/month) | Larger free tier but increasingly aggressive upselling. |
 
 ### Professional services
 

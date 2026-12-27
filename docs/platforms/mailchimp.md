@@ -1,12 +1,12 @@
 # Mailchimp
 
-**Used by:** Businesses that already use it, or need the larger free tier (500 contacts vs. Buttondown's 100). Farms, dance studios, pharmacies, tour guides, musicians.
+**Used by:** Businesses that already use it, or need the larger free tier (250 contacts vs. Buttondown's 100). Farms, dance studios, pharmacies, tour guides, musicians.
 
 ## When to recommend
 
 Recommend Mailchimp only if:
 - The owner already uses it and is comfortable
-- The mailing list has 100–500 subscribers (beyond Buttondown's free tier but within Mailchimp's)
+- The mailing list has 100–250 subscribers (beyond Buttondown's free tier but within Mailchimp's)
 - The owner needs advanced features (audience segmentation, automation, A/B testing)
 
 For new setups, prefer Buttondown — it's simpler, indie-run, and more privacy-respecting.

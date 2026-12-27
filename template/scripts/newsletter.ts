@@ -2,7 +2,8 @@
  * Newsletter utilities — email formatting, subscribe form generation,
  * and subscriber reporting.
  *
- * Used by /anglesite:newsletter and the deploy skill for auto-syndication.
+ * Helpers for /anglesite:newsletter. Nothing here sends email: the owner sends
+ * each newsletter from Buttondown or Mailchimp.
  */
 
 /**
