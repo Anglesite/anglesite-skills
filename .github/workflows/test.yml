@@ -110,3 +110,16 @@ jobs:
       - name: Type-check the scaffolded site (astro check)
         run: npm run check
         working-directory: ${{ runner.temp }}/site
+
+      # What /anglesite:search does on a new site. The index, the search box,
+      # and the CSP permission each fail silently, so check all three.
+      - name: Build the scaffolded site with search on
+        run: |
+          printf '\nSEARCH_ENABLED=true\n' >> .site-config
+          npm run ai-csp
+          grep "script-src [^;]*'wasm-unsafe-eval'" public/_headers
+          npm run build
+          test -f dist/client/pagefind/pagefind.js
+          grep '"page_count":[1-9]' dist/client/pagefind/pagefind-entry.json
+          grep -q '<pagefind-searchbox' dist/client/search/index.html
+        working-directory: ${{ runner.temp }}/site

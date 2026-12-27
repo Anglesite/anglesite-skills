@@ -731,6 +731,20 @@ describe("syncHeadersCSP", () => {
     expect(directive(result.content, "frame-src")).toContain("www.openstreetmap.org");
   });
 
+  it("permits WebAssembly in script-src when on-site search is on", () => {
+    const result = syncHeadersCSP(shipped, parseProviders("SEARCH_ENABLED=true"));
+    expect(result.added).toEqual({ "script-src": ["'wasm-unsafe-eval'"] });
+    expect(directive(result.content, "script-src")).not.toContain("'unsafe-eval'");
+    expect(buildCSP(parseProviders("SEARCH_ENABLED=true"))).toMatch(
+      /script-src [^;]*'wasm-unsafe-eval'/,
+    );
+  });
+
+  it("does not permit WebAssembly when search is off", () => {
+    expect(shipped).not.toContain("wasm-unsafe-eval");
+    expect(buildCSP(parseProviders("SEARCH_ENABLED=false"))).not.toContain("wasm-unsafe-eval");
+  });
+
   it("preserves custom sources and every other line of the file", () => {
     const custom = shipped.replace(
       "form-action 'self'",

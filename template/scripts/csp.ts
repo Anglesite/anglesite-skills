@@ -3,7 +3,8 @@
  * pre-deploy script allowlists based on active site providers.
  *
  * Reads ECOMMERCE_PROVIDER, BOOKING_PROVIDER, and TURNSTILE_SITE_KEY
- * from .site-config to determine which third-party domains to permit.
+ * from .site-config to determine which third-party domains to permit, and
+ * SEARCH_ENABLED to permit the WebAssembly that on-site search runs on.
  *
  * @module
  */
@@ -36,6 +37,9 @@ export interface SiteProviders {
    *  pixels run inside Partytown's web worker; the loader domains still
    *  need to be permitted by the CSP and the pre-deploy script scan. */
   tracking?: TrackingPixels;
+  /** On-site search set up via `/anglesite:search`. `.site-config` key:
+   *  `SEARCH_ENABLED=true`. First-party, so it adds a permission, no domain. */
+  search?: boolean;
 }
 
 /** Which advertising / analytics pixels are configured. */
@@ -73,6 +77,20 @@ interface CSPDirectives {
 // ---------------------------------------------------------------------------
 // Provider-specific CSP builders
 // ---------------------------------------------------------------------------
+
+/**
+ * CSP directives for on-site search.
+ *
+ * Pagefind's search code is WebAssembly served from the site's own origin.
+ * Browsers refuse to compile any WebAssembly under a `script-src` without this
+ * keyword. It does not permit `eval()` or inline scripts.
+ * https://pagefind.app/docs/hosting/#content-security-policy-csp
+ */
+export function buildSearchCSP(): CSPDirectives {
+  return {
+    "script-src": ["'wasm-unsafe-eval'"],
+  };
+}
 
 /** CSP directives for Polar checkout overlay */
 export function buildPolarCSP(): CSPDirectives {
@@ -300,6 +318,7 @@ export function parseProviders(configContent: string): SiteProviders {
     turnstile: !!turnstileKey,
     podcastVideo,
     tracking: anyTracking ? tracking : undefined,
+    search: readConfigFromString(configContent, "SEARCH_ENABLED") === "true",
   };
 }
 
@@ -361,6 +380,11 @@ function collectProviderDirectives(providers: SiteProviders): CSPDirectives {
   // Advertising / analytics pixels (Partytown-wrapped)
   if (providers.tracking) {
     providerCSPs.push(buildTrackingCSP(providers.tracking));
+  }
+
+  // On-site search (Pagefind)
+  if (providers.search) {
+    providerCSPs.push(buildSearchCSP());
   }
 
   return mergeDirectives(...providerCSPs);
@@ -503,7 +527,7 @@ export interface HeadersSyncResult {
 }
 
 /**
- * Every domain an optional provider can emit — the set `prune` may remove.
+ * Every source an optional provider can emit — the set `prune` may remove.
  * Turnstile is left out on purpose: `challenges.cloudflare.com` ships in the
  * base `_headers`, so pruning must never take it away.
  */
@@ -529,6 +553,7 @@ function knownProviderDirectives(): CSPDirectives {
     buildGiscusCSP(),
     buildPodcastYouTubeCSP(),
     buildTrackingCSP(tracking),
+    buildSearchCSP(),
   );
 }
 

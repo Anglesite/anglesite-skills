@@ -54,6 +54,10 @@ This shapes how the template is written:
 
 `tests/template-no-inline-scripts.test.ts` enforces all three for the template. Adding `'unsafe-inline'` (or hashes for provider snippets) was rejected: it would re-open the XSS surface this ADR exists to close, to save a few `data-*` attributes.
 
+### WebAssembly for on-site search
+
+Pagefind (ADR-0015) searches with WebAssembly served from the site's own origin. Browsers refuse to compile WebAssembly unless `script-src` carries `'wasm-unsafe-eval'`. `npm run ai-csp` adds that keyword only when `SEARCH_ENABLED=true` is in `.site-config`. Despite its name, it does not permit JavaScript `eval()`, inline scripts, or any other host.
+
 ### Creative coding libraries (not third-party)
 
 npm-installed creative coding libraries (p5.js, Three.js, GSAP, Tone.js, D3.js, and others) are **not** third-party scripts. They are bundled by Astro's build process and served as first-party JavaScript from the same origin. The CSP `script-src 'self'` policy covers them without modification. These libraries are used by the `creative-canvas` skill to add interactive visual effects to any site — from a web artist's generative art portfolio to a bakery's holiday snow effect. No CSP allowlist entry or pre-deploy scan exception is needed.
