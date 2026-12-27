@@ -1,11 +1,15 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+import Search from "astro-pagefind/components/Search.astro";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 const configPath = resolve(process.cwd(), ".site-config");
 const config = existsSync(configPath) ? readFileSync(configPath, "utf-8") : "";
 const siteName = config.match(/^SITE_NAME=(.+)$/m)?.[1]?.trim() ?? "this site";
+// Set by /anglesite:search. It also turns on the index in astro.config.ts and
+// the WebAssembly permission in the CSP — the box can't work without both.
+const searchEnabled = config.match(/^SEARCH_ENABLED=(.+)$/m)?.[1]?.trim() === "true";
 ---
 
 <BaseLayout
@@ -13,40 +17,48 @@ const siteName = config.match(/^SITE_NAME=(.+)$/m)?.[1]?.trim() ?? "this site";
   description={`Search ${siteName} for pages, posts, and more — find what you're looking for across the entire site.`}
 >
   <h1>Search</h1>
-  <div id="search" data-pagefind-ignore></div>
+  {searchEnabled ? (
+    <Fragment>
+      {/* The index exists only after a build, so the box finds nothing in
+          `astro dev`; use `npm run preview`. no-worker: Pagefind starts its web
+          worker from a blob: URL, which the site CSP blocks. */}
+      <div class="site-search" data-pagefind-ignore>
+        <Search
+          searchboxOptions={{ placeholder: "Search this site", "show-sub-results": true }}
+          configOptions={{ "no-worker": true }}
+        />
+      </div>
 
-  <noscript>
-    <p>Search requires JavaScript. You can browse the site using the navigation above, or try searching on <a href={`https://www.google.com/search?q=site:${Astro.site?.hostname ?? ''}`}>Google</a>.</p>
-  </noscript>
+      <noscript>
+        <p>Search requires JavaScript. You can browse the site using the navigation above, or try searching on <a href={`https://www.google.com/search?q=site:${Astro.site?.hostname ?? ''}`}>Google</a>.</p>
+      </noscript>
+    </Fragment>
+  ) : (
+    <p>Search isn't available on this site yet. Go to the <a href="/">home page</a> to look around.</p>
+  )}
 
   <style>
-    /* Theme Pagefind's default UI to match site colors.
-       Variables are set on #search (not :root) so Astro's scoped styles
-       apply correctly — the widget inherits them via CSS cascade. */
-    #search {
+    /* Theme Pagefind's search box to match site colors. The --pf-* names come
+       from @pagefind/component-ui. They are set on .site-search (not :root) so
+       Astro's scoped styles apply — the box inherits them via CSS cascade. */
+    .site-search {
       margin-block: var(--space-lg);
-      --pagefind-ui-scale: 1;
-      --pagefind-ui-primary: var(--color-primary);
-      --pagefind-ui-text: var(--color-text);
-      --pagefind-ui-background: var(--color-bg);
-      --pagefind-ui-border: var(--color-border);
-      --pagefind-ui-tag: var(--color-surface);
-      --pagefind-ui-border-width: 1px;
-      --pagefind-ui-border-radius: var(--radius-md);
-      --pagefind-ui-font: var(--font-body);
+      --pf-text: var(--color-text);
+      --pf-text-secondary: var(--color-muted);
+      --pf-text-muted: var(--color-muted);
+      --pf-background: var(--color-bg);
+      --pf-border: var(--color-border);
+      --pf-border-focus: var(--color-primary);
+      --pf-hover: var(--color-surface);
+      --pf-skeleton: var(--color-border);
+      --pf-skeleton-shine: var(--color-surface);
+      --pf-mark: var(--color-text);
+      --pf-outline-focus: var(--color-primary);
+      --pf-font: var(--font-body);
+      --pf-border-radius: var(--radius-md);
+      --pf-input-height: 3rem;
+      --pf-searchbox-max-width: 100%;
+      --pf-searchbox-dropdown-max-height: 28rem;
     }
   </style>
-
-  {/* Bundled (not is:inline): the site CSP blocks inline scripts (ADR-0008).
-      /pagefind/ only exists after a build, so Vite must not resolve it. */}
-  <script>
-    async function initSearch() {
-      try {
-        const pagefindUrl = "/pagefind/pagefind-ui.js";
-        const pagefind = await import(/* @vite-ignore */ pagefindUrl);
-        new pagefind.PagefindUI({ element: "#search", showSubResults: true });
-      } catch { /* pagefind not yet indexed — runs after first build */ }
-    }
-    initSearch();
-  </script>
 </BaseLayout>

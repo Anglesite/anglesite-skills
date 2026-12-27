@@ -19,6 +19,7 @@ import markdoc from "@astrojs/markdoc";
 import keystatic from "@keystatic/astro";
 import sitemap from "@astrojs/sitemap";
 import cloudflare from "@astrojs/cloudflare";
+import pagefind from "astro-pagefind";
 import anglesiteToolbar from "./src/integrations/anglesite-toolbar";
 import prerenderByDefault from "./src/integrations/prerender-by-default";
 import { readFileSync, existsSync } from "node:fs";
@@ -175,6 +176,11 @@ export default defineConfig({
       filter: (page) => !new URL(page).pathname.startsWith("/ab/"),
       serialize: makeLastmodSerializer(),
     }),
+    // On-site search: writes the index for /search to /pagefind/ after each
+    // build. `/anglesite:search` sets SEARCH_ENABLED. It logs a warning about
+    // `output: "server"`, which does not apply here: prerenderByDefault() makes
+    // every page static, so there are HTML files to index.
+    ...(!isDev && readConfig("SEARCH_ENABLED") === "true" ? [pagefind()] : []),
   ],
   vite: {
     server: { https: getHttpsConfig() },

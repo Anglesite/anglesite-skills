@@ -293,10 +293,10 @@ A new `search` skill would:
 
 1. Install `astro-pagefind` as a dependency
 2. Add the Pagefind integration to `astro.config.ts`
-3. Create a `/search` page with Pagefind's default UI (styled to match site theme)
+3. Create a `/search` page with Pagefind's Component UI (styled to match site theme)
 4. Add a search icon/link to the site header navigation
 5. Configure `data-pagefind-body` on content areas (exclude nav, footer, etc.)
-6. Update CSP to allow the inline Pagefind script if needed
+6. Add `'wasm-unsafe-eval'` to the CSP's `script-src` — Pagefind's search code is WebAssembly (see ADR-0008, "No inline scripts")
 7. Rebuild and verify search works
 
 ### Consequences
@@ -306,7 +306,7 @@ A new `search` skill would:
 - Good, because zero cost — no paid search API
 - Good, because search index is generated automatically on every build
 - Good, because the owner never needs to manage search infrastructure
-- Good, because Pagefind's default UI is accessible and keyboard-navigable
+- Good, because Pagefind's UI is accessible and keyboard-navigable
 - Neutral, because search page loads ~6 KB of JavaScript (acceptable, scoped to one page)
 - Bad, because no typo tolerance / fuzzy matching (visitors must spell terms correctly)
 - Bad, because search is not available until the page's JS loads (no server-side fallback)
