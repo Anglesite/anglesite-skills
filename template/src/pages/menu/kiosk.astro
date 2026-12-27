@@ -8,6 +8,7 @@
  */
 import { getCollection } from "astro:content";
 import KioskLayout from "../../layouts/KioskLayout.astro";
+import { buildMenuSectionJsonLd } from "../../../scripts/menu.js";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -58,19 +59,13 @@ const jsonLd = {
   "@type": "Menu",
   name: activeMenu?.data.name ?? `${siteName} Menu`,
   description: activeMenu?.data.description ?? `Menu for ${siteName}`,
-  hasMenuSection: sectionGroups.map((group) => ({
-    "@type": "MenuSection",
-    name: group.section.data.name,
-    hasMenuItem: group.items.map((item) => ({
-      "@type": "MenuItem",
-      name: item.data.name,
-      description: item.data.description ?? "",
-      ...(item.data.price ? { offers: { "@type": "Offer", price: item.data.price } } : {}),
-      ...(item.data.dietary?.length
-        ? { suitableForDiet: item.data.dietary.map((d: string) => `https://schema.org/${d.replace(/\s+/g, "")}Diet`) }
-        : {}),
-    })),
-  })),
+  hasMenuSection: sectionGroups.map((group) =>
+    buildMenuSectionJsonLd(
+      group.section.data,
+      group.items.map((i) => i.data),
+      Astro.site?.toString(),
+    ),
+  ),
 };
 
 // Multiple menus? Show tabs for switching

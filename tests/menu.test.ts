@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   mapDietaryTag,
+  parsePrice,
   buildMenuItemJsonLd,
   buildMenuSectionJsonLd,
   generateMenuJsonLd,
@@ -55,7 +56,33 @@ describe("mapDietaryTag", () => {
     expect(mapDietaryTag("spicy")).toBeUndefined();
     expect(mapDietaryTag("raw")).toBeUndefined();
     expect(mapDietaryTag("nut-free")).toBeUndefined();
+    // https://schema.org/RestrictedDiet has no dairy-free member
+    expect(mapDietaryTag("dairy-free")).toBeUndefined();
     expect(mapDietaryTag("contains-alcohol")).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// parsePrice
+// ---------------------------------------------------------------------------
+
+describe("parsePrice", () => {
+  it("splits an amount from its currency", () => {
+    expect(parsePrice("$12")).toEqual({ price: "12", priceCurrency: "USD" });
+    expect(parsePrice(" $12.50 ")).toEqual({ price: "12.50", priceCurrency: "USD" });
+    expect(parsePrice("CA$12")).toEqual({ price: "12", priceCurrency: "CAD" });
+    expect(parsePrice("£9")).toEqual({ price: "9", priceCurrency: "GBP" });
+    expect(parsePrice("12,50 €")).toEqual({ price: "12.50", priceCurrency: "EUR" });
+  });
+
+  it("gives no currency when the price has no symbol", () => {
+    expect(parsePrice("12")).toEqual({ price: "12" });
+  });
+
+  it("returns undefined for text that is not one amount", () => {
+    for (const text of ["$12–$16", "Market Price", "$8/lb", "$1,200", ""]) {
+      expect(parsePrice(text)).toBeUndefined();
+    }
   });
 });
 
@@ -99,7 +126,13 @@ describe("buildMenuItemJsonLd", () => {
     const ld = buildMenuItemJsonLd(baseItem);
     const offers = ld.offers as Record<string, unknown>;
     expect(offers["@type"]).toBe("Offer");
-    expect(offers.price).toBe("$14");
+    expect(offers.price).toBe("14");
+    expect(offers.priceCurrency).toBe("USD");
+  });
+
+  it("omits offers when the price is not one amount", () => {
+    const ld = buildMenuItemJsonLd({ ...baseItem, price: "Market Price" });
+    expect(ld.offers).toBeUndefined();
   });
 
   it("omits offers when no price", () => {

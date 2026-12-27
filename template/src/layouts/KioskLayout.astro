@@ -96,7 +96,9 @@ const hasFavicon = existsSync(resolve(process.cwd(), "public/favicon.svg"));
       <script is:inline type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
     )}
 
-    <style>
+    {/* is:global, because scoped styles reach only this layout's own
+        elements, and the menu page in the slot would get none. */}
+    <style is:global>
       @import "../styles/global.css";
       @import "../styles/kiosk.css";
     </style>

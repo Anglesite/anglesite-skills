@@ -46,7 +46,7 @@ After initial menu creation (via PDF import or conversation), the owner can edit
 
 ### Menu fields
 
-- **Price** — Free text. Supports "$12", "$12–$16", "Market Price", or empty for items without a price.
+- **Price** — Free text. Supports "$12", "$12–$16", "Market Price", or empty for items without a price. For search engines, a single amount like "$12" is read as US dollars; write "CA$12", "A$12", "NZ$12", "£12" or "€12" for another currency. A range or "Market Price" shows on the page but is left out of the search data.
 - **Dietary tags** — Standardized tags (vegetarian, vegan, gluten-free, etc.). Always confirm dietary labels with the owner before publishing — allergen info is a liability concern.
 - **Custom tags** — Restaurant-specific labels like spice levels or house specialties, each with an optional icon and color.
 - **Available** — Uncheck to hide seasonal or sold-out items without deleting them.

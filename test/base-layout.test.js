@@ -76,6 +76,10 @@ describe('KioskLayout.astro', () => {
     expect(kiosk).toMatch(/CF_WEB_ANALYTICS_TOKEN/);
     expect(kiosk).toContain('static.cloudflareinsights.com/beacon.min.js');
   });
+
+  it('applies its stylesheets to the page in the slot, not only to its own elements', () => {
+    expect(kiosk).toMatch(/<style is:global>\s*@import "\.\.\/styles\/global\.css";\s*@import "\.\.\/styles\/kiosk\.css";/);
+  });
 });
 
 describe('ImmersiveLayout.astro', () => {

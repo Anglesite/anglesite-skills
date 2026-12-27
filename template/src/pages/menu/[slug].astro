@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { getCollection } from "astro:content";
+import { buildMenuSectionJsonLd } from "../../../scripts/menu.js";
 
 export const prerender = true;
 
@@ -38,55 +39,23 @@ const groupedSections = sections.map((section) => ({
 const anchors = sections.map((s) => ({ id: s.id, name: s.data.name }));
 
 // Schema.org JSON-LD for this single menu
-const dietMap: Record<string, string> = {
-  vegetarian: "https://schema.org/VegetarianDiet",
-  vegan: "https://schema.org/VeganDiet",
-  "gluten-free": "https://schema.org/GlutenFreeDiet",
-  "dairy-free": "https://schema.org/DairyFree",
-  halal: "https://schema.org/HalalDiet",
-  kosher: "https://schema.org/KosherDiet",
+const menuJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Menu",
+  name: menu.data.name,
+  ...(menu.data.description ? { description: menu.data.description } : {}),
+  ...(groupedSections.length > 0
+    ? {
+        hasMenuSection: groupedSections.map((group) =>
+          buildMenuSectionJsonLd(
+            group.section.data,
+            group.items.map((i) => i.data),
+            Astro.site?.toString(),
+          ),
+        ),
+      }
+    : {}),
 };
-
-const menuJsonLd = (() => {
-  const mSections = sections.map((s) => {
-    const sItems = items
-      .filter((i) => i.data.section === s.id)
-      .map((i) => {
-        const item: Record<string, unknown> = {
-          "@type": "MenuItem",
-          name: i.data.name,
-        };
-        if (i.data.description) item.description = i.data.description;
-        if (i.data.price) {
-          item.offers = { "@type": "Offer", price: i.data.price };
-        }
-        if (i.data.image && Astro.site) {
-          item.image = new URL(i.data.image, Astro.site).toString();
-        }
-        const diets = i.data.dietary
-          .map((d) => dietMap[d.toLowerCase()])
-          .filter(Boolean);
-        if (diets.length > 0) item.suitableForDiet = diets;
-        return item;
-      });
-    const sec: Record<string, unknown> = {
-      "@type": "MenuSection",
-      name: s.data.name,
-    };
-    if (s.data.description) sec.description = s.data.description;
-    if (sItems.length > 0) sec.hasMenuItem = sItems;
-    return sec;
-  });
-
-  const ld: Record<string, unknown> = {
-    "@context": "https://schema.org",
-    "@type": "Menu",
-    name: menu.data.name,
-  };
-  if (menu.data.description) ld.description = menu.data.description;
-  if (mSections.length > 0) ld.hasMenuSection = mSections;
-  return ld;
-})();
 
 // Dietary label mapping
 const dietaryLabels: Record<string, string> = {

@@ -66,7 +66,6 @@ const DIETARY_MAP: Record<string, string> = {
   vegetarian: "https://schema.org/VegetarianDiet",
   vegan: "https://schema.org/VeganDiet",
   "gluten-free": "https://schema.org/GlutenFreeDiet",
-  "dairy-free": "https://schema.org/DairyFree",
   halal: "https://schema.org/HalalDiet",
   kosher: "https://schema.org/KosherDiet",
   "low-calorie": "https://schema.org/LowCalorieDiet",
@@ -78,15 +77,46 @@ const DIETARY_MAP: Record<string, string> = {
 
 /**
  * Map a dietary tag string to its Schema.org RestrictedDiet URL.
- * Returns undefined for unrecognized tags (e.g. "spicy", "raw").
+ * Returns undefined for tags that Schema.org has no diet for
+ * (e.g. "spicy", "raw", "dairy-free").
  */
 export function mapDietaryTag(tag: string): string | undefined {
   return DIETARY_MAP[tag.toLowerCase()];
 }
 
+/** Currency codes (ISO 4217) for the symbols that owners type in a price. */
+const CURRENCIES: Record<string, string> = {
+  $: "USD",
+  US$: "USD",
+  CA$: "CAD",
+  A$: "AUD",
+  NZ$: "NZD",
+  "£": "GBP",
+  "€": "EUR",
+};
+
+/**
+ * Read a menu price into the form that Schema.org wants: a plain number, and
+ * the currency as a separate code ("$12" → price "12", priceCurrency "USD").
+ * A number with no symbol gives a price and no currency. Returns undefined
+ * for text that is not one amount, such as "$12–$16" or "Market Price".
+ * @see https://schema.org/price
+ */
+export function parsePrice(
+  text: string,
+): { price: string; priceCurrency?: string } | undefined {
+  const match = text
+    .trim()
+    .match(/^((?:US|CA|A|NZ)?\$|[£€])?\s*(\d+(?:[.,]\d{2})?)\s*([£€])?$/);
+  if (!match) return undefined;
+  const price = match[2].replace(",", ".");
+  const priceCurrency = CURRENCIES[match[1] ?? match[3] ?? ""];
+  return priceCurrency ? { price, priceCurrency } : { price };
+}
+
 /**
  * Build a Schema.org MenuItem object for a single menu item.
- * Omits `offers` when no price is set. Omits `suitableForDiet`
+ * Omits `offers` when there is no price, or no single amount (parsePrice). Omits `suitableForDiet`
  * when no recognized dietary tags are present.
  */
 export function buildMenuItemJsonLd(
@@ -102,11 +132,9 @@ export function buildMenuItemJsonLd(
     ld.description = item.description;
   }
 
-  if (item.price) {
-    ld.offers = {
-      "@type": "Offer",
-      price: item.price,
-    };
+  const price = item.price ? parsePrice(item.price) : undefined;
+  if (price) {
+    ld.offers = { "@type": "Offer", ...price };
   }
 
   if (item.image && siteUrl) {
