@@ -14,6 +14,10 @@ const slugPage = readFileSync(
   join(root, 'template', 'src', 'pages', 'menu', '[slug].astro'),
   'utf-8',
 );
+const kioskPage = readFileSync(
+  join(root, 'template', 'src', 'pages', 'menu', 'kiosk.astro'),
+  'utf-8',
+);
 
 // ---------------------------------------------------------------------------
 // Schema.org JSON-LD — menu-specific structured data contracts
@@ -25,31 +29,23 @@ describe('menu Schema.org structured data', () => {
     expect(menuPage).toContain('generateMenuPageJsonLd');
   });
 
-  it('[slug].astro generates inline Menu → MenuSection → MenuItem hierarchy', () => {
-    expect(slugPage).toContain('"@type": "Menu"');
-    expect(slugPage).toContain('"@type": "MenuSection"');
-    expect(slugPage).toContain('"@type": "MenuItem"');
-    expect(slugPage).toContain('hasMenuSection');
-    expect(slugPage).toContain('hasMenuItem');
-  });
-
-  it('[slug].astro maps dietary tags to schema.org diet URLs', () => {
-    const diets = [
-      'VegetarianDiet',
-      'VeganDiet',
-      'GlutenFreeDiet',
-      'HalalDiet',
-      'KosherDiet',
-    ];
-    for (const diet of diets) {
-      expect(slugPage).toContain(`https://schema.org/${diet}`);
+  // tests/menu.test.ts covers what buildMenuSectionJsonLd returns: the
+  // MenuSection → MenuItem hierarchy, the diet URLs, and an Offer only when
+  // there is a price. These pages must use it, not a copy of it.
+  it('[slug].astro and kiosk.astro build Menu JSON-LD with the shared section builder', () => {
+    for (const page of [slugPage, kioskPage]) {
+      expect(page).toContain('"@type": "Menu"');
+      expect(page).toContain('hasMenuSection');
+      expect(page).toMatch(/import \{ buildMenuSectionJsonLd \} from "\.\.\/\.\.\/\.\.\/scripts\/menu\.js"/);
+      expect(page).toMatch(/buildMenuSectionJsonLd\(\s*group\.section\.data,/);
     }
-    expect(slugPage).toContain('suitableForDiet');
   });
 
-  it('[slug].astro conditionally includes Offer only when price exists', () => {
-    expect(slugPage).toMatch(/if\s*\(i\.data\.price\)/);
-    expect(slugPage).toContain('"@type": "Offer"');
+  it('[slug].astro and kiosk.astro have no copy of the price or diet mapping', () => {
+    for (const page of [slugPage, kioskPage]) {
+      expect(page).not.toContain('"@type": "Offer"');
+      expect(page).not.toContain('suitableForDiet');
+    }
   });
 
   it('menu.astro passes jsonLd to BaseLayout', () => {
