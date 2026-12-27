@@ -29,8 +29,11 @@ const ENTITY_OR_SPECIAL = /&(?:#[0-9]+;|#[xX][0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9]*;
 const TEXT_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "{": "&#123;", "}": "&#125;" };
 
 function escapeText(s) {
-  // A well-formed character reference passes through untouched.
-  return String(s).replace(ENTITY_OR_SPECIAL, (m) => TEXT_ESCAPES[m] ?? m);
+  // `parseHonestRuns` leaves a text as it is in the source only when it has a reference that
+  // `unescapeText` can't reverse, and then each reference passes through untouched. In any other
+  // text, `&lt;` is what the reader sees, such as in code about HTML.
+  const special = hasUnrecoverableEntity(s) ? ENTITY_OR_SPECIAL : /[&<>{}]/g;
+  return String(s).replace(special, (m) => TEXT_ESCAPES[m] ?? m);
 }
 
 const MARK_TAGS = { strong: "strong", em: "em", code: "code" };
@@ -246,9 +249,30 @@ function innerBounds(source, outer) {
   return { openEnd, closeStart };
 }
 
+/** The place of the text of the node at `id`. For a list item that ends with lists, that is what it
+ *  has before them: its lists are blocks of their own (Anglesite/Anglesite#2831). `hasLists` says so.
+ *  A comment between or after the lists isn't text, so then it is the whole content. */
+function textBounds(source, byId, spans, id) {
+  const bounds = innerBounds(source, spans.get(id));
+  const node = byId.get(id);
+  if (typeof bounds !== "object" || node.kind !== "element" || node.tag !== "li") return bounds;
+  const children = node.childIds.map((cid) => byId.get(cid));
+  const isList = (child) => child?.kind === "element" && (child.tag === "ul" || child.tag === "ol");
+  const lists = children.slice(children.findIndex(isList));
+  if (!children.some(isList) || !lists.every((list) => isList(list) && spans.has(list.id))) return bounds;
+  let end = spans.get(lists[0].id)[0];
+  for (const { id: listId } of lists) {
+    const [start, listEnd] = spans.get(listId);
+    if (source.slice(end, start).trim() !== "") return bounds;
+    end = listEnd;
+  }
+  if (source.slice(end, bounds.closeStart).trim() !== "") return bounds;
+  return { openEnd: bounds.openEnd, closeStart: spans.get(lists[0].id)[0], hasLists: true };
+}
+
 const TAG_KINDS = new Set(["element", "component", "slot"]);
 /** Elements that hold only text when they are empty. An empty `<div>` can be anything. */
-const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption"]);
+const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption", "th", "td", "pre"]);
 const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
 
 /**
@@ -264,7 +288,11 @@ const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
  * the runs already cover it. Below a locked node, its own inline marks are skipped too, so the
  * bold word inside a locked sentence doesn't become editable on its own.
  *
- * An empty paragraph, heading or list item gets no runs but an empty list: a new line starts as one.
+ * An empty paragraph, heading, list item, table cell or code block gets no runs but an empty list: a
+ * new one starts empty.
+ *
+ * A list item with text and then lists in it gets `ownRuns`, the text before the lists. It isn't
+ * `runs`, because those are all that a node holds. The items in its lists are looked at as usual.
  *
  * If the page's spans can't be resolved, nothing is reported, and every node stays read-only.
  */
@@ -285,6 +313,15 @@ export function editableTextByNode(byId, rootId, source) {
     if (TAG_KINDS.has(node.kind)) {
       const children = node.childIds.map((cid) => byId.get(cid));
       const hasText = children.some((c) => c?.kind === "text");
+      const own = spans.has(id) ? textBounds(source, byId, spans, id) : null;
+      const ownText = own?.hasLists ? parseHonestRuns(source.slice(own.openEnd, own.closeStart)) : null;
+      if (ownText) {
+        const isBlank = ownText.runs.every((r) => r.text.trim() === "");
+        // A reader that doesn't know `ownRuns` must still leave the text alone.
+        result.set(id, { ownRuns: isBlank ? [] : trimEdges(ownText.runs, true, true), ...(hasText ? { textEditable: false } : {}) });
+        for (const child of children) if (child.tag === "ul" || child.tag === "ol") visit(child.id, false);
+        return;
+      }
       if (children.length === 0 && TEXT_ELEMENTS.has(node.tag) && spans.has(id)) {
         const bounds = innerBounds(source, spans.get(id));
         if (typeof bounds === "object" && /^\s*$/.test(source.slice(bounds.openEnd, bounds.closeStart))) {
@@ -292,8 +329,24 @@ export function editableTextByNode(byId, rootId, source) {
         }
         return;
       }
-      const loneMark = children.length === 1 && children[0]?.kind === "element" && MARK_ELEMENTS.has(children[0].tag);
-      if (hasText || loneMark) {
+      if (node.tag === "pre" && spans.has(id)) {
+        // Spaces count in code. Only the line break right after `<pre>` isn't part of the text.
+        const bounds = innerBounds(source, spans.get(id));
+        const parsed = typeof bounds === "object"
+          ? parseHonestRuns(source.slice(bounds.openEnd, bounds.closeStart).replace(/^\r?\n/, ""))
+          : null;
+        const isBlank = parsed?.runs.every((r) => r.text.trim() === "");
+        if (parsed) result.set(id, { runs: isBlank ? [] : trimEdges(parsed.runs, false, true) });
+        else if (hasText) result.set(id, { textEditable: false });
+        if (parsed) return;
+      }
+      const isMark = (child) => child?.kind === "element" && MARK_ELEMENTS.has(child.tag);
+      const loneMark = children.length === 1 && isMark(children[0]);
+      // Such as `<strong>a</strong><br><em>b</em>`: a text in which each word has a format. A row of
+      // links stays a container.
+      const allMarks = TEXT_ELEMENTS.has(node.tag) && children.some((child) => isMark(child) && child.tag !== "a") &&
+        children.every((child) => isMark(child) || (child?.kind === "element" && child.tag === "br"));
+      if (hasText || loneMark || allMarks) {
         const outer = spans.get(id);
         const bounds = outer ? innerBounds(source, outer) : null;
         const parsed = typeof bounds === "object" && bounds !== null
@@ -371,7 +424,7 @@ export async function resolveTextRuns(projectRoot, edit) {
   // attribute list, corrupting the splice. `scanTagOpen` skips quoted values and brace-delimited
   // attribute expressions the same way `resolveAllSpans` already does when it first resolved
   // `outer` itself.
-  const bounds = innerBounds(source, outer);
+  const bounds = textBounds(source, byId, spans, textNodeId);
   if (bounds === "no-open-tag") return refuse("no-match", "could not resolve the element's opening tag");
   if (bounds === "no-inner") return refuse("no-match", "could not resolve the element's inner-content boundary");
   const { openEnd, closeStart } = bounds;
@@ -393,13 +446,20 @@ export async function resolveTextRuns(projectRoot, edit) {
   // the same. The inverse runs drop that formatting too, so undo restores the original bytes.
   // Whitespace-only content has no text to sit between, so it keeps no layout.
   const blank = /^\s*$/.test(originalInner);
-  const lead = blank ? "" : /^\s*/.exec(originalInner)[0];
-  const trail = blank ? "" : /\s*$/.exec(originalInner)[0];
+  // In code the spaces at the start are text.
+  const lead = blank ? "" : (node.tag === "pre" ? /^(\r?\n)?/ : /^\s*/).exec(originalInner)[0];
+  // Before a list, the space at the end is the layout of that list.
+  const trail = blank && !bounds.hasLists ? "" : /\s*$/.exec(originalInner)[0];
   const keepLead = lead.includes("\n") ? lead : "";
   const keepTrail = trail.includes("\n") ? trail : "";
-  const originalRuns = trimEdges(parsed.runs, keepLead !== "", keepTrail !== "");
+  const isLeadTrimmed = keepLead !== "" && node.tag !== "pre";
+  const textRuns = isLeadTrimmed || keepLead === "" ? parsed.runs : parseHonestRuns(originalInner.slice(keepLead.length)).runs;
+  const originalRuns = trimEdges(textRuns, isLeadTrimmed, keepTrail !== "");
   const inverse = { op: "editText", component: { path: relPath, textNodeId, runs: originalRuns } };
-  const newRuns = trimEdges(runs, keepLead !== "", keepTrail !== "");
-  const replacement = keepLead + serializeRuns(newRuns, parsed.order, parsed.br) + keepTrail;
+  const newRuns = trimEdges(runs, isLeadTrimmed, keepTrail !== "");
+  const text = serializeRuns(newRuns, parsed.order, parsed.br);
+  // A browser drops a newline right after `<pre>`, so code that starts with one needs two.
+  const extra = node.tag === "pre" && keepLead === "" && text.startsWith("\n") ? "\n" : "";
+  const replacement = keepLead + extra + text + keepTrail;
   return { file: relPath, range: { start: openEnd, end: closeStart }, replacement, inverse };
 }
