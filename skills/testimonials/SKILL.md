@@ -30,6 +30,8 @@ Read `.site-config` for `TURNSTILE_SITE_KEY` — the `/review` page reads it to 
 
 ## Step 1 — Deploy the review Worker
 
+The Worker emails each review to `CONTACT_EMAIL` with Cloudflare Email Service. If the contact form does not already deliver to that address, follow `${CLAUDE_PLUGIN_ROOT}/docs/form-email.md` first.
+
 `worker/review-wrangler.toml` ships with the template. Deploy the Worker first — secrets attach to an existing Worker:
 
 ```sh

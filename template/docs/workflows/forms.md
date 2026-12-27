@@ -6,6 +6,8 @@ Build any number of forms (RSVP, lead capture, survey, callback request, waitlis
 
 - Site deployed to Cloudflare Workers (`/anglesite:deploy` completed)
 - Custom domain configured (`SITE_DOMAIN` in `.site-config`)
+- Domain set up for sending in [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/)
+- Each form's destination email verified as a [destination address](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)
 - Turnstile site key (created automatically if you've already used `/anglesite:contact`)
 
 ## What gets created
@@ -51,7 +53,7 @@ The templates ship as JSON in the Anglesite plugin (`skills/forms/templates/`); 
 2. For lead-capture forms with hidden UTM fields, a small inline script copies `URLSearchParams` into the matching hidden inputs.
 3. Visitor completes Turnstile (managed mode usually solves silently).
 4. Submission POSTs to `FORMS_WORKER_URL/<slug>`.
-5. Worker re-runs validation, verifies Turnstile, applies the per-form per-IP rate limit (default 60s), and forwards via MailChannels to the form's `destinationEmail`.
+5. Worker re-runs validation, verifies Turnstile, applies the per-form per-IP rate limit (default 60s), and forwards with Cloudflare Email Service to the form's `destinationEmail`.
 6. Visitor lands on `redirectUrl` if set, otherwise `/forms/<slug>/thanks` showing `successMessage`.
 
 No data is stored unless and until the inbox feature ships (#194).

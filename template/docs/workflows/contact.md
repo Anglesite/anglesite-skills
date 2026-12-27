@@ -6,6 +6,8 @@ Set up a contact form that forwards messages to the site owner's email using Clo
 
 - Site deployed to Cloudflare Workers (`/anglesite:deploy` completed)
 - Custom domain configured (`SITE_DOMAIN` in `.site-config`)
+- Domain set up for sending in [Cloudflare Email Service](https://developers.cloudflare.com/email-service/configuration/domains/)
+- Your email address verified as a [destination address](https://developers.cloudflare.com/email-service/configuration/destination-addresses/)
 
 ## What gets created
 
@@ -38,10 +40,14 @@ Secrets stored in Cloudflare (not in code):
 2. Turnstile verifies the visitor is human (no interaction needed most of the time)
 3. Form submits to the Cloudflare Worker
 4. Worker validates input, verifies Turnstile token, checks rate limit
-5. Worker sends email via MailChannels (free for Cloudflare Workers)
+5. Worker sends email with Cloudflare Email Service (free to a verified destination address)
 6. Visitor is redirected to `/contact/thanks`
 
 No data is stored — messages are forwarded and discarded.
+
+## If messages do not arrive
+
+Ask your webmaster: "My contact form isn't sending email." The usual causes are a destination address that was never verified, or a domain that is not set up for sending. Both show as an error code in the Worker's logs.
 
 ## Customization
 

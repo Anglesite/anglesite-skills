@@ -2,13 +2,18 @@
  * Cloudflare Worker — Review/testimonial submission handler.
  *
  * Validates input, verifies Turnstile, rate-limits by IP,
- * and emails the review to the owner for moderation via MailChannels.
+ * and emails the review to the owner for moderation via Cloudflare Email
+ * Service.
  * No data is stored — the owner adds approved reviews as Keystatic entries.
  *
  * Environment variables (set via wrangler secret):
  *   TURNSTILE_SECRET_KEY — Turnstile secret key
  *   CONTACT_EMAIL        — Owner's email for moderation
  *   SITE_DOMAIN          — Site domain (used as From address domain)
+ *
+ * Email binding (set in review-wrangler.toml):
+ *   EMAIL — Cloudflare Email Service. SITE_DOMAIN must be set up for sending,
+ *           and CONTACT_EMAIL must be a verified destination address.
  */
 
 const RATE_LIMIT_SECONDS = 300; // 5 minutes between submissions
@@ -95,40 +100,47 @@ function sanitizeName(name) {
   return String(name).replace(/[\r\n\0]/g, "").trim();
 }
 
+/**
+ * Send through the `EMAIL` binding (Cloudflare Email Service). It rejects with
+ * an error code instead of an HTTP status, so log the code: Workers Logs is
+ * where a wrong sender domain or an unverified recipient shows up.
+ */
+async function deliver(env, message) {
+  if (!env.EMAIL) {
+    console.error("Email send failed: no EMAIL binding on this Worker.");
+    return false;
+  }
+  try {
+    await env.EMAIL.send(message);
+    return true;
+  } catch (err) {
+    console.error("Email send failed:", err?.code, err?.message);
+    return false;
+  }
+}
+
 async function emailReview(env, name, rating, text) {
   const safeName = sanitizeName(name);
   const stars = "★".repeat(rating) + "☆".repeat(5 - rating);
-  const response = await fetch("https://api.mailchannels.net/tx/v1/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      personalizations: [
-        { to: [{ email: env.CONTACT_EMAIL, name: "Site Owner" }] },
-      ],
-      from: {
-        email: `reviews@${env.SITE_DOMAIN}`,
-        name: "Review submission",
-      },
-      subject: `New review: ${stars} from ${safeName}`,
-      content: [
-        {
-          type: "text/plain",
-          value: [
-            `New review submission for moderation:`,
-            ``,
-            `Name: ${name}`,
-            `Rating: ${stars} (${rating}/5)`,
-            ``,
-            `${text}`,
-            ``,
-            `---`,
-            `To approve, add this as a testimonial in Keystatic.`,
-          ].join("\n"),
-        },
-      ],
-    }),
+  return deliver(env, {
+    to: env.CONTACT_EMAIL,
+    from: {
+      email: `reviews@${env.SITE_DOMAIN}`,
+      name: "Review submission",
+    },
+    subject: `New review: ${stars} from ${safeName}`,
+    text: [
+      `New review submission for moderation:`,
+      ``,
+      `Name: ${name}`,
+      `Rating: ${stars} (${rating}/5)`,
+      ``,
+      `${text}`,
+      ``,
+      `---`,
+      `To approve, add this as a testimonial in Keystatic.`,
+    ].join("\n"),
   });
-  return response.ok;
 }
 
 export default {
