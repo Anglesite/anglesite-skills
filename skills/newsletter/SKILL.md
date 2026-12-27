@@ -29,7 +29,7 @@ Ask the owner: "Do you want to send email newsletters to your customers? It's a 
 If yes, ask: "Do you already use a newsletter service, or should we set one up?"
 
 - **Buttondown** (recommended default) — free up to 100 subscribers, indie-run, privacy-respecting, simple
-- **Mailchimp** — free up to 500 contacts, widely used, more features
+- **Mailchimp** — free up to 250 contacts, widely used, more features
 
 Save to `.site-config` as `NEWSLETTER_PLATFORM=buttondown` (or `mailchimp`) using the Write tool.
 

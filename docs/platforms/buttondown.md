@@ -4,7 +4,7 @@
 
 ## When to recommend
 
-Recommend Buttondown as the default newsletter platform. It's indie-run, privacy-respecting, simple, and has a free tier (up to 100 subscribers). Recommend Mailchimp only if the owner already uses it or needs the larger free tier (500 contacts).
+Recommend Buttondown as the default newsletter platform. It's indie-run, privacy-respecting, simple, and has a free tier (up to 100 subscribers). Recommend Mailchimp only if the owner already uses it or needs the larger free tier (250 contacts).
 
 ## Setup
 

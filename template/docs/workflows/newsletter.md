@@ -7,7 +7,7 @@ Connect your site to a newsletter service for email updates to subscribers.
 | Platform | Free tier | Recommended for |
 |---|---|---|
 | Buttondown | 100 subscribers | Most businesses (simple, indie, private) |
-| Mailchimp | 500 contacts | Businesses already using Mailchimp |
+| Mailchimp | 250 contacts | Businesses already using Mailchimp |
 
 ## What gets set up
 

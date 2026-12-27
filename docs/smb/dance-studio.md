@@ -40,7 +40,7 @@ Covers: ballet studios, hip-hop dance, ballroom and social dance, contemporary/m
 - **Google Business Profile** — Essential. Parents search "dance classes near me," "ballet classes for kids [town]," "adult dance classes [area]."
 - **Facebook** — Very active for dance studios. Parent communities, event promotion, class showcases. Many studios rely on Facebook groups for communication.
 - **Instagram** — Visual platform ideal for dance. Class clips, recital highlights, student spotlights.
-- **Mailchimp** (free up to 500 contacts) or **Buttondown** (~$9/mo, indie) — For registration reminders, recital info, studio news.
+- **Mailchimp** (free up to 250 contacts) or **Buttondown** (~$9/mo, indie) — For registration reminders, recital info, studio news.
 
 ## Review platforms
 

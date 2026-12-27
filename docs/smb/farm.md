@@ -36,7 +36,7 @@ Covers: small farms, CSA (community-supported agriculture) programs, market gard
 - **Harvie** (percentage of sales, proprietary) — CSA management with customizable shares. harvie.farm
 - **Barn2Door** (~$79/mo, proprietary) — Farm e-commerce with delivery, pickup, and market integrations.
 - **Square** (free POS, 2.6% per transaction) — Good for farm stand and farmers market sales.
-- **Mailchimp** (free up to 500 contacts) or **Buttondown** (~$9/mo, indie) — For weekly "what's in the box" or "what's at market" emails. Buttondown is indie-run and respects privacy.
+- **Mailchimp** (free up to 250 contacts) or **Buttondown** (~$9/mo, indie) — For weekly "what's in the box" or "what's at market" emails. Buttondown is indie-run and respects privacy.
 - Many small farms manage CSA with just a spreadsheet and email. If that's working and the operation is small (<30 members), don't overcomplicate it.
 
 ## Review platforms
