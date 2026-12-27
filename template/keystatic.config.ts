@@ -52,7 +52,7 @@ const allCollections = {
         }),
         sendNewsletter: fields.checkbox({
           label: "Send to Newsletter",
-          description: "When checked, sends this post to newsletter subscribers on deploy",
+          description: "Marks this post for your newsletter. Nothing is emailed on deploy. Run /anglesite:newsletter to draft the email, then send it from your newsletter service.",
           defaultValue: false,
         }),
         comments: fields.checkbox({

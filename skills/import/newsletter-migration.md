@@ -75,6 +75,6 @@ NEWSLETTER_PLATFORM=buttondown
 
 Tell the owner:
 > "Your newsletter is set up! When you publish a blog post and want to send it
-> as an email, just let me know and I'll send it to your subscribers."
+> as an email, just let me know. I'll prepare the email, and you send it."
 
 See `docs/newsletter-sending.md` for the sending workflow.

@@ -87,7 +87,7 @@ Edit `public/_headers` so the CSP's `form-action` includes the Worker URL (`form
 
 Sending is a deliberate, owner-approved action — nothing is emailed automatically on deploy.
 
-Tell the owner: "When you write a blog post you'd like to email, tick **Send as newsletter** on the post (`sendNewsletter: true`). Then ask me to send it and I'll prepare the email for you."
+Tell the owner: "When you write a blog post you'd like to email, tick **Send to Newsletter** on the post (`sendNewsletter: true`). Then ask me to send it and I'll prepare the email for you."
 
 When the owner asks to send a post (or a deploy has just published a post with `sendNewsletter: true` — ask first: "This post is marked for newsletter — want to send it to your subscribers now?"):
 
@@ -109,7 +109,7 @@ npm run build
 
 Tell the owner: "Your newsletter is set up! Here's what we have:"
 - A `/subscribe` page where visitors can sign up
-- Posts you tick **Send as newsletter** are ones I'll help you email — just ask me to send one
+- Posts you tick **Send to Newsletter** are ones I'll help you email — just ask me to send one
 - New signups show up in `/anglesite:stats`
 
 Suggest adding a subscribe link to the site navigation.

@@ -52,7 +52,7 @@ const posts = defineCollection({
     tags: z.array(z.string()).default([]),
     /** When true, the post is excluded from the production build and RSS feed. */
     draft: z.boolean().default(false),
-    /** When true, send this post to newsletter subscribers on deploy. */
+    /** Marks this post for the newsletter. Nothing is emailed on deploy; the owner sends the email (see `/anglesite:newsletter`). */
     sendNewsletter: z.boolean().default(false),
     /** Set to false to hide the comments widget on this post (no-op if comments aren't configured). */
     comments: z.boolean().default(true),
