@@ -55,6 +55,8 @@ Chosen option: **compose the `@dwk/*` endpoint handlers into `site-entry.js`**, 
 
 > **Update (2026-07-01):** the `@dwk/*` packages are now published (`0.1.0-beta.2`+). The distribution gate in item 6 no longer blocks — the skill's Step 1 import-smoke-test (see `skills/indieweb/SKILL.md`) now runs against a live, loadable package set rather than stopping at "not yet published."
 
+> **Update (2026-12-27):** item 5 shows a mention only after the owner approves it. Anyone can send a webmention, and link verification proves only that the source page links to the target, not that the owner wants its text on the site. The approval `status` lives in the site's own `webmentions` table; the owner decides through `npm run ai-webmentions` (Wrangler, on the owner's Cloudflare sign-in), so the Worker gets no new endpoint or secret. An approval covers the values that were listed: a source that changes them goes back to `pending`.
+
 ### Consequences
 
 * Good, because the owner's identity, tokens, and data live only on their own Cloudflare account — no third-party identity host

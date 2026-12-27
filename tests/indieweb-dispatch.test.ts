@@ -248,6 +248,7 @@ describe("Webmention edge-render gating", () => {
     }));
     const prepare = vi.fn((sql: string) => {
       if (sql.includes("CREATE TABLE")) return { run: async () => ({}) };
+      if (sql.startsWith("PRAGMA")) return { all: async () => ({ results: [{ name: "status" }] }) };
       if (sql.includes("WHERE target")) return { bind };
       return { all: setScan }; // no-WHERE SELECT — the known-target set scan
     });

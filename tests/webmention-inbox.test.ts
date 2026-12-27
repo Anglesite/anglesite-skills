@@ -3,7 +3,8 @@
  * that upgrades @dwk/webmention's source/target-only default to full mention
  * cards (Anglesite/anglesite#363, rich author cards). Covers mf2 extraction
  * against the real microformats-parser, the store→fetch→parse→upsert path, and
- * schema-creation resilience.
+ * schema-creation resilience. The approval states run against a real SQLite
+ * database in webmention-approval.test.ts.
  *
  * @dwk/webmention is aliased to a stub whose `safeFetch` delegates to the
  * injected `fetchImpl`, so a test can serve canned source HTML.
@@ -15,6 +16,9 @@ import {
 } from "../template/worker/webmention-inbox.js";
 
 const TARGET = "https://example.com/notes/abc/";
+
+// The answer to `PRAGMA table_info(webmentions)` from a table with every column.
+const currentSchema = { all: async () => ({ results: [{ name: "status" }] }) };
 
 const REPLY_HTML = `
   <div class="h-entry">
@@ -79,6 +83,7 @@ describe("createRichWebmentionInbox()", () => {
           },
         };
       }
+      if (sql.startsWith("PRAGMA")) return currentSchema;
       if (sql.startsWith("INSERT")) {
         return {
           bind: (...args: unknown[]) => {
@@ -150,6 +155,7 @@ describe("createRichWebmentionInbox()", () => {
     const db = {
       prepare: (sql: string) => {
         if (sql.includes("CREATE TABLE")) return { run: async () => ({}) };
+        if (sql.startsWith("PRAGMA")) return currentSchema;
         return {
           bind: (...args: unknown[]) => {
             calls.push({ sql, args });
@@ -171,6 +177,7 @@ describe("createRichWebmentionInbox()", () => {
     const db = {
       prepare: (sql: string) => {
         if (sql.includes("CREATE TABLE")) return { run: async () => ({}) };
+        if (sql.startsWith("PRAGMA")) return currentSchema;
         return {
           bind: () => ({
             all: async () => ({

@@ -1,8 +1,8 @@
 ---
 name: indieweb
 description: "Deploy self-owned IndieAuth, Webmention, and Micropub endpoints on the site's domain"
-when_to_use: "Use when the owner wants to own their identity and interactions on the open web — sign in with their domain, send or receive Webmentions, or post via Micropub."
-allowed-tools: Bash(npm run build), Bash(npm install *), Bash(npm ls *), Bash(npx wrangler *), Bash(openssl *), Bash(gh secret list *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob
+when_to_use: "Use when the owner wants to own their identity and interactions on the open web — sign in with their domain, send, receive, or approve Webmentions, or post via Micropub."
+allowed-tools: Bash(npm run build), Bash(npm run ai-webmentions -- list *), Bash(npm install *), Bash(npm ls *), Bash(npx wrangler *), Bash(openssl *), Bash(gh secret list *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -26,7 +26,9 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 
 ## Step 0 — Preflight
 
-Read `.site-config` and verify all three prerequisites:
+If the owner wants to see, approve, or hide replies and mentions from other websites, and `INDIEWEB_WEBMENTION=true` is in `.site-config`, read `${CLAUDE_PLUGIN_ROOT}/skills/indieweb/review-webmentions.md` and follow it instead of the steps below.
+
+Otherwise, read `.site-config` and verify all three prerequisites:
 
 1. **Custom domain** — `SITE_DOMAIN` must be set and must **not** end in `.workers.dev`. IndieAuth identity is HTTPS-rooted at the owner's primary domain; a `*.workers.dev` address cannot serve as an identity root. If missing or on `workers.dev`, tell the owner: "The IndieWeb endpoints need your site on a custom domain — your identity is rooted there. Run `/anglesite:deploy` to set up a custom domain first, then come back here."
 2. **Cloudflare active** — `CF_PROJECT_NAME` must be set (site has been deployed at least once). If missing: "Deploy your site first with `/anglesite:deploy` so we have a Cloudflare project to attach the endpoints to."
@@ -34,7 +36,7 @@ Read `.site-config` and verify all three prerequisites:
 
 If any check fails, stop. Do not proceed to Step 1.
 
-If `INDIEWEB_ENABLED=true` is already set in `.site-config`, the endpoints are already configured. Ask the owner if they want to reconfigure (e.g. enable an endpoint they skipped), reset owner auth (they lost every passkey and backup code and can't sign in), or if they need help with something else. For a reset, skip straight to "Reset owner auth" at the end of Step 5b — nothing else needs to change.
+If `INDIEWEB_ENABLED=true` is already set in `.site-config`, the endpoints are already configured. Ask the owner if they want to review replies from other websites (`review-webmentions.md`, above), reconfigure (e.g. enable an endpoint they skipped), reset owner auth (they lost every passkey and backup code and can't sign in), or if they need help with something else. For a reset, skip straight to "Reset owner auth" at the end of Step 5b — nothing else needs to change.
 
 ## Step 1 — Check package availability
 
@@ -348,7 +350,7 @@ Tell the owner what's live and what to expect:
 For each enabled endpoint, explain in one sentence:
 
 - **IndieAuth** — "You can now sign in to IndieWeb services (and any IndieAuth-compatible app) with `https://<SITE_DOMAIN>`. Your tokens are issued by your own server."
-- **Webmention** — "Your site can now receive mentions, replies, and likes from other websites. They appear on your posts automatically as cards showing the sender's name, photo, and a snippet of what they wrote. It also sends webmentions of its own — every `/anglesite:deploy` scans new posts for outbound links and notifies the sites you linked to."
+- **Webmention** — "Your site can now receive mentions, replies, and likes from other websites. Nothing shows on your site until you approve it: ask me to show you the new replies, and pick the ones you want. An approved reply appears under your post as a card with the sender's name, photo, and a snippet of what they wrote. Your site also sends webmentions of its own — every `/anglesite:deploy` scans new posts for outbound links and notifies the sites you linked to."
 - **Micropub** — "You can publish to your site from Micropub clients (like phone apps). New posts appear as notes — they're committed to your repo and go live after a rebuild (~1–2 minutes)."
 
 Important caveats to surface:
@@ -368,6 +370,6 @@ Suggest next steps:
 
 - **Per-binding gating.** Every endpoint is gated on the presence of its D1 binding in `site-entry.js`. A partially configured site still serves static pages normally — the guards are all false until the bindings exist.
 - **No cost.** Everything runs within Cloudflare's free tier (Workers, D1, R2, Queues). No third-party service fees.
-- **Privacy.** Webmention data (mentions from other sites) is stored in D1 on the owner's account. The owner should mention in their privacy policy that the site receives and stores Webmentions. Micropub posts are committed to the owner's private GitHub repo.
+- **Privacy.** Webmention data (mentions from other sites) is stored in D1 on the owner's account. Mentions that wait for approval, and hidden ones, are stored too. The owner should mention in their privacy policy that the site receives and stores Webmentions, with the sender's name, photo address, and text. Micropub posts are committed to the owner's private GitHub repo.
 - **Diagnostics.** If endpoints misbehave, check the Worker logs: `https://dash.cloudflare.com/<account-id>/workers/services/view/<CF_PROJECT_NAME>/production/observability/logs`. Or run `/anglesite:check` which will inspect the IndieWeb endpoint configuration.
-- **Schema management.** The `@dwk/indieauth` / `@dwk/micropub` packages manage their own D1 schemas, which run automatically on first request. Micropub's `posts` table (keyed by post URL) is the package's authoritative store and has no sync-state of its own, so the D1→GitHub bridge (`worker/indieweb-bridge.js`) owns a side `bridge_sync(url, synced_at)` table in the same `MICROPUB_DB` database — created on the bridge's first run — and re-commits a post whenever its `updated_at` advances past the last recorded sync. Webmention is the other exception: the site's rich inbox (`worker/webmention-inbox.js`) owns its `webmentions` table — an extended schema (author name/url/photo, content, permalink, reply/like/repost type) created on first verified mention, replacing the package's default source/target-only inbox. **Migration:** a site that already ran the earlier minimal Webmention has a 3-column `webmentions` table; `CREATE TABLE IF NOT EXISTS` won't add the new columns, so the first rich UPSERT would fail. Drop the old table once so the rich schema is recreated on the next mention (verified mentions are re-sent/re-verifiable, so nothing is permanently lost): `npx wrangler d1 execute webmention --remote --command "DROP TABLE IF EXISTS webmentions"`.
+- **Schema management.** The `@dwk/indieauth` / `@dwk/micropub` packages manage their own D1 schemas, which run automatically on first request. Micropub's `posts` table (keyed by post URL) is the package's authoritative store and has no sync-state of its own, so the D1→GitHub bridge (`worker/indieweb-bridge.js`) owns a side `bridge_sync(url, synced_at)` table in the same `MICROPUB_DB` database — created on the bridge's first run — and re-commits a post whenever its `updated_at` advances past the last recorded sync. Webmention is the other exception: the site's rich inbox (`worker/webmention-inbox.js`) owns its `webmentions` table — an extended schema (author name/url/photo, content, permalink, reply/like/repost type, approval status) created on first verified mention, replacing the package's default inbox. **Approval:** a new mention is `pending`, and the Worker renders only `approved` ones. A table from before the approval step gets its `status` column on the first request to a note or blog post after the deploy; mentions that were already public stay public. **Migration:** a site that already ran the earlier minimal Webmention has a 3-column `webmentions` table; `CREATE TABLE IF NOT EXISTS` won't add the new columns, so the first rich UPSERT would fail. Drop the old table once so the rich schema is recreated on the next mention (verified mentions are re-sent/re-verifiable, so nothing is permanently lost): `npx wrangler d1 execute webmention --remote --command "DROP TABLE IF EXISTS webmentions"`.

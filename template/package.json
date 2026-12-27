@@ -23,6 +23,7 @@
     "ai-qr": "tsx scripts/qr-generate.ts",
     "ai-linkcheck": "tsx scripts/link-check.ts",
     "ai-webmention-send": "tsx scripts/send-webmentions.ts",
+    "ai-webmentions": "tsx scripts/webmentions.ts",
     "ai-forms-build": "tsx scripts/build-forms-catalog.ts",
     "ai-inbox-fetch": "tsx scripts/fetch-submissions.ts",
     "ai-inbox-export": "tsx scripts/export-submissions.ts",

@@ -50,7 +50,7 @@ The composed Worker's `Env` is the union of the mounted packages' fragments; a m
 | `INDIEAUTH_SESSION_KEY` | secret | (anglesite) | Signs the owner-session cookie after a passkey/backup-code sign-in |
 | `INDIEWEB_REG_TOKEN` | secret | (anglesite) | One-time gate for the first passkey enrolment |
 | `MICROPUB_DB` | D1 | micropub | Published post records (mf2 source) + DPoP `jti` replay store |
-| `WEBMENTION_INBOX` | D1 | webmention | Verified-mention inbox (stores `{ source, target, verified_at }` only — no author/content) |
+| `WEBMENTION_INBOX` | D1 | webmention | Verified-mention inbox — the site's own table (`worker/webmention-inbox.js`) with author, content, type, and approval `status`; the Worker renders only `approved` rows |
 | `MEDIA` | R2 | micropub | Media-endpoint blob storage |
 | `WEBMENTION_QUEUE` | Queue | webmention | Async source-link verification |
 | `SITE_URL` | var | webmention | The site's own origin — `@dwk/webmention`'s `baseUrl` at construction (the queue consumer runs off-request) |
