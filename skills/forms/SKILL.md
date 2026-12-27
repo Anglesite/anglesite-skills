@@ -38,7 +38,7 @@ Read `.site-config`:
 
 If either is missing, tell the owner: "The forms skill needs your site to be deployed first. Run `/anglesite:deploy` to set up Cloudflare, then come back."
 
-If `FORMS_WORKER_URL` is already set, the forms backend is already deployed — skip to Step 5 to add a new form.
+If `FORMS_WORKER_URL` is already set, the forms backend is already deployed — do Step 2 for the new form, then skip to Step 5.
 
 ## Step 1 — Pick a template (or start blank)
 
@@ -63,6 +63,8 @@ Ask: "Where should submissions for this form go?"
 Default suggestion: the value of `CONTACT_EMAIL` in `.site-config` if set. Allow a different address per form (e.g., events@ for RSVPs, sales@ for leads).
 
 Save the destination per form in the Keystatic record (Step 5), not in `.site-config`. Add the address to `PII_EMAIL_ALLOW` in `.site-config` if not already present so the pre-deploy PII scan does not flag it.
+
+Then follow `${CLAUDE_PLUGIN_ROOT}/docs/form-email.md`: verify the address, and set up the domain for sending if that is not done yet. Do this for every new destination address. A form whose address is not verified fails each time a visitor submits it.
 
 ## Step 3 — Set up Cloudflare Turnstile (if needed)
 
@@ -117,7 +119,7 @@ Each form record carries:
 - `title` — visible heading on the form page
 - `slug` — URL path (rendered at `/forms/<slug>`)
 - `description` — short blurb shown above the form
-- `destinationEmail` — where this form's submissions go
+- `destinationEmail` — where this form's submissions go (must be verified — Step 2)
 - `successMessage` — text shown after submission, or
 - `redirectUrl` — page to send the visitor to (mutually exclusive with `successMessage`)
 - `rateLimitSeconds` — per-IP cooldown for this form (default 60)

@@ -29,6 +29,10 @@ Reviews are never auto-published. Every submission is emailed to you first. To a
 - Add it as a new testimonial in Keystatic
 - Or tell your webmaster: "Add this review" and paste the email content
 
+## Email
+
+The review Worker sends with Cloudflare Email Service. Your domain must be set up for [sending](https://developers.cloudflare.com/email-service/configuration/domains/), and your address must be a verified [destination address](https://developers.cloudflare.com/email-service/configuration/destination-addresses/).
+
 ## Configuration
 
 | Key | Purpose |

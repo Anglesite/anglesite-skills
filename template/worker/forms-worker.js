@@ -7,9 +7,9 @@
  * submission is matched to its form definition; server-side validation
  * mirrors the client-side rules. Verified submissions are persisted to
  * Cloudflare D1 (the `INBOX_DB` binding) and forwarded to the form's
- * `destinationEmail` via MailChannels. The Keystatic inbox sync script
- * pulls them via the read-only `/inbox` endpoint, gated by a bearer
- * token (`INBOX_SECRET`). See ADR-0019 for the KV → D1 rationale.
+ * `destinationEmail` via Cloudflare Email Service. The Keystatic inbox
+ * sync script pulls them via the read-only `/inbox` endpoint, gated by a
+ * bearer token (`INBOX_SECRET`). See ADR-0019 for the KV → D1 rationale.
  *
  * Submission payloads accept either `application/x-www-form-urlencoded`
  * or `application/json`. The form slug must be supplied either in the
@@ -23,6 +23,11 @@
  *
  * D1 bindings (set in wrangler.toml):
  *   INBOX_DB — database with the `submissions` table (see worker/schema.sql)
+ *
+ * Email binding (set in forms-wrangler.toml):
+ *   EMAIL — Cloudflare Email Service. SITE_DOMAIN must be set up for sending,
+ *           and each form's destinationEmail must be a verified destination
+ *           address.
  */
 
 import formsCatalog from "./forms.json";
@@ -190,31 +195,40 @@ function formatBody(form, values) {
   return lines.join("\n");
 }
 
+/**
+ * Send through the `EMAIL` binding (Cloudflare Email Service). It rejects with
+ * an error code instead of an HTTP status, so log the code: Workers Logs is
+ * where a wrong sender domain or an unverified recipient shows up.
+ */
+async function deliver(env, message) {
+  if (!env.EMAIL) {
+    console.error("Email send failed: no EMAIL binding on this Worker.");
+    return false;
+  }
+  try {
+    await env.EMAIL.send(message);
+    return true;
+  } catch (err) {
+    console.error("Email send failed:", err?.code, err?.message);
+    return false;
+  }
+}
+
 async function sendEmail(env, form, values) {
   const replyEmail = Object.values(values).find(
     (v) => typeof v === "string" && EMAIL_RE.test(v.trim()),
   );
-  const personalizations = [
-    { to: [{ email: form.destinationEmail, name: "Site Owner" }] },
-  ];
-  const payload = {
-    personalizations,
+  const message = {
+    to: form.destinationEmail,
     from: {
       email: `forms@${env.SITE_DOMAIN}`,
       name: `${sanitize(form.title)} (forms)`,
     },
     subject: `Form submission: ${sanitize(form.title)}`,
-    content: [{ type: "text/plain", value: formatBody(form, values) }],
+    text: formatBody(form, values),
   };
-  if (replyEmail) {
-    payload.reply_to = { email: replyEmail.trim() };
-  }
-  const response = await fetch("https://api.mailchannels.net/tx/v1/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return response.ok;
+  if (replyEmail) message.replyTo = replyEmail.trim();
+  return deliver(env, message);
 }
 
 function jsonError(errors, status, origin, siteDomain) {
@@ -542,7 +556,7 @@ export default {
       );
     }
 
-    // Persist to the inbox before sending email so a MailChannels failure
+    // Persist to the inbox before sending email so an email failure
     // never costs the owner the submission. The KV binding is optional —
     // older deploys without it fall back to email-only.
     const submission = buildSubmission(form, values, ip);
@@ -581,6 +595,7 @@ export default {
 
 export {
   buildSubmission,
+  sendEmail,
   newSubmissionId,
   pickValue,
   timingSafeEqual,

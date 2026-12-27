@@ -187,7 +187,8 @@ describe("review worker", () => {
 
   it("emails submission to owner for moderation", () => {
     const code = readFileSync(workerPath, "utf-8");
-    expect(code).toContain("mailchannels");
+    expect(code).toContain("env.EMAIL.send(");
+    expect(code).toContain("to: env.CONTACT_EMAIL");
   });
 
   it("does not fall back to wildcard CORS origin", () => {

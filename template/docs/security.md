@@ -25,7 +25,7 @@ Don't put raw `mailto:` links in HTML — bots scrape them within hours. Prefer 
 
 Static sites can't process form POSTs server-side. Options:
 
-- **Cloudflare Workers** (free, 100K req/day) — recommended. The Worker receives the POST, validates inputs, and emails the owner (via MailChannels or Cloudflare Email Routing). Data stays on Cloudflare, no third party. Add rate limiting per IP in the Worker.
+- **Cloudflare Workers** (free, 100K req/day) — recommended. The Worker receives the POST, validates inputs, and emails the owner with Cloudflare Email Service. Data stays on Cloudflare, no third party. Add rate limiting per IP in the Worker.
 - **Formspree** (free tier, proprietary) — hosted form backend. Easy to set up but adds a third-party data processor. Requires CSP update for `form-action`. Disclose in privacy policy.
 
 Whichever approach: update `public/_headers` CSP if the form submits to a different origin than `'self'`.

@@ -40,6 +40,8 @@ Also add it to the PII allowlist so the pre-deploy scan doesn't flag it:
 - If `PII_EMAIL_ALLOW` exists, append the email (comma-separated)
 - If not, add `PII_EMAIL_ALLOW=owner@example.com`
 
+Then get Cloudflare ready to send to that address by following `${CLAUDE_PLUGIN_ROOT}/docs/form-email.md`: verify the address, and set up the domain for sending. The Worker deploys without this, but every message fails until both are done.
+
 ## Step 2 — Set up Cloudflare Turnstile
 
 Tell the owner: "To protect your contact form from spam, we'll use Cloudflare Turnstile — it's a free, privacy-friendly alternative to CAPTCHA. Let's set it up."
@@ -101,5 +103,7 @@ If the build succeeds, tell the owner: "Your contact form is ready! Here's what 
 - A `/contact/thanks` page shows after submission
 
 Tell the owner: "You can try it out on your preview site. Run `/anglesite:deploy` when you're ready to publish it."
+
+After the owner publishes the site, have them send one test message through the form and confirm that it arrives. If it does not, follow "When a message does not arrive" in `${CLAUDE_PLUGIN_ROOT}/docs/form-email.md`.
 
 Suggest adding a link to the contact page in their site navigation (header or footer). If they want a copy of every submission accessible inside the CMS instead of digging through email, run `/anglesite:inbox` to add a Keystatic inbox view (KV-backed; works for both contact and `/anglesite:forms`).
