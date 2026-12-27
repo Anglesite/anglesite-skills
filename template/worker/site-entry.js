@@ -19,9 +19,9 @@
  *   4. IndieWeb endpoints — IndieAuth (/auth), Micropub (/micropub, /media),
  *      and Webmention (/webmention) handlers, each gated on its D1 binding.
  *      Configured by /anglesite:indieweb.
- *   5. Webmention edge-render — on note/post HTML responses, injects any
- *      stored mentions of that page into a <div id="webmentions"> container
- *      via HTMLRewriter. Gated to note/post target paths that actually have
+ *   5. Webmention edge-render — on note/post HTML responses, injects the
+ *      mentions of that page that the owner has approved into a
+ *      <div id="webmentions"> container via HTMLRewriter. Gated to note/post target paths that actually have
  *      mentions: a per-isolate cache of known target URLs (refreshed at most
  *      once per minute) means mention-free pages pay no per-request D1 query
  *      and no rewrite.
@@ -352,6 +352,7 @@ const worker = {
     }
 
     let response;
+    let assetRequest = request;
     let setCookieHeader = null;
     if (isHtmlRequest && request.method === "GET" && env.EXPERIMENTS) {
       const experiment = await loadActiveExperiment(env.EXPERIMENTS, url.pathname);
@@ -371,9 +372,8 @@ const worker = {
             resolveVariantPath(experiment.id, variant),
             url.origin,
           );
-          const variantResponse = await env.ASSETS.fetch(
-            new Request(variantUrl.toString(), request),
-          );
+          const variantRequest = new Request(variantUrl.toString(), request);
+          const variantResponse = await env.ASSETS.fetch(variantRequest);
           // A missing variant page (config published before the deploy that
           // builds it, or a typo) must not break the page: serve the control
           // and leave the visitor unassigned and uncounted.
@@ -383,6 +383,7 @@ const worker = {
             );
           } else {
             response = variantResponse;
+            assetRequest = variantRequest;
             served = true;
           }
         }
@@ -459,29 +460,41 @@ const worker = {
       }
     }
 
-    // 5. Webmention edge-render — inject stored mentions into note/post pages.
+    // 5. Webmention edge-render — inject approved mentions into note/post pages.
     //    Gating order keeps the cost off pages that can't have mentions:
     //    HTML request → WEBMENTION_INBOX bound → note/post path → HTML response
+    //    (or a 304, which has no content type)
     //    → page is a known mention target (cached set, refreshed at most once
     //    a minute per isolate) → only then read the inbox for that page's
-    //    mentions and rewrite. Pages with no stored mentions pay no per-request
-    //    read and no rewrite.
+    //    mentions and rewrite. Pages with no approved mentions pay no
+    //    per-request read and no rewrite.
     if (
       isHtmlRequest &&
       env.WEBMENTION_INBOX &&
       isWebmentionTarget(url.pathname)
     ) {
       const contentType = response.headers.get("content-type") ?? "";
-      if (contentType.includes("text/html")) {
+      const notModified = response.status === 304;
+      if (notModified || contentType.includes("text/html")) {
         const target = `${url.origin}${url.pathname}`;
         const inbox = webmentionFor(env).inbox;
         const targets = await loadWebmentionTargets(env.WEBMENTION_INBOX, inbox);
         if (targets.has(target)) {
           const mentions = await loadWebmentions(inbox, target);
           if (mentions.length > 0) {
+            // An asset's ETag describes the built file, not the mentions, so a
+            // 304 would leave a returning visitor on the page as it was before
+            // the owner approved or hid one. Get the full page, and send the
+            // page with mentions without a validator.
+            if (notModified) {
+              response = await env.ASSETS.fetch(withoutValidators(assetRequest));
+            }
             response = new HTMLRewriter()
               .on("#webmentions", new WebmentionInjector(mentions))
               .transform(response);
+            response = new Response(response.body, response);
+            response.headers.delete("ETag");
+            response.headers.delete("Last-Modified");
           }
         }
       }
@@ -538,12 +551,19 @@ function isWebmentionTarget(pathname) {
   return p.startsWith("/notes/") || p.startsWith("/blog/");
 }
 
-// The set of target URLs that have at least one verified mention, cached per
+function withoutValidators(request) {
+  const headers = new Headers(request.headers);
+  headers.delete("If-None-Match");
+  headers.delete("If-Modified-Since");
+  return new Request(request, { headers });
+}
+
+// The set of target URLs that have at least one approved mention, cached per
 // WEBMENTION_INBOX binding so each isolate runs the list() scan at
 // most once per TTL — every other note/post request is an in-memory set
-// lookup. New mentions therefore appear within a minute, which is fine for
-// content that's already verified asynchronously. A query failure serves the
-// stale set (or an empty one) rather than breaking the page render.
+// lookup. An approved mention therefore appears within a minute. A query
+// failure serves the stale set (or an empty one) rather than breaking the page
+// render.
 const WEBMENTION_TARGETS_TTL_MS = 60_000;
 const webmentionTargetsCache = new WeakMap();
 
@@ -568,7 +588,7 @@ async function loadWebmentionTargets(dbKey, inbox) {
   }
 }
 
-// Verified mentions of a target URL via the @dwk/webmention inbox. A failure
+// Approved mentions of a target URL via the rich inbox. A failure
 // degrades to "no mentions" so a transient inbox error never breaks the render.
 async function loadWebmentions(inbox, target) {
   try {
@@ -593,12 +613,11 @@ class WebmentionInjector {
   }
 }
 
-// Render one verified mention. @dwk/webmention stores only { source, target,
-// verifiedAt } — no author or content — so a mention is a link to the mentioning
-// page, shown by its host. `source` comes from an arbitrary external site, so it
-// must pass the http(s) scheme allow-list before reaching an href, and the
-// anchor is `nofollow ugc noopener` (untrusted, user-generated). A source that
-// isn't a safe http(s) URL is dropped entirely.
+// Render one approved mention as an author card. A column that is added here must
+// also go in REVIEWED_COLUMNS (webmention-inbox.js), so that an approval covers
+// everything on the card. All of it comes from an arbitrary external site, and an
+// approval does not make it safe markup: text is escaped, URLs must pass the
+// http(s) scheme allow-list, and links are `nofollow ugc noopener`.
 const MENTION_TYPES = new Set(["mention", "reply", "like", "repost", "bookmark"]);
 
 export function renderMention(m) {

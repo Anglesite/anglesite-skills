@@ -1,4 +1,6 @@
 // Rich `InboxStore` for @dwk/webmention: re-fetches each verified source and parses its mf2 into an extended `webmentions` table so mentions render as full author cards. Wire the SAME instance into the queue consumer and the edge-render reader.
+//
+// Every new mention starts as "pending" and list() returns only "approved" ones, so nothing another site wrote reaches a page until the owner approves it (scripts/webmentions.ts, `npm run ai-webmentions`). The owner can also mark one "hidden".
 import { safeFetch } from "@dwk/webmention";
 import { mf2 } from "microformats-parser";
 
@@ -14,17 +16,34 @@ const CREATE_TABLE_SQL =
   `type TEXT, ` +
   `published TEXT, ` +
   `verified_at INTEGER NOT NULL, ` +
+  `status TEXT NOT NULL DEFAULT 'pending', ` +
   `PRIMARY KEY (source, target))`;
+
+// Tables from before the approval step have no `status` column. The rows already
+// in them were public, so this one statement keeps them public ("approved"); a
+// separate UPDATE could race with a new mention. The default applies to those
+// rows only, because every insert below names its own status.
+const ADD_STATUS_SQL = `ALTER TABLE webmentions ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'`;
+
+// Everything renderMention() puts on the page. An approval covers these values:
+// anyone can make the site read a source again, so a source that changes one of
+// them after the approval goes back to "pending".
+const REVIEWED_COLUMNS = ["author_name", "author_url", "author_photo", "content", "url", "type"];
+const SAME_AS_REVIEWED = REVIEWED_COLUMNS.map((c) => `webmentions.${c} IS excluded.${c}`).join(" AND ");
 
 const UPSERT_SQL =
   `INSERT INTO webmentions ` +
-  `(source, target, author_name, author_url, author_photo, content, url, type, published, verified_at) ` +
-  `VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ` +
+  `(source, target, author_name, author_url, author_photo, content, url, type, published, verified_at, status) ` +
+  `VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending') ` +
   `ON CONFLICT (source, target) DO UPDATE SET ` +
   `author_name = excluded.author_name, author_url = excluded.author_url, ` +
   `author_photo = excluded.author_photo, content = excluded.content, ` +
   `url = excluded.url, type = excluded.type, published = excluded.published, ` +
-  `verified_at = excluded.verified_at`;
+  `verified_at = excluded.verified_at, ` +
+  `status = CASE ` +
+  `WHEN webmentions.status = 'hidden' THEN 'hidden' ` +
+  `WHEN webmentions.status = 'approved' AND ${SAME_AS_REVIEWED} THEN 'approved' ` +
+  `ELSE 'pending' END`;
 
 // `published` is nullable TEXT; `verified_at` is INTEGER ms. A raw
 // COALESCE(published, verified_at) would sort by type affinity (all integers
@@ -48,6 +67,20 @@ function rowToMention(row) {
   };
 }
 
+async function addStatusColumn(db) {
+  const hasStatus = async () => {
+    const { results } = await db.prepare(`PRAGMA table_info(webmentions)`).all();
+    return (results ?? []).some((column) => column.name === "status");
+  };
+  if (await hasStatus()) return;
+  try {
+    await db.prepare(ADD_STATUS_SQL).run();
+  } catch (err) {
+    // Another isolate can add the column between the check and the ALTER.
+    if (!(await hasStatus())) throw err;
+  }
+}
+
 /**
  * Build the rich `InboxStore`. `fetchImpl` is injectable for tests; production
  * uses the global `fetch`.
@@ -62,7 +95,7 @@ export function createRichWebmentionInbox(db, { fetchImpl = fetch } = {}) {
       ready = db
         .prepare(CREATE_TABLE_SQL)
         .run()
-        .then(() => undefined)
+        .then(() => addStatusColumn(db))
         .catch((err) => {
           ready = null;
           throw err;
@@ -116,13 +149,16 @@ export function createRichWebmentionInbox(db, { fetchImpl = fetch } = {}) {
         .run();
     },
 
+    /** Approved mentions only — of `target`, or of every page without one. */
     async list(target) {
       await ensureSchema();
       const statement =
         target === undefined
-          ? db.prepare(`SELECT ${SELECT_COLUMNS} FROM webmentions ${ORDER_BY}`)
+          ? db.prepare(`SELECT ${SELECT_COLUMNS} FROM webmentions WHERE status = 'approved' ${ORDER_BY}`)
           : db
-              .prepare(`SELECT ${SELECT_COLUMNS} FROM webmentions WHERE target = ?1 ${ORDER_BY}`)
+              .prepare(
+                `SELECT ${SELECT_COLUMNS} FROM webmentions WHERE target = ?1 AND status = 'approved' ${ORDER_BY}`,
+              )
               .bind(target);
       const { results } = await statement.all();
       return (results ?? []).map(rowToMention);

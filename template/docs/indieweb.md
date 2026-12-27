@@ -200,9 +200,19 @@ Don't recommend it during `/anglesite:start`. It adds complexity that most SMB o
 
 **Option 2: Self-owned endpoint via `/anglesite:indieweb` (recommended for ownership)**
 
-Run the owner's own Webmention endpoint on their domain instead of delegating to webmention.io. `/anglesite:indieweb` deploys `@dwk/webmention` into the site's Worker: it receives mentions, verifies the source link asynchronously, stores them in a D1 inbox, and edge-renders them onto the target page (no client JS). No third-party dependency; the mention data lives only on the owner's Cloudflare account. See the "Active IndieWeb" section above and `docs/platforms/dwk-workers.md`.
+Run the owner's own Webmention endpoint on their domain instead of delegating to webmention.io. `/anglesite:indieweb` deploys `@dwk/webmention` into the site's Worker: it receives mentions, verifies the source link asynchronously, stores them in a D1 inbox, and — after the owner approves them — edge-renders them onto the target page (no client JS). No third-party dependency; the mention data lives only on the owner's Cloudflare account. See the "Active IndieWeb" section above and `docs/platforms/dwk-workers.md`.
 
-Display details: the note and blog post templates ship an empty `<div id="webmentions">` after the article; the Worker fills it per-request (h-cite list with author, avatar, content, permalink) only for pages that actually have verified mentions — mention-free pages serve unchanged, and new mentions appear within about a minute. Styling lives under the `.webmentions-*` rules in `src/styles/global.css` (it must stay global — scoped Astro styles can't reach edge-injected markup).
+Display details: the note and blog post templates ship an empty `<div id="webmentions">` after the article; the Worker fills it per-request (h-cite list with author, avatar, content, permalink) only for pages that have approved mentions — other pages serve unchanged, and an approved mention appears within about a minute. Styling lives under the `.webmentions-*` rules in `src/styles/global.css` (it must stay global — scoped Astro styles can't reach edge-injected markup).
+
+**Approval.** Any website can send a mention, so nothing shows until the owner approves it. Run `/anglesite:indieweb` and ask to review replies, or use the command directly:
+
+```sh
+npm run ai-webmentions -- list
+npm run ai-webmentions -- approve <id>
+npm run ai-webmentions -- hide <id>
+```
+
+The list shows everything that would go on the page. If the sender changes the name, address, photo address, or text later, the mention comes off the page and waits for approval again. A hidden mention stays hidden. The command uses the owner's own Cloudflare sign-in (Wrangler), so the site has no approval page that somebody else could open.
 
 **Option 3: Static webmentions (build-time)**
 
@@ -218,7 +228,7 @@ Each `(post, link)` pair is attempted once, ever; the outcome is tracked in `web
 
 The POSSE workflow (see above) records where a post was syndicated — the `syndication` field, rendered as `u-syndication` links. Those social copies still collect their own likes, replies, and reposts on the silo (X, Mastodon, Bluesky) — none of that activity reaches the canonical post automatically.
 
-[Brid.gy](https://brid.gy) closes that loop: it polls the owner's connected social accounts, matches activity on syndicated posts back to the original via the `u-syndication` link, and sends a webmention to the site for each one — likes, replies, and reposts all show up as regular webmentions in the site's inbox, no different from a mention sent directly. It's a free, well-established IndieWeb community service (not a paid SaaS), but it **is** a third-party dependency — the one piece of the loop that doesn't run entirely on the owner's own infrastructure. Mention it as optional, not a default step.
+[Brid.gy](https://brid.gy) closes that loop: it polls the owner's connected social accounts, matches activity on syndicated posts back to the original via the `u-syndication` link, and sends a webmention to the site for each one — likes, replies, and reposts all arrive as regular webmentions in the site's inbox and wait for approval, no different from a mention sent directly. It's a free, well-established IndieWeb community service (not a paid SaaS), but it **is** a third-party dependency — the one piece of the loop that doesn't run entirely on the owner's own infrastructure. Mention it as optional, not a default step.
 
 Prerequisites (all already true for a site with Webmention enabled and POSSE in use):
 
@@ -288,7 +298,7 @@ The owner doesn't need to understand IndieWeb terminology. Here's what matters t
 - **"Your website is yours."** You own the domain, the code, and all the content. No platform can take it away or change the rules on you.
 - **"Post here first."** When you write something, put it on your website first. Then share it on social media. If a social platform shuts down, your content is still here.
 - **"Your domain is your identity."** Your website address is your permanent online address. Social media handles change — your domain doesn't.
-- **"Other websites can talk to yours."** (Only when webmentions are set up.) When someone links to your blog post from their website, you'll see it — like a comment, but from across the web.
+- **"Other websites can talk to yours."** (Only when webmentions are set up.) When someone links to your blog post from their website, you'll see it — like a comment, but from across the web. You choose which ones show on your site.
 
 ---
 

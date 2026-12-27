@@ -271,6 +271,7 @@ The owner uses commands provided by the Anglesite plugin, invoked as slash comma
 | Build a custom form (RSVP, lead, survey, callback) | `/anglesite:forms` |
 | Browse and triage submissions in the CMS | `/anglesite:inbox` |
 | Set up IndieWeb endpoints (IndieAuth, Webmention, Micropub) | `/anglesite:indieweb` |
+| Approve or hide replies from other websites (Webmentions) | `/anglesite:indieweb` |
 | Save work to GitHub | `/anglesite:backup` |
 | See site analytics | `/anglesite:stats` |
 | Set up email newsletter | `/anglesite:newsletter` |
