@@ -67,6 +67,7 @@ import {
   createWebmentionQueueConsumer,
 } from "@dwk/webmention";
 import { createRichWebmentionInbox } from "./webmention-inbox.js";
+import { PHOTO_PATH, photoPath, servePhoto } from "./webmention-photo.js";
 import { createWebAuthn, WebAuthnObject } from "@dwk/webauthn";
 import { sync as syncMicropubBridge } from "./indieweb-bridge.js";
 import {
@@ -441,6 +442,8 @@ const worker = {
       return micropubFor(env)(request, env, ctx);
     if (env.WEBMENTION_INBOX && p === "/webmention")
       return webmentionFor(env).handler(request, env, ctx);
+    if (env.WEBMENTION_INBOX && p.startsWith(PHOTO_PATH))
+      return servePhoto(request, webmentionFor(env).inbox);
 
     if (!response) {
       response = await env.ASSETS.fetch(request);
@@ -628,7 +631,8 @@ export function renderMention(m) {
   const permalink = safeUrl(m.url) ?? safeUrl(m.source);
   if (!permalink) return "";
   const authorUrl = safeUrl(m.author_url);
-  const authorPhoto = safeUrl(m.author_photo);
+  // The site's own copy. The sender's address never reaches the page.
+  const authorPhoto = photoPath(m.photo_hash);
   // safeUrl returns normalized, valid URL strings, so re-parsing for a display
   // host cannot throw.
   const name = escapeHtml(
@@ -638,7 +642,7 @@ export function renderMention(m) {
   const type = MENTION_TYPES.has(m.type) ? m.type : "mention";
 
   const photo = authorPhoto
-    ? `<img class="u-photo" src="${escapeHtml(authorPhoto)}" alt="" width="48" height="48" loading="lazy" referrerpolicy="no-referrer" />`
+    ? `<img class="u-photo" src="${authorPhoto}" alt="" width="48" height="48" loading="lazy" />`
     : "";
   const author = authorUrl
     ? `<a class="p-author h-card u-url" rel="nofollow ugc noopener noreferrer" href="${escapeHtml(authorUrl)}">${name}</a>`

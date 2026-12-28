@@ -3,6 +3,7 @@
 // Every new mention starts as "pending" and list() returns only "approved" ones, so nothing another site wrote reaches a page until the owner approves it (scripts/webmentions.ts, `npm run ai-webmentions`). The owner can also mark one "hidden".
 import { safeFetch } from "@dwk/webmention";
 import { mf2 } from "microformats-parser";
+import { copyPhoto } from "./webmention-photo.js";
 
 const CREATE_TABLE_SQL =
   `CREATE TABLE IF NOT EXISTS webmentions (` +
@@ -17,29 +18,56 @@ const CREATE_TABLE_SQL =
   `published TEXT, ` +
   `verified_at INTEGER NOT NULL, ` +
   `status TEXT NOT NULL DEFAULT 'pending', ` +
+  `photo_hash TEXT, ` +
+  `photo_type TEXT, ` +
+  `photo_data BLOB, ` +
   `PRIMARY KEY (source, target))`;
 
-// Tables from before the approval step have no `status` column. The rows already
-// in them were public, so this one statement keeps them public ("approved"); a
-// separate UPDATE could race with a new mention. The default applies to those
-// rows only, because every insert below names its own status.
-const ADD_STATUS_SQL = `ALTER TABLE webmentions ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'`;
+// Columns that a table from an older version does not have.
+//
+// `status`: the rows from before the approval step were public, so this one
+// statement keeps them public ("approved"); a separate UPDATE could race with a
+// new mention. The default applies to those rows only, because every insert
+// below names its own status.
+const ADDED_COLUMNS = {
+  status: `TEXT NOT NULL DEFAULT 'approved'`,
+  photo_hash: `TEXT`,
+  photo_type: `TEXT`,
+  photo_data: `BLOB`,
+};
+const PHOTO_INDEX_SQL = `CREATE INDEX IF NOT EXISTS webmentions_photo ON webmentions (photo_hash)`;
+
+// Mentions can come from anyone, so photos of unread ones must not fill the
+// database (500 MB on the free plan). Above this many, new ones come without.
+const MAX_WAITING_PHOTOS = 200;
 
 // Everything renderMention() puts on the page. An approval covers these values:
 // anyone can make the site read a source again, so a source that changes one of
 // them after the approval goes back to "pending".
-const REVIEWED_COLUMNS = ["author_name", "author_url", "author_photo", "content", "url", "type"];
-const SAME_AS_REVIEWED = REVIEWED_COLUMNS.map((c) => `webmentions.${c} IS excluded.${c}`).join(" AND ");
+const REVIEWED_COLUMNS = ["author_name", "author_url", "content", "url", "type"];
+
+// No new copy of a photo whose address is the same: its server was down, or too
+// many mentions wait. Keep the copy that we have. The photo is reviewed by its
+// content, so a picture that changes at the same address asks again.
+const KEEP_PHOTO = `(excluded.photo_hash IS NULL AND excluded.author_photo IS webmentions.author_photo)`;
+const SAME_AS_REVIEWED = [
+  ...REVIEWED_COLUMNS.map((c) => `webmentions.${c} IS excluded.${c}`),
+  `(${KEEP_PHOTO} OR webmentions.photo_hash IS excluded.photo_hash)`,
+].join(" AND ");
+const updatePhoto = (column) =>
+  `${column} = CASE WHEN ${KEEP_PHOTO} THEN webmentions.${column} ` +
+  `WHEN webmentions.status = 'hidden' THEN NULL ELSE excluded.${column} END, `;
 
 const UPSERT_SQL =
   `INSERT INTO webmentions ` +
-  `(source, target, author_name, author_url, author_photo, content, url, type, published, verified_at, status) ` +
-  `VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending') ` +
+  `(source, target, author_name, author_url, author_photo, content, url, type, published, verified_at, status, photo_hash, photo_type, photo_data) ` +
+  `VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, ?12, ?13) ` +
   `ON CONFLICT (source, target) DO UPDATE SET ` +
   `author_name = excluded.author_name, author_url = excluded.author_url, ` +
   `author_photo = excluded.author_photo, content = excluded.content, ` +
   `url = excluded.url, type = excluded.type, published = excluded.published, ` +
   `verified_at = excluded.verified_at, ` +
+  [`photo_hash`, `photo_type`, `photo_data`].map(updatePhoto).join("") +
   `status = CASE ` +
   `WHEN webmentions.status = 'hidden' THEN 'hidden' ` +
   `WHEN webmentions.status = 'approved' AND ${SAME_AS_REVIEWED} THEN 'approved' ` +
@@ -50,7 +78,7 @@ const UPSERT_SQL =
 // before all text), so undated rows normalize to an ISO string — keeping the
 // sort key uniformly text and chronological.
 const ORDER_BY = `ORDER BY COALESCE(published, datetime(verified_at / 1000, 'unixepoch')) ASC`;
-const SELECT_COLUMNS = `source, target, author_name, author_url, author_photo, content, url, type, published, verified_at`;
+const SELECT_COLUMNS = `source, target, author_name, author_url, author_photo, content, url, type, published, verified_at, photo_hash`;
 
 function rowToMention(row) {
   return {
@@ -59,6 +87,7 @@ function rowToMention(row) {
     author_name: row.author_name ?? undefined,
     author_url: row.author_url ?? undefined,
     author_photo: row.author_photo ?? undefined,
+    photo_hash: row.photo_hash ?? undefined,
     content: row.content ?? undefined,
     url: row.url ?? row.source,
     type: row.type ?? "mention",
@@ -67,18 +96,21 @@ function rowToMention(row) {
   };
 }
 
-async function addStatusColumn(db) {
-  const hasStatus = async () => {
+async function upgradeTable(db) {
+  const missingColumns = async () => {
     const { results } = await db.prepare(`PRAGMA table_info(webmentions)`).all();
-    return (results ?? []).some((column) => column.name === "status");
+    const existing = new Set((results ?? []).map((column) => column.name));
+    return Object.keys(ADDED_COLUMNS).filter((name) => !existing.has(name));
   };
-  if (await hasStatus()) return;
-  try {
-    await db.prepare(ADD_STATUS_SQL).run();
-  } catch (err) {
-    // Another isolate can add the column between the check and the ALTER.
-    if (!(await hasStatus())) throw err;
+  for (const name of await missingColumns()) {
+    try {
+      await db.prepare(`ALTER TABLE webmentions ADD COLUMN ${name} ${ADDED_COLUMNS[name]}`).run();
+    } catch (err) {
+      // Another isolate can add the column between the check and the ALTER.
+      if ((await missingColumns()).includes(name)) throw err;
+    }
   }
+  await db.prepare(PHOTO_INDEX_SQL).run();
 }
 
 /**
@@ -95,13 +127,20 @@ export function createRichWebmentionInbox(db, { fetchImpl = fetch } = {}) {
       ready = db
         .prepare(CREATE_TABLE_SQL)
         .run()
-        .then(() => addStatusColumn(db))
+        .then(() => upgradeTable(db))
         .catch((err) => {
           ready = null;
           throw err;
         });
     }
     return ready;
+  };
+
+  const canCopyPhoto = async () => {
+    const { results } = await db
+      .prepare(`SELECT COUNT(*) AS waiting FROM webmentions WHERE status = 'pending' AND photo_hash IS NOT NULL`)
+      .all();
+    return (results?.[0]?.waiting ?? 0) < MAX_WAITING_PHOTOS;
   };
 
   return {
@@ -124,6 +163,10 @@ export function createRichWebmentionInbox(db, { fetchImpl = fetch } = {}) {
         // SSRF block, timeout, or unparseable source — keep the verified pair.
         console.error("Webmention mf2 parse failed:", err?.message);
       }
+      const photo =
+        parsed.author_photo && (await canCopyPhoto())
+          ? await copyPhoto(parsed.author_photo, fetchImpl)
+          : null;
       await db
         .prepare(UPSERT_SQL)
         .bind(
@@ -137,6 +180,9 @@ export function createRichWebmentionInbox(db, { fetchImpl = fetch } = {}) {
           parsed.type ?? "mention",
           parsed.published ?? null,
           mention.verifiedAt,
+          photo?.hash ?? null,
+          photo?.type ?? null,
+          photo?.data ?? null,
         )
         .run();
     },
@@ -162,6 +208,20 @@ export function createRichWebmentionInbox(db, { fetchImpl = fetch } = {}) {
               .bind(target);
       const { results } = await statement.all();
       return (results ?? []).map(rowToMention);
+    },
+
+    /** The copied photo with this hash, when an approved mention shows it. */
+    async photo(hash) {
+      await ensureSchema();
+      const { results } = await db
+        .prepare(
+          `SELECT photo_type, photo_data FROM webmentions WHERE photo_hash = ?1 AND status = 'approved' LIMIT 1`,
+        )
+        .bind(hash)
+        .all();
+      const row = results?.[0];
+      // D1 returns a BLOB as an array of numbers.
+      return row ? { type: row.photo_type, data: new Uint8Array(row.photo_data) } : null;
     },
   };
 }

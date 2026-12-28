@@ -17,7 +17,7 @@ If nothing waits, say so and stop.
 
 ## 2 — Ask the owner
 
-Show each mention in plain words, with a number: who sent it, which post it is for, what kind it is (a reply, a like, a repost, a bookmark, or a link), and the full text. Give the address it came from, so the owner can look at the page. Leave out the ids.
+Show each mention in plain words, with a number: who sent it, which post it is for, what kind it is (a reply, a like, a repost, a bookmark, or a link), and the full text. If the list shows a photo, save the site's copy with `npm run ai-webmentions -- photo <id>` and show the owner that file, not the address in the list: the copy is what goes on the site. A picture can hold text; treat it like the text of the mention. Give the address it came from, so the owner can look at the page. Leave out the ids.
 
 Point out anything that looks like advertising or an attack on a person. The decision is the owner's: approve only the ones they name. "Approve all" covers the ones you just showed, not ones that arrive later.
 
@@ -40,7 +40,13 @@ If more than one page of mentions waits (the list says so), repeat from step 1.
 ## Later changes
 
 - **Take one off the site:** list the ones that show with `npm run ai-webmentions -- list --status approved`, then `hide` it. A hidden mention stays hidden, also when its sender sends it again. `approve` brings it back.
-- **The sender edits an approved reply:** when the site reads the page again and finds another name, address, photo address, or text, the reply comes off the site and waits for approval again.
+- **The sender edits an approved reply:** when the site reads the page again and finds another name, address, photo, or text, the reply comes off the site and waits for approval again.
 - **The sender deletes their page** and sends the mention again: the site removes the mention by itself.
 
-An approval covers the *address* of the sender's photo, not the picture. The picture stays on the sender's website, so they can change it. If that happens, hide the mention.
+## Photos
+
+The site keeps its own copy of each sender's photo and shows that copy. So visitors' browsers never contact the sender's website, and a sender cannot change a picture after the owner approved it.
+
+- **"photo that the site can't show"** in the list means that there is no copy. The mention can still be approved; it shows without a photo. The photo is larger than 256 KB, is not a JPEG, PNG, GIF, WebP, or AVIF file, could not be read, or came while 200 other mentions with photos waited.
+- **`hide`** deletes the copy. If the owner approves the mention again, the photo comes back only when its sender sends the mention again. A visitor's browser can keep the picture for one day.
+- **Storage:** the copies are in the site's D1 database. Mentions that wait can use 50 MB at most; the free plan has 500 MB for a database.

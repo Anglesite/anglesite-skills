@@ -248,7 +248,11 @@ describe("Webmention edge-render gating", () => {
     }));
     const prepare = vi.fn((sql: string) => {
       if (sql.includes("CREATE TABLE")) return { run: async () => ({}) };
-      if (sql.startsWith("PRAGMA")) return { all: async () => ({ results: [{ name: "status" }] }) };
+      if (sql.startsWith("CREATE INDEX")) return { run: async () => ({}) };
+      if (sql.startsWith("PRAGMA")) {
+        const names = ["status", "photo_hash", "photo_type", "photo_data"];
+        return { all: async () => ({ results: names.map((name) => ({ name })) }) };
+      }
       if (sql.includes("WHERE target")) return { bind };
       return { all: setScan }; // no-WHERE SELECT — the known-target set scan
     });
