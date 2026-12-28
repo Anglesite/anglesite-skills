@@ -208,11 +208,14 @@ Display details: the note and blog post templates ship an empty `<div id="webmen
 
 ```sh
 npm run ai-webmentions -- list
+npm run ai-webmentions -- photo <id>
 npm run ai-webmentions -- approve <id>
 npm run ai-webmentions -- hide <id>
 ```
 
-The list shows everything that would go on the page. If the sender changes the name, address, photo address, or text later, the mention comes off the page and waits for approval again. A hidden mention stays hidden. The command uses the owner's own Cloudflare sign-in (Wrangler), so the site has no approval page that somebody else could open.
+The list shows everything that would go on the page. If the sender changes the name, address, photo, or text later, the mention comes off the page and waits for approval again. A hidden mention stays hidden. The command uses the owner's own Cloudflare sign-in (Wrangler), so the site has no approval page that somebody else could open.
+
+**Photos.** The site copies the sender's photo (JPEG, PNG, GIF, WebP, or AVIF, 256 KB at most) into its D1 database when the mention arrives, and serves the copy from `/webmention/photo/` after the approval. Visitors' browsers never contact the sender's website, the security rules in `public/_headers` stay strict, and the sender cannot change an approved picture. `photo <id>` saves the copy in `.anglesite/webmention-photos/` so that the owner can look at it first. `hide` deletes the copy from the database.
 
 **Option 3: Static webmentions (build-time)**
 

@@ -224,6 +224,7 @@ describe("the owner's list", () => {
     author_name: "Alice",
     author_url: "https://alice.example/",
     author_photo: null,
+    has_photo: 0,
     content: "Great post!",
     url: SOURCE,
     type: "reply",
@@ -233,7 +234,7 @@ describe("the owner's list", () => {
 
   it("shows everything that an approval would put on the page", () => {
     const text = formatList(
-      [row({ author_photo: "https://alice.example/me.jpg", url: "https://other.example/" })],
+      [row({ author_photo: "https://alice.example/me.jpg", has_photo: 1, url: "https://other.example/" })],
       "pending",
     );
     for (const part of [
@@ -248,6 +249,11 @@ describe("the owner's list", () => {
     ]) {
       expect(text).toContain(part);
     }
+  });
+
+  it("says when the site has no copy of the photo", () => {
+    const text = formatList([row({ author_photo: "https://alice.example/me.svg" })], "pending");
+    expect(text).toContain("> photo that the site can't show: https://alice.example/me.svg");
   });
 
   it("says how many more there are", () => {
@@ -298,11 +304,12 @@ describe("the owner's command", () => {
     }
   });
 
-  it("explains the two answers that are not faults of the owner", () => {
+  it("explains the answers that are not faults of the owner", () => {
     expect(explainError("no such table: webmentions: SQLITE_ERROR").empty).toBe(true);
     const old = explainError("no such column: status at offset 41: SQLITE_ERROR");
     expect(old.empty).toBe(false);
     expect(old.text).toContain("Publish the site");
+    expect(explainError("no such column: photo_hash: SQLITE_ERROR").text).toContain("Publish the site");
   });
 
   it("reads the rows from Wrangler's JSON", () => {

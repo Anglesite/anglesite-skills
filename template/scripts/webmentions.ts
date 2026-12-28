@@ -15,11 +15,12 @@
  */
 
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 
 const USAGE = `Usage:
   npm run ai-webmentions -- list [--status pending|approved|hidden|all]
+  npm run ai-webmentions -- photo <id> [<id> ...]
   npm run ai-webmentions -- approve <id> [<id> ...]
   npm run ai-webmentions -- hide <id> [<id> ...]
 
@@ -43,6 +44,8 @@ export interface MentionRow {
   author_name: string | null;
   author_url: string | null;
   author_photo: string | null;
+  /** 1 when the site has a copy of the photo to show. */
+  has_photo: 0 | 1;
   content: string | null;
   url: string | null;
   type: string | null;
@@ -57,7 +60,7 @@ export interface MentionId {
 
 export type CliArgs =
   | { command: "list"; status: MentionStatus | "all"; local: boolean }
-  | { command: "approve" | "hide"; ids: MentionId[]; local: boolean };
+  | { command: "approve" | "hide" | "photo"; ids: MentionId[]; local: boolean };
 
 /**
  * The id the owner's decision refers to. It names the row *and* the moment the
@@ -91,7 +94,7 @@ export function parseArgs(argv: string[]): CliArgs {
       return { command, status: status as MentionStatus | "all", local };
     }
   }
-  if (command === "approve" || command === "hide") {
+  if (command === "approve" || command === "hide" || command === "photo") {
     const ids = rest.map(parseMentionId).filter((id) => id !== undefined);
     if (ids.length > 0 && ids.length === rest.length) return { command, ids, local };
   }
@@ -102,7 +105,7 @@ export function buildListSql(status: MentionStatus | "all"): string {
   const where = status === "all" ? "" : `WHERE status = '${status}' `;
   return (
     `SELECT rowid AS row_id, verified_at, status, source, target, author_name, author_url, ` +
-    `author_photo, content, url, type, COUNT(*) OVER () AS total ` +
+    `author_photo, photo_hash IS NOT NULL AS has_photo, content, url, type, COUNT(*) OVER () AS total ` +
     `FROM webmentions ${where}ORDER BY verified_at ASC LIMIT ${LIST_LIMIT}`
   );
 }
@@ -111,7 +114,33 @@ export function buildDecisionSql(status: MentionStatus, ids: MentionId[]): strin
   const rows = ids
     .map(({ rowId, verifiedAt }) => `(rowid = ${rowId} AND verified_at = ${verifiedAt})`)
     .join(" OR ");
-  return `UPDATE webmentions SET status = '${status}' WHERE ${rows} RETURNING rowid AS row_id, verified_at, target`;
+  // A hidden mention gives up the site's copy of the photo too.
+  const photo = status === "hidden" ? ", photo_hash = NULL, photo_type = NULL, photo_data = NULL" : "";
+  return `UPDATE webmentions SET status = '${status}'${photo} WHERE ${rows} RETURNING rowid AS row_id, verified_at, target`;
+}
+
+/** The site's copies of the photos, as hex text because `--json` has no bytes. */
+export function buildPhotoSql(ids: MentionId[]): string {
+  const rows = ids
+    .map(({ rowId, verifiedAt }) => `(rowid = ${rowId} AND verified_at = ${verifiedAt})`)
+    .join(" OR ");
+  return `SELECT rowid AS row_id, verified_at, photo_type, hex(photo_data) AS photo_hex FROM webmentions WHERE (${rows}) AND photo_data IS NOT NULL`;
+}
+
+export interface PhotoRow {
+  row_id: number;
+  verified_at: number;
+  photo_type: string;
+  photo_hex: string;
+}
+
+/** File name and content of each copied photo. */
+export function photoFiles(rows: PhotoRow[]): { id: string; name: string; data: Buffer }[] {
+  return rows.map((row) => {
+    const id = formatMentionId({ rowId: row.row_id, verifiedAt: row.verified_at });
+    const extension = row.photo_type.match(/^image\/(jpeg|png|gif|webp|avif)$/)?.[1] ?? "bin";
+    return { id, name: `${id}.${extension}`, data: Buffer.from(row.photo_hex, "hex") };
+  });
 }
 
 /**
@@ -135,7 +164,7 @@ function formatMention(row: MentionRow, showStatus: boolean): string {
   const quoted: [string, string | null][] = [
     ["name", row.author_name],
     ["website", row.author_url],
-    ["photo", row.author_photo],
+    [row.has_photo ? "photo" : "photo that the site can't show", row.author_photo],
     ["link", row.url === row.source ? null : row.url],
     ["text", row.content],
   ];
@@ -196,6 +225,14 @@ export function explainError(message: string): { empty: boolean; text: string } 
         "Publish the site, open one of its notes or blog posts, then run this again.",
     };
   }
+  if (/no such column: photo_/i.test(message)) {
+    return {
+      empty: false,
+      text:
+        "The live site has an older version of the reply code. " +
+        "Publish the site, open one of its notes or blog posts, then run this again.",
+    };
+  }
   return { empty: false, text: message.trim() };
 }
 
@@ -241,6 +278,18 @@ async function main(): Promise<number> {
     if (args.command === "list") {
       console.log(formatList(await query(buildListSql(args.status), args.local), args.status));
       return 0;
+    }
+    if (args.command === "photo") {
+      const folder = join(".anglesite", "webmention-photos");
+      const files = photoFiles(await query(buildPhotoSql(args.ids), args.local));
+      mkdirSync(folder, { recursive: true });
+      for (const { name, data } of files) writeFileSync(join(folder, name), data);
+      const saved = new Map(files.map(({ id, name }) => [id, join(folder, name)]));
+      const ids = [...new Set(args.ids.map(formatMentionId))];
+      console.log(
+        ids.map((id) => (saved.has(id) ? `Saved ${saved.get(id)}` : `${id} has no photo.`)).join("\n"),
+      );
+      return saved.size === ids.length ? 0 : 1;
     }
     const sql = buildDecisionSql(COMMAND_STATUS[args.command], args.ids);
     const result = formatDecision(args.command, args.ids, await query(sql, args.local));

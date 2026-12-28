@@ -18,7 +18,7 @@ import {
 const TARGET = "https://example.com/notes/abc/";
 
 // The answer to `PRAGMA table_info(webmentions)` from a table with every column.
-const currentSchema = { all: async () => ({ results: [{ name: "status" }] }) };
+const currentSchema = { all: async () => ({ results: ["status", "photo_hash", "photo_type", "photo_data"].map((name) => ({ name })) }) };
 
 const REPLY_HTML = `
   <div class="h-entry">
@@ -84,6 +84,8 @@ describe("createRichWebmentionInbox()", () => {
         };
       }
       if (sql.startsWith("PRAGMA")) return currentSchema;
+      if (sql.startsWith("CREATE INDEX")) return { run: async () => ({}) };
+      if (sql.startsWith("SELECT COUNT")) return { all: async () => ({ results: [{ waiting: 0 }] }) };
       if (sql.startsWith("INSERT")) {
         return {
           bind: (...args: unknown[]) => {
@@ -110,9 +112,10 @@ describe("createRichWebmentionInbox()", () => {
       verifiedAt: 1717200000000,
     });
 
-    expect(fetchImpl).toHaveBeenCalledOnce();
+    // The page, then the author's photo (here an HTML answer, so no copy).
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
     // bind order: source, target, author_name, author_url, author_photo,
-    // content, url, type, published, verified_at.
+    // content, url, type, published, verified_at, photo_hash, photo_type, photo_data.
     const row = upserts[0];
     expect(row[0]).toBe("https://alice.example/reply/1");
     expect(row[1]).toBe(TARGET);
@@ -156,6 +159,7 @@ describe("createRichWebmentionInbox()", () => {
       prepare: (sql: string) => {
         if (sql.includes("CREATE TABLE")) return { run: async () => ({}) };
         if (sql.startsWith("PRAGMA")) return currentSchema;
+        if (sql.startsWith("CREATE INDEX")) return { run: async () => ({}) };
         return {
           bind: (...args: unknown[]) => {
             calls.push({ sql, args });
@@ -178,6 +182,7 @@ describe("createRichWebmentionInbox()", () => {
       prepare: (sql: string) => {
         if (sql.includes("CREATE TABLE")) return { run: async () => ({}) };
         if (sql.startsWith("PRAGMA")) return currentSchema;
+        if (sql.startsWith("CREATE INDEX")) return { run: async () => ({}) };
         return {
           bind: () => ({
             all: async () => ({
