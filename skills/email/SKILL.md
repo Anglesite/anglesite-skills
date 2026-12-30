@@ -209,6 +209,8 @@ Update `docs/cloudflare.md` with the records that were added.
 
 Read `${CLAUDE_PLUGIN_ROOT}/docs/email-setup.md` for the provider's DNS records.
 
+If the owner chose Free Custom Domain Email, use the records from their signed-in DNS setup panel as described in the reference. Guide the owner through the panel, apply the existing DNS conflict checks to the displayed values, and confirm the published records. Ask the owner to create a mailbox and test delivery before marking email setup complete.
+
 Follow the same pattern as the Apple path:
 1. Check for SPF conflicts and merge if needed
 2. Add MX records via the Cloudflare API
