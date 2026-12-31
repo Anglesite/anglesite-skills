@@ -122,6 +122,13 @@ describe("replaceBlocks", () => {
     });
   });
 
+  it("writes an address, and text with any inline text element", async () => {
+    const source = page(`<p>One</p>`);
+    const [p] = await ids(source, tag("p"));
+    const nodes = [{ kind: "element", tag: "address", runs: [text("H"), text("2", "sub"), text("O "), text("⌘", "strong", "kbd")] }];
+    expect(await replace(source, [p], nodes)).toBe(page(`<address>H<sub>2</sub>O <strong><kbd>⌘</kbd></strong></address>`));
+  });
+
   it("splits a paragraph in two, and gives back the ids of both", async () => {
     const source = page(`<p id="a" class="lede">Open <strong>daily</strong>. Closed Mondays.</p>\n  <p>Next</p>`);
     const [p] = await ids(source, tag("p"));

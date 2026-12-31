@@ -80,6 +80,33 @@ describe("get_page_model editable text (#2393)", () => {
     expect(find(links.tree, "p")!.runs).toBeUndefined();
   });
 
+  it("gives runs to a text with any inline text element (Anglesite/Anglesite#2831)", async () => {
+    const m = await model(`<p>H<sub>2</sub>O, <cite>Moby <em>Dick</em></cite></p>\n<li><small>All of it</small></li>\n<td><kbd>⌘</kbd><kbd>C</kbd></td>`);
+    expect(find(m.tree, "p")!.runs).toEqual([
+      { text: "H", marks: [] },
+      { text: "2", marks: ["sub"] },
+      { text: "O, ", marks: [] },
+      { text: "Moby ", marks: ["cite"] },
+      { text: "Dick", marks: ["em", "cite"] },
+    ]);
+    expect(find(m.tree, "sub")!.runs).toBeUndefined();
+    expect(find(m.tree, "li")!.runs).toEqual([{ text: "All of it", marks: ["small"] }]);
+    expect(find(m.tree, "td")!.runs).toEqual([{ text: "⌘", marks: ["kbd"] }, { text: "C", marks: ["kbd"] }]);
+  });
+
+  it("keeps a <small> or a <mark> as a text of its own where it isn't part of a text", async () => {
+    const m = await model(`<footer><small>© Us</small></footer>\n<p>Only {price} <mark>today</mark> and <em>now</em></p>`);
+    expect(find(m.tree, "footer")!.runs).toBeUndefined();
+    expect(find(m.tree, "small")!.runs).toEqual([{ text: "© Us", marks: [] }]);
+    expect(find(m.tree, "p")!.textEditable).toBe(false);
+    expect(find(m.tree, "mark")!.runs).toEqual([{ text: "today", marks: [] }]);
+    expect(find(m.tree, "em")!.runs).toBeUndefined();
+  });
+
+  it("gives an empty address an empty list of runs", async () => {
+    expect(find((await model(`<address></address>`)).tree, "address")!.runs).toEqual([]);
+  });
+
   it("trims the element's own layout whitespace from the runs", async () => {
     const m = await model(`<p>\n    Hello there\n  </p>`);
     expect(find(m.tree, "p")!.runs).toEqual([{ text: "Hello there", marks: [] }]);
