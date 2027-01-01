@@ -172,10 +172,22 @@ export const componentEditSchema = z.object({
     .describe("Identifies an existing rule by its exact byte span from get_component_model's styles[].span. Required for set-style-property, remove-style-property, set-rule-selector. Omitted for add-style-rule."),
   property: z.string().optional().describe("Declaration property name; required for set-style-property and remove-style-property"),
   value: z.string().nullable().optional().describe("Declaration value; required for set-style-property. For set-attr, a null value means remove the attribute."),
+  declarationSpan: z
+    .tuple([z.number(), z.number()])
+    .optional()
+    .describe("Optional for set-style-property and remove-style-property: the exact declaration, by its span from styles[].declarations[].span, when the rule has the property more than once. Omitted means the one that the browser uses."),
+  important: z
+    .boolean()
+    .optional()
+    .describe("Optional for set-style-property: true adds !important, false removes it, omitted keeps what the declaration has"),
   selector: z.string().optional().describe("New rule's selector for add-style-rule, or the renamed selector for set-rule-selector"),
   media: z.string().nullable().optional().describe("@media condition for add-style-rule; absent/null means no wrapping media query"),
+  atRules: z
+    .array(z.object({ name: z.string(), prelude: z.string() }).strict())
+    .optional()
+    .describe("The at-rules around the new rule for add-style-rule, outermost first: media, supports, container or layer, as in styles[].atRules. Used in place of media."),
   declarations: z
-    .array(z.object({ property: z.string(), value: z.string() }))
+    .array(z.object({ property: z.string(), value: z.string(), important: z.boolean().optional() }))
     .optional()
     .describe("Initial declarations for add-style-rule"),
   nodeId: z.string().optional().describe("Identifies an existing template node by its get_component_model id. Required for set-attr, remove-node, move-node's source node, and duplicateBlock's original."),
@@ -279,7 +291,7 @@ export const applyEditInputShape = {
   op: z
     .enum(editOps)
     .describe(
-      "Edit operation: replace-text (innerText), replace-attr (value is {name, value}), replace-image-src (value is {filename, mimeType, dataURL}), insert-image (value is {filename, mimeType, dataURL, alt?}; inserts a brand-new <img> into the page identified by path — no selector, no existing image required), edit-style (value is {property, value}; merges a rule into the owning component's scoped <style>), apply-instruction (reserved: sent only by the Anglesite-app Foundation Models chat path; always returns edit-failed/needs-agent — do not use from external callers), set-style-property/remove-style-property/add-style-rule/set-rule-selector (component-style ops), insert-node/move-node/remove-node/set-attr (component-structure ops), set-props-interface/set-script-zone (component-frontmatter ops), extract-component (nodeId + newName — writes a new src/components/<newName>.astro from the selected subtree, hoists obvious literal props, and replaces the selection in the source file with an instance + import — see componentEditSchema), and the WYSIWYG block-editor ops (same component-structure/text/style-token machinery, protocol-facing vocabulary, each returning a computed `inverse` for host-side undo): insertBlock (component.node or component.manifestBlock + parentId/index — insert a new element/component/slot/raw-markup node, or a blocks.manifest.json-registered block, as a child), moveBlock (component.nodeId + newParentId/newIndex — reparent/reorder an existing node), deleteBlock (component.nodeId — remove a node and its subtree), duplicateBlock (component.nodeId — copy a node and its whole subtree in again as its next sibling; the inverse is a deleteBlock of the copy), setProp (component.nodeId/name/value — set or, with value null, remove an attribute), editText (component.textNodeId/runs — replace an element/component/slot's inner content with re-serialized rich-text runs; refused as unsupported-content when that content holds anything runs cannot represent, so it is never deleted), setDesignToken (component.token/tokenValue — edit a global CSS custom property)",
+      "Edit operation: replace-text (innerText), replace-attr (value is {name, value}), replace-image-src (value is {filename, mimeType, dataURL}), insert-image (value is {filename, mimeType, dataURL, alt?}, where alt null leaves the attribute out; inserts a brand-new <img> into the page identified by path — no selector, no existing image required), edit-style (value is {property, value}; merges a rule into the owning component's scoped <style>), apply-instruction (reserved: sent only by the Anglesite-app Foundation Models chat path; always returns edit-failed/needs-agent — do not use from external callers), set-style-property/remove-style-property/add-style-rule/set-rule-selector (component-style ops), insert-node/move-node/remove-node/set-attr (component-structure ops), set-props-interface/set-script-zone (component-frontmatter ops), extract-component (nodeId + newName — writes a new src/components/<newName>.astro from the selected subtree, hoists obvious literal props, and replaces the selection in the source file with an instance + import — see componentEditSchema), and the WYSIWYG block-editor ops (same component-structure/text/style-token machinery, protocol-facing vocabulary, each returning a computed `inverse` for host-side undo): insertBlock (component.node or component.manifestBlock + parentId/index — insert a new element/component/slot/raw-markup node, or a blocks.manifest.json-registered block, as a child), moveBlock (component.nodeId + newParentId/newIndex — reparent/reorder an existing node), deleteBlock (component.nodeId — remove a node and its subtree), duplicateBlock (component.nodeId — copy a node and its whole subtree in again as its next sibling; the inverse is a deleteBlock of the copy), setProp (component.nodeId/name/value — set or, with value null, remove an attribute), editText (component.textNodeId/runs — replace an element/component/slot's inner content with re-serialized rich-text runs; refused as unsupported-content when that content holds anything runs cannot represent, so it is never deleted), setDesignToken (component.token/tokenValue — edit a global CSS custom property)",
     ),
   value: z
     .unknown()
