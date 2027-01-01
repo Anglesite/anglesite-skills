@@ -57,21 +57,9 @@ describe('optimize-images packaging (#320)', () => {
 
 // ---------------------------------------------------------------------------
 // End-to-end regression: scaffold a site and run `npm run ai-optimize`.
-//
-// Requires zsh (scaffold.sh) and tsx. Skipped where zsh is unavailable, like
-// the existing scaffold-gitignore suite.
 // ---------------------------------------------------------------------------
 
-const hasZsh = (() => {
-  try {
-    execFileSync('/bin/zsh', ['--version'], { stdio: 'pipe' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-describe.skipIf(!hasZsh)('ai-optimize in a scaffolded site (#320)', () => {
+describe('ai-optimize in a scaffolded site (#320)', () => {
   let tmpDir;
 
   beforeEach(() => {
@@ -87,13 +75,13 @@ describe.skipIf(!hasZsh)('ai-optimize in a scaffolded site (#320)', () => {
   const SCAFFOLD_TIMEOUT = 60_000;
 
   it('scaffolds server/optimize-images.mjs alongside the CLI script', () => {
-    execFileSync('/bin/zsh', [SCAFFOLD_SCRIPT, '--yes', tmpDir], { stdio: 'pipe' });
+    execFileSync('bash', [SCAFFOLD_SCRIPT, '--yes', tmpDir], { stdio: 'pipe' });
     expect(existsSync(join(tmpDir, 'server', 'optimize-images.mjs'))).toBe(true);
     expect(existsSync(join(tmpDir, 'scripts', 'optimize-images.ts'))).toBe(true);
   }, SCAFFOLD_TIMEOUT);
 
   it('runs the optimize script against a fixture JPEG without ERR_MODULE_NOT_FOUND', async () => {
-    execFileSync('/bin/zsh', [SCAFFOLD_SCRIPT, '--yes', tmpDir], { stdio: 'pipe' });
+    execFileSync('bash', [SCAFFOLD_SCRIPT, '--yes', tmpDir], { stdio: 'pipe' });
 
     // Stand in for the site's `npm install`: in a real scaffolded site,
     // `server/optimize-images.mjs` resolves `sharp` from the site's OWN

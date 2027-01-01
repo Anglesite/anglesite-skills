@@ -21,7 +21,7 @@ pnpm test:coverage     # Coverage report
 
 ```sh
 mkdir /tmp/test-site
-zsh scripts/scaffold.sh /tmp/test-site
+bash scripts/scaffold.sh /tmp/test-site
 cd /tmp/test-site
 npm install   # scaffolded sites use npm
 npm run dev

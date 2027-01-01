@@ -1,6 +1,6 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Anglesite — Compare template files against a scaffolded site
-# Usage: zsh update.sh [site-directory]
+# Usage: bash update.sh [site-directory]
 # Outputs a categorized file list for the update skill to process.
 #
 # Output format (one line per file, relative to template root):
@@ -13,13 +13,12 @@
 # Environment:
 #   ANGLESITE_PLUGIN_ROOT — override plugin root (default: derived from script path)
 
-if [ -z "${ZSH_VERSION-}" ]; then exec /bin/zsh "$0" "$@"; fi
+if [ -z "${BASH_VERSION-}" ]; then exec bash "$0" "$@"; fi
 
 set -euo pipefail
 
 SITE_DIR="${1:-.}"
-SITE_DIR="${SITE_DIR:A}"
-PLUGIN_ROOT="${ANGLESITE_PLUGIN_ROOT:-${0:A:h:h}}"
+PLUGIN_ROOT="${ANGLESITE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
 TEMPLATE="${PLUGIN_ROOT}/template"
 
 if [[ ! -d "$TEMPLATE" ]]; then
@@ -31,6 +30,7 @@ if [[ ! -d "$SITE_DIR" ]]; then
   echo "Error: site directory not found at $SITE_DIR" >&2
   exit 1
 fi
+SITE_DIR="$(cd "$SITE_DIR" && pwd -P)"
 
 # Read versions
 SITE_CONFIG="$SITE_DIR/.site-config"
@@ -47,32 +47,16 @@ PLUGIN_VERSION=$(grep -o '"version": "[^"]*"' "$PLUGIN_ROOT/package.json" | head
 echo "# from=$SITE_VERSION"
 echo "# to=$PLUGIN_VERSION"
 
-# Excludes — same as scaffold.sh
-EXCLUDES="node_modules|dist|\.astro|\.wrangler|\.certs|\.DS_Store|\.site-config"
-
-# Walk template directory and compare (prune heavy dirs so find stays fast)
+# Walk the template and compare. scaffold.sh leaves out the same names.
 cd "$TEMPLATE"
 find . \
-  -name node_modules -prune -o \
-  -name dist -prune -o \
-  -name .astro -prune -o \
-  -name .wrangler -prune -o \
-  -name .certs -prune -o \
-  -name .DS_Store -prune -o \
-  -name .site-config -prune -o \
-  -type f -print | while IFS= read -r file; do
-  # Strip leading ./
+  \( -name node_modules -o -name dist -o -name .astro -o -name .wrangler \
+     -o -name .certs -o -name .DS_Store -o -name .site-config \) -prune \
+  -o -type f -print | LC_ALL=C sort | while IFS= read -r file; do
   rel="${file#./}"
-
-  # Secondary exclude check (catches patterns not handled by -prune)
-  if echo "$rel" | grep -qE "(^|/)($EXCLUDES)(/|$)"; then
-    continue
-  fi
-
-  SITE_FILE="$SITE_DIR/$rel"
-  if [[ ! -f "$SITE_FILE" ]]; then
+  if [[ ! -f "$SITE_DIR/$rel" ]]; then
     echo "A $rel"
-  elif diff -q "$TEMPLATE/$rel" "$SITE_FILE" >/dev/null 2>&1; then
+  elif cmp -s "$rel" "$SITE_DIR/$rel"; then
     echo "= $rel"
   else
     echo "M $rel"

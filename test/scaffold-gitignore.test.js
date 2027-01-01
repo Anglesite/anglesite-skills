@@ -9,17 +9,7 @@ import { dirname } from 'node:path';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCAFFOLD_SCRIPT = join(__dirname, '..', 'scripts', 'scaffold.sh');
 
-// These tests require zsh (scaffold.sh uses zsh arrays). Skip on systems without it.
-const hasZsh = (() => {
-  try {
-    execFileSync('/bin/zsh', ['--version'], { stdio: 'pipe' });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-describe.skipIf(!hasZsh)('scaffold.sh .gitignore merging', () => {
+describe('scaffold.sh .gitignore merging', () => {
   let tmpDir;
 
   beforeEach(() => {
@@ -37,7 +27,7 @@ describe.skipIf(!hasZsh)('scaffold.sh .gitignore merging', () => {
       '_site/\nnode_modules\n.env\n',
     );
 
-    execFileSync('/bin/zsh', [SCAFFOLD_SCRIPT, '--yes', tmpDir], {
+    execFileSync('bash', [SCAFFOLD_SCRIPT, '--yes', tmpDir], {
       stdio: 'pipe',
     });
 
@@ -58,7 +48,7 @@ describe.skipIf(!hasZsh)('scaffold.sh .gitignore merging', () => {
       'dist\n.astro\nnode_modules\n',
     );
 
-    execFileSync('/bin/zsh', [SCAFFOLD_SCRIPT, '--yes', tmpDir], {
+    execFileSync('bash', [SCAFFOLD_SCRIPT, '--yes', tmpDir], {
       stdio: 'pipe',
     });
 
@@ -73,7 +63,7 @@ describe.skipIf(!hasZsh)('scaffold.sh .gitignore merging', () => {
       'dist/\n.astro/\nnode_modules\n',
     );
 
-    execFileSync('/bin/zsh', [SCAFFOLD_SCRIPT, '--yes', tmpDir], {
+    execFileSync('bash', [SCAFFOLD_SCRIPT, '--yes', tmpDir], {
       stdio: 'pipe',
     });
 

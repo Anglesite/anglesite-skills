@@ -17,22 +17,12 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const UPDATE_SCRIPT = join(__dirname, "..", "scripts", "update.sh");
 const PLUGIN_ROOT = join(__dirname, "..");
 
-// These tests require zsh (scripts use zsh arrays). Skip on systems without it.
-const hasZsh = (() => {
-  try {
-    execFileSync("/bin/zsh", ["--version"], { stdio: "pipe" });
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
 // ---------------------------------------------------------------------------
 // Helper: run update.sh and return parsed output
 // ---------------------------------------------------------------------------
 
 function runUpdate(siteDir: string): string {
-  return execFileSync("/bin/zsh", [UPDATE_SCRIPT, siteDir], {
+  return execFileSync("bash", [UPDATE_SCRIPT, siteDir], {
     env: { ...process.env, ANGLESITE_PLUGIN_ROOT: PLUGIN_ROOT },
     stdio: ["pipe", "pipe", "pipe"],
     encoding: "utf-8",
@@ -56,7 +46,7 @@ function parseOutput(output: string): Record<string, string[]> {
 // update.sh — file categorization
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!hasZsh)("update.sh file categorization", () => {
+describe("update.sh file categorization", () => {
   let tmpDir: string;
   let siteDir: string;
 
@@ -130,7 +120,7 @@ describe.skipIf(!hasZsh)("update.sh file categorization", () => {
 // update.sh — version header
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!hasZsh)("update.sh version output", () => {
+describe("update.sh version output", () => {
   let tmpDir: string;
   let siteDir: string;
 
@@ -169,7 +159,7 @@ describe.skipIf(!hasZsh)("update.sh version output", () => {
 // scaffold.sh — ANGLESITE_VERSION stamping
 // ---------------------------------------------------------------------------
 
-describe.skipIf(!hasZsh)("scaffold.sh ANGLESITE_VERSION stamping", () => {
+describe("scaffold.sh ANGLESITE_VERSION stamping", () => {
   let tmpDir: string;
   const SCAFFOLD_SCRIPT = join(__dirname, "..", "scripts", "scaffold.sh");
 
@@ -182,7 +172,7 @@ describe.skipIf(!hasZsh)("scaffold.sh ANGLESITE_VERSION stamping", () => {
   });
 
   it("writes ANGLESITE_VERSION to .site-config after scaffolding", () => {
-    execFileSync("/bin/zsh", [SCAFFOLD_SCRIPT, "--yes", tmpDir], {
+    execFileSync("bash", [SCAFFOLD_SCRIPT, "--yes", tmpDir], {
       stdio: "pipe",
     });
 
@@ -203,7 +193,7 @@ describe.skipIf(!hasZsh)("scaffold.sh ANGLESITE_VERSION stamping", () => {
       "SITE_NAME=My Business\nOWNER_NAME=Alice\n",
     );
 
-    execFileSync("/bin/zsh", [SCAFFOLD_SCRIPT, "--yes", tmpDir], {
+    execFileSync("bash", [SCAFFOLD_SCRIPT, "--yes", tmpDir], {
       stdio: "pipe",
     });
 
@@ -216,5 +206,54 @@ describe.skipIf(!hasZsh)("scaffold.sh ANGLESITE_VERSION stamping", () => {
       readFileSync(join(PLUGIN_ROOT, "package.json"), "utf-8"),
     );
     expect(config).toContain(`ANGLESITE_VERSION=${pkg.version}`);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// scaffold.sh — what it copies
+// ---------------------------------------------------------------------------
+
+describe("scaffold.sh copy", () => {
+  const SCAFFOLD_SCRIPT = join(__dirname, "..", "scripts", "scaffold.sh");
+  let tmpDir: string;
+
+  beforeEach(() => {
+    // A space in the path: owners' folders often have one.
+    tmpDir = join(mkdtempSync(join(tmpdir(), "anglesite-scaffold-copy-")), "my site");
+    mkdirSync(tmpDir);
+  });
+
+  afterEach(() => {
+    rmSync(dirname(tmpDir), { recursive: true, force: true });
+  });
+
+  const scaffold = (...flags: string[]) =>
+    execFileSync("bash", [SCAFFOLD_SCRIPT, "--yes", ...flags, tmpDir], { encoding: "utf-8", stdio: "pipe" });
+
+  it("copies the whole template, so update.sh finds nothing to add or change", () => {
+    scaffold();
+    const { A, M } = parseOutput(runUpdate(tmpDir));
+    expect({ A, M }).toEqual({ A: [], M: [] });
+  });
+
+  it("keeps a file the site has already, unless --force is given", () => {
+    writeFileSync(join(tmpDir, "astro.config.ts"), "// mine\n");
+    scaffold();
+    expect(readFileSync(join(tmpDir, "astro.config.ts"), "utf-8")).toBe("// mine\n");
+    scaffold("--force");
+    expect(readFileSync(join(tmpDir, "astro.config.ts"), "utf-8")).not.toBe("// mine\n");
+  });
+
+  it("changes nothing in a dry run", () => {
+    expect(scaffold("--dry-run")).toContain("  package.json");
+    expect(existsSync(join(tmpDir, "package.json"))).toBe(false);
+    expect(existsSync(join(tmpDir, ".site-config"))).toBe(false);
+  });
+
+  it("uses no tool that a minimal Linux workspace lacks", () => {
+    for (const name of ["scaffold.sh", "update.sh"]) {
+      const code = readFileSync(join(__dirname, "..", "scripts", name), "utf-8").replace(/^\s*#.*$/gm, "");
+      expect(code).not.toMatch(/\b(zsh|rsync)\b/);
+    }
   });
 });

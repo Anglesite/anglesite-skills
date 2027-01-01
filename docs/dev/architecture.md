@@ -6,7 +6,7 @@
 ├── settings.json                 Plugin settings (empty — permissions via allowed-tools)
 ├── hooks/hooks.json              PreToolUse hook for deploy safety scans
 ├── scripts/
-│   ├── scaffold.sh               Copies template/ to user's project (zsh, rsync)
+│   ├── scaffold.sh               Copies template/ to user's project
 │   ├── update.sh                 Compares template files against scaffolded site
 │   ├── pre-deploy-check.sh       Blocks deploy if security scans fail
 │   ├── pack-plugin.sh            Builds distributable plugin ZIP
