@@ -173,3 +173,97 @@ describe("resolveComponentStyle", () => {
     expect(next).toMatch(/\.card\s*{\s*padding: 1rem;\s*}/);
   });
 });
+
+describe("resolveComponentStyle keeps what the rule has", () => {
+  let tmpDir: string;
+  const path = "src/components/Card.astro";
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(join(tmpdir(), "anglesite-cse-"));
+    mkdirSync(join(tmpDir, "src", "components"), { recursive: true });
+  });
+  afterEach(() => rmSync(tmpDir, { recursive: true, force: true }));
+
+  /** Writes a component with `css`, applies one edit, and gives the CSS after it, or the refusal. */
+  async function edit(css: string, op: string, pick: (rules: any[]) => object) {
+    const { buildComponentModel } = await import("../server/component-model.mjs");
+    const source = `<p class="card">Hi</p>\n<style>\n${css}\n</style>\n`;
+    writeFileSync(join(tmpDir, path), source);
+    const { version, styles } = await buildComponentModel(tmpDir, path);
+    const result: any = await resolveComponentStyle(tmpDir, { op, component: { path, baseVersion: version, ...pick(styles) } });
+    if (result.refused) return result;
+    const after = source.slice(0, result.range.start) + result.replacement + source.slice(result.range.end);
+    return after.slice(after.indexOf("<style>\n") + 8, after.lastIndexOf("</style>")).trimEnd();
+  }
+  const first = (rest: object) => (rules: any[]) => ({ ruleSpan: rules[0].span, ...rest });
+
+  it("keeps !important when only the value changes", async () => {
+    expect(await edit(".card { color: red !important; }", "set-style-property", first({ property: "color", value: "blue" })))
+      .toBe(".card { color: blue !important; }");
+  });
+
+  it("adds and removes !important when the editor says so", async () => {
+    expect(await edit(".card { color: red; }", "set-style-property", first({ property: "color", value: "red", important: true })))
+      .toBe(".card { color: red !important; }");
+    expect(await edit(".card { color: red !important; }", "set-style-property", first({ property: "color", value: "red", important: false })))
+      .toBe(".card { color: red; }");
+  });
+
+  it("takes an !important that the owner typed once", async () => {
+    expect(await edit(".card { color: red !important; }", "set-style-property", first({ property: "color", value: "blue !important" })))
+      .toBe(".card { color: blue !important; }");
+  });
+
+  it("keeps the space before the closing brace", async () => {
+    expect(await edit(".card { color: red }", "set-style-property", first({ property: "color", value: "blue" })))
+      .toBe(".card { color: blue }");
+  });
+
+  it("changes the declaration that the browser uses when a rule has two", async () => {
+    const css = ".card { height: 100vh; height: 100dvh; }";
+    expect(await edit(css, "set-style-property", first({ property: "height", value: "50dvh" }))).toBe(".card { height: 100vh; height: 50dvh; }");
+    expect(await edit(".card { top: 0 !important; top: 1px; }", "set-style-property", first({ property: "top", value: "2px" })))
+      .toBe(".card { top: 2px !important; top: 1px; }");
+  });
+
+  it("changes or removes the exact declaration when the editor names its span", async () => {
+    const css = ".card { height: 100vh; height: 100dvh; }";
+    const one = (rest: object) => (rules: any[]) => ({ ruleSpan: rules[0].span, declarationSpan: rules[0].declarations[0].span, property: "height", ...rest });
+    expect(await edit(css, "set-style-property", one({ value: "50vh" }))).toBe(".card { height: 50vh; height: 100dvh; }");
+    expect(await edit(css, "remove-style-property", one({}))).toBe(".card { height: 100dvh; }");
+    expect((await edit(css, "set-style-property", (rules) => ({ ruleSpan: rules[0].span, declarationSpan: [0, 1], property: "height", value: "1px" }))).reason)
+      .toBe("no-match");
+  });
+
+  it("edits a declaration in a nested at-rule, which has no selector to change", async () => {
+    const css = ".card { top: 0; @media print { top: 1px; } }";
+    const nested = (rest: object) => (rules: any[]) => ({ ruleSpan: rules[1].span, ...rest });
+    expect(await edit(css, "set-style-property", nested({ property: "top", value: "2px" }))).toBe(".card { top: 0; @media print { top: 2px; } }");
+    expect((await edit(css, "set-rule-selector", nested({ selector: ".x" }))).reason).toBe("unsupported-content");
+  });
+
+  it.each(["red; top: 0", "red } b { top: 0", "red /*", '"red', "url(x", "red</style><p>"])("refuses %s as a value", async (value) => {
+    const css = ".card { color: red; }";
+    expect((await edit(css, "set-style-property", first({ property: "color", value }))).reason).toBe("invalid-input");
+    expect((await edit(css, "add-style-rule", () => ({ selector: ".b", declarations: [{ property: "color", value }] }))).reason).toBe("invalid-input");
+  });
+
+  it.each(["url(a;b)", '"a;b"', "min(100%, 2rem)", "light-dark(#fff, #000)", ""])("accepts %s as a value", async (value) => {
+    expect(await edit(".card { color: red; }", "set-style-property", first({ property: "background", value }))).toBe(
+      `.card { color: red; background: ${value}; }`,
+    );
+  });
+
+  it("refuses a selector or a condition that ends its rule", async () => {
+    const css = ".card { top: 0; }";
+    expect((await edit(css, "set-rule-selector", first({ selector: ".a {} .b" }))).reason).toBe("invalid-input");
+    expect((await edit(css, "add-style-rule", () => ({ selector: ".b", media: "print { } @media screen", declarations: [] }))).reason).toBe("invalid-input");
+  });
+
+  it("puts a new rule in the at-rules that the editor asks for", async () => {
+    const atRules = [{ name: "layer", prelude: "block" }, { name: "container", prelude: "(width > 20rem)" }];
+    expect(await edit(".card { top: 0; }", "add-style-rule", () => ({ selector: ".b", atRules, declarations: [{ property: "top", value: "1px", important: true }] })))
+      .toBe(".card { top: 0; }\n\n\n@layer block {\n  @container (width > 20rem) {\n    .b {\n      top: 1px !important;\n    }\n  }\n}");
+    expect((await edit(".card { top: 0; }", "add-style-rule", () => ({ selector: ".b", atRules: [{ name: "import", prelude: "x" }] }))).reason).toBe("invalid-input");
+  });
+});

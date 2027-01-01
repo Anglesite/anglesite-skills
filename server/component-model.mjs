@@ -92,9 +92,11 @@ function collectElements(node, name, out) {
 }
 
 function extractRules(styleElement, lineStarts) {
-  return indexCssRules(styleElement, lineStarts).map(({ selector, media, span, declarations }) => ({
+  return indexCssRules(styleElement, lineStarts).map(({ selector, media, atRules, parents, span, declarations }) => ({
     selector,
     media,
+    ...(atRules ? { atRules } : {}),
+    ...(parents ? { parents } : {}),
     span,
     declarations,
   }));

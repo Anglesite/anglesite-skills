@@ -172,10 +172,22 @@ export const componentEditSchema = z.object({
     .describe("Identifies an existing rule by its exact byte span from get_component_model's styles[].span. Required for set-style-property, remove-style-property, set-rule-selector. Omitted for add-style-rule."),
   property: z.string().optional().describe("Declaration property name; required for set-style-property and remove-style-property"),
   value: z.string().nullable().optional().describe("Declaration value; required for set-style-property. For set-attr, a null value means remove the attribute."),
+  declarationSpan: z
+    .tuple([z.number(), z.number()])
+    .optional()
+    .describe("Optional for set-style-property and remove-style-property: the exact declaration, by its span from styles[].declarations[].span, when the rule has the property more than once. Omitted means the one that the browser uses."),
+  important: z
+    .boolean()
+    .optional()
+    .describe("Optional for set-style-property: true adds !important, false removes it, omitted keeps what the declaration has"),
   selector: z.string().optional().describe("New rule's selector for add-style-rule, or the renamed selector for set-rule-selector"),
   media: z.string().nullable().optional().describe("@media condition for add-style-rule; absent/null means no wrapping media query"),
+  atRules: z
+    .array(z.object({ name: z.string(), prelude: z.string() }).strict())
+    .optional()
+    .describe("The at-rules around the new rule for add-style-rule, outermost first: media, supports, container or layer, as in styles[].atRules. Used in place of media."),
   declarations: z
-    .array(z.object({ property: z.string(), value: z.string() }))
+    .array(z.object({ property: z.string(), value: z.string(), important: z.boolean().optional() }))
     .optional()
     .describe("Initial declarations for add-style-rule"),
   nodeId: z.string().optional().describe("Identifies an existing template node by its get_component_model id. Required for set-attr, remove-node, move-node's source node, and duplicateBlock's original."),

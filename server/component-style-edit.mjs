@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { parse } from "@astrojs/compiler";
+import { parse as parseCss } from "css-tree";
 import { fileVersion } from "./file-version.mjs";
 import { indexCssRules } from "./css-rule-index.mjs";
 import { buildLineStarts, offsetFromLineColumn } from "./component-node-index.mjs";
@@ -23,7 +24,7 @@ export async function resolveComponentStyle(projectRoot, edit) {
   if (!component || typeof component !== "object") {
     return refuse("invalid-input", "component payload is required for this op");
   }
-  const { path: relPath, baseVersion, ruleSpan, property, value, selector, media, declarations } = component;
+  const { path: relPath, baseVersion, ruleSpan, declarationSpan, property, value, important, selector, media, atRules, declarations } = component;
 
   if (typeof relPath !== "string" || !relPath.endsWith(".astro") || normalize(relPath).startsWith("..") || relPath.startsWith("/")) {
     return refuse("invalid-input", `not a project-relative .astro path: ${relPath}`);
@@ -55,13 +56,13 @@ export async function resolveComponentStyle(projectRoot, edit) {
 
   switch (edit.op) {
     case "set-style-property":
-      return applySetStyleProperty(relPath, source, rules, ruleSpan, property, value);
+      return applySetStyleProperty(relPath, source, rules, { ruleSpan, declarationSpan, property, value, important });
     case "remove-style-property":
-      return applyRemoveStyleProperty(relPath, source, rules, ruleSpan, property);
+      return applyRemoveStyleProperty(relPath, source, rules, { ruleSpan, declarationSpan, property });
     case "set-rule-selector":
       return applySetRuleSelector(relPath, rules, ruleSpan, selector);
     case "add-style-rule":
-      return applyAddStyleRule(relPath, source, styleElements, selector, media, declarations, lineStarts);
+      return applyAddStyleRule(relPath, source, styleElements, { selector, media, atRules, declarations }, lineStarts);
     default:
       return refuse("invalid-input", `unsupported component-style op: ${edit.op}`);
   }
@@ -77,18 +78,69 @@ function findRule(rules, ruleSpan) {
   return rules.find((r) => r.span[0] === ruleSpan[0] && r.span[1] === ruleSpan[1]);
 }
 
-function applySetStyleProperty(file, source, rules, ruleSpan, property, value) {
-  if (typeof property !== "string" || typeof value !== "string") {
+/** The at-rules that `add-style-rule` may put around a new rule. */
+const WRAPPING_AT_RULES = new Set(["media", "supports", "container", "layer"]);
+
+/** Whether `property: value` is one declaration and nothing more. A value with a stray `;`, brace,
+ *  quote or comment would change the rules after it. */
+function isOneDeclaration(property, value) {
+  if (/<\/style/i.test(property + value)) return false;
+  let sheet;
+  try {
+    sheet = parseCss(`a{${property}:${value}}b{}`, { parseValue: false, parseRulePrelude: false });
+  } catch {
+    return false;
+  }
+  const [rule, after, ...rest] = sheet.children.toArray();
+  if (rule?.type !== "Rule" || after?.type !== "Rule" || after.prelude.value !== "b" || rest.length) return false;
+  const [decl, ...others] = rule.block.children.toArray();
+  return decl?.type === "Declaration" && decl.property === property && others.length === 0;
+}
+
+/** Whether `prelude` can stand between an at-rule's name, or the start of a rule, and its "{". */
+function isOnePrelude(prelude) {
+  if (/<\/style/i.test(prelude)) return false;
+  let sheet;
+  try {
+    sheet = parseCss(`@media ${prelude}{}b{}`, { parseAtrulePrelude: false, parseRulePrelude: false });
+  } catch {
+    return false;
+  }
+  const [rule, after, ...rest] = sheet.children.toArray();
+  return rule?.type === "Atrule" && rule.block?.children.isEmpty && after?.type === "Rule" && after.prelude.value === "b" && !rest.length;
+}
+
+/** The declaration that an edit of `property` is about: the one at `declarationSpan`, else the one
+ *  that the browser uses, which is the last one, or the last one with `!important`. */
+function findDeclaration(rule, property, declarationSpan) {
+  const all = rule.declarations.filter((d) => d.property === property);
+  if (declarationSpan) return all.find((d) => d.span[0] === declarationSpan[0] && d.span[1] === declarationSpan[1]);
+  return all.findLast((d) => d.important === true) ?? all.at(-1);
+}
+
+function applySetStyleProperty(file, source, rules, { ruleSpan, declarationSpan, property, value: given, important }) {
+  if (typeof property !== "string" || typeof given !== "string") {
     return refuse("invalid-input", "set-style-property requires component.property and component.value");
+  }
+  // A value that was typed with its own "!important" says so itself.
+  const value = given.replace(/\s*!\s*important\s*$/i, "");
+  const asked = value === given ? important : true;
+  if (!isOneDeclaration(property, value)) {
+    return refuse("invalid-input", `"${property}: ${value}" is not one CSS declaration`);
   }
   const rule = findRule(rules, ruleSpan);
   if (!rule) return refuse("no-match", "no rule found at the given span — the file may have changed");
 
-  const existing = rule.declarations.find((d) => d.property === property);
+  const existing = findDeclaration(rule, property, declarationSpan);
   if (existing) {
-    return { file, range: { start: existing.span[0], end: existing.span[1] }, replacement: `${property}: ${value}` };
+    // Without an answer from the editor, the declaration keeps what it has after "!".
+    const kept = existing.important === true ? "important" : existing.important;
+    const word = asked === undefined ? kept : asked ? "important" : undefined;
+    const priority = word ? ` !${word}` : "";
+    return { file, range: { start: existing.span[0], end: existing.span[1] }, replacement: `${property}: ${value}${priority}` };
   }
-  return { file, ...newDeclarationPlacement(source, rule, `${property}: ${value};`) };
+  if (declarationSpan) return refuse("no-match", "no declaration found at the given span — the file may have changed");
+  return { file, ...newDeclarationPlacement(source, rule, `${property}: ${value}${asked ? " !important" : ""};`) };
 }
 
 // Where and how to add a new declaration so the rule keeps its layout (#2362). After the last
@@ -127,14 +179,14 @@ function ownLineIndent(source, offset) {
   return i > 0 && source[i - 1] === "\n" ? source.slice(i, offset) : null;
 }
 
-function applyRemoveStyleProperty(file, source, rules, ruleSpan, property) {
+function applyRemoveStyleProperty(file, source, rules, { ruleSpan, declarationSpan, property }) {
   if (typeof property !== "string") {
     return refuse("invalid-input", "remove-style-property requires component.property");
   }
   const rule = findRule(rules, ruleSpan);
   if (!rule) return refuse("no-match", "no rule found at the given span — the file may have changed");
 
-  const decl = rule.declarations.find((d) => d.property === property);
+  const decl = findDeclaration(rule, property, declarationSpan);
   if (!decl) return refuse("no-match", `no declaration for property "${property}" on this rule`);
 
   // Extend the end past a trailing separator: consume one ";" if present
@@ -161,19 +213,31 @@ function applySetRuleSelector(file, rules, ruleSpan, selector) {
   }
   const rule = findRule(rules, ruleSpan);
   if (!rule) return refuse("no-match", "no rule found at the given span — the file may have changed");
+  if (!rule.preludeSpan) return refuse("unsupported-content", "declarations in a nested at-rule have no selector of their own");
+  if (!isOnePrelude(selector)) return refuse("invalid-input", `"${selector}" is not one selector list`);
 
   return { file, range: { start: rule.preludeSpan[0], end: rule.preludeSpan[1] }, replacement: selector };
 }
 
-function applyAddStyleRule(file, source, styleElements, selector, media, declarations, lineStarts) {
+function applyAddStyleRule(file, source, styleElements, { selector, media, atRules, declarations }, lineStarts) {
   if (typeof selector !== "string" || selector.trim() === "") {
     return refuse("invalid-input", "add-style-rule requires a non-empty component.selector");
   }
+  const around = atRules ?? (media ? [{ name: "media", prelude: media }] : []);
+  const unknown = around.find(({ name }) => !WRAPPING_AT_RULES.has(name));
+  if (unknown) return refuse("invalid-input", `add-style-rule can't put a rule in @${unknown.name}`);
+  const badPrelude = [selector, ...around.map(({ prelude }) => prelude)].find((prelude) => !isOnePrelude(prelude));
+  if (badPrelude !== undefined) return refuse("invalid-input", `"${badPrelude}" is not one selector list or condition`);
   const decls = Array.isArray(declarations) ? declarations : [];
-  const body = decls.map((d) => `  ${d.property}: ${d.value};`).join("\n");
-  const rule = media
-    ? `@media ${media} {\n  ${selector} {\n${body ? body.split("\n").map((l) => "  " + l).join("\n") + "\n" : ""}  }\n}`
-    : `${selector} {\n${body ? body + "\n" : ""}}`;
+  const badDeclaration = decls.find((d) => !isOneDeclaration(d.property, d.value));
+  if (badDeclaration) {
+    return refuse("invalid-input", `"${badDeclaration.property}: ${badDeclaration.value}" is not one CSS declaration`);
+  }
+
+  const lines = decls.map((d) => `${d.property}: ${d.value}${d.important ? " !important" : ""};`);
+  const rule = [...around.map(({ name, prelude }) => `@${name}${prelude ? ` ${prelude}` : ""}`), selector]
+    .reduceRight((inner, head) => [`${head} {`, ...inner.map((line) => `  ${line}`), "}"], lines)
+    .join("\n");
 
   const lastStyle = styleElements[styleElements.length - 1];
   if (!lastStyle) {

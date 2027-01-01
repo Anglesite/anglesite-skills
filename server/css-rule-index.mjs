@@ -6,6 +6,15 @@ function span(loc, baseOffset) {
   return [baseOffset + loc.start.offset, baseOffset + loc.end.offset];
 }
 
+/** A declaration with no semicolon takes the white space after it into its `loc`. Leave that out,
+ *  so an edit of the value keeps the space or the line break before "}". */
+function trimmedSpan(loc, cssText, baseOffset) {
+  if (!loc) return [null, null];
+  let end = loc.end.offset;
+  while (end > loc.start.offset && /\s/.test(cssText[end - 1])) end--;
+  return [baseOffset + loc.start.offset, baseOffset + end];
+}
+
 /**
  * Span-precise CSS rule index for a raw CSS string, given the byte offset that string starts
  * at within its owning file (0 for a whole standalone .css file). Shared by `indexCssRules`
@@ -13,6 +22,14 @@ function span(loc, baseOffset) {
  * so both agree byte-for-byte on rule/declaration identity via the same css-tree walk —
  * selector text alone is not reliable (css-tree's generate() re-serializes and can normalize
  * whitespace/quoting away from the source).
+ *
+ * Each rule also says where it applies, so an editor can show a condition or a layer instead of
+ * taking the rule for an unconditional one:
+ * - `atRules`: the at-rules around it, outermost first, as `{ name, prelude }` (`media`,
+ *   `supports`, `container`, `layer`, …). `media` is the innermost one when that is a media query.
+ * - `parents`: the selectors of the rules that it is nested in, outermost first. A nested at-rule
+ *   with declarations of its own is a rule with the selector `&` and no `preludeSpan`.
+ * Both are left out when they are empty.
  */
 export function walkCssRules(cssText, baseOffset) {
   let cssAst;
@@ -23,31 +40,56 @@ export function walkCssRules(cssText, baseOffset) {
   }
 
   const rules = [];
+  // The at-rules and the parent rules around the node that `walk` is at, outermost first.
+  // css-tree's own `this.atrule`/`this.rule` give only the innermost one of each.
+  const atRules = [];
+  const parents = [];
+
+  const add = (node, selector, preludeSpan) => {
+    const inner = atRules.at(-1);
+    const declarations = [];
+    node.block.children.forEach((decl) => {
+      if (decl.type !== "Declaration") return;
+      declarations.push({
+        property: decl.property,
+        value: generate(decl.value).trim(),
+        // `true`, or the word after "!" when it is another one (`!ie`). Left out when there is none.
+        ...(decl.important ? { important: decl.important } : {}),
+        span: trimmedSpan(decl.loc, cssText, baseOffset),
+      });
+    });
+    const blockSpan = span(node.block.loc, baseOffset);
+    rules.push({
+      selector,
+      preludeSpan,
+      media: inner?.name === "media" && inner.prelude ? inner.prelude : null,
+      ...(atRules.length ? { atRules: [...atRules] } : {}),
+      ...(parents.length ? { parents: [...parents] } : {}),
+      span: span(node.loc, baseOffset),
+      blockInner: [blockSpan[0] + 1, blockSpan[1] - 1],
+      declarations,
+    });
+  };
+
   walk(cssAst, {
-    visit: "Rule",
     enter(node) {
-      const media =
-        this.atrule && this.atrule.name === "media" && this.atrule.prelude
-          ? generate(this.atrule.prelude).trim()
-          : null;
-      const declarations = [];
-      node.block.children.forEach((decl) => {
-        if (decl.type !== "Declaration") return;
-        declarations.push({
-          property: decl.property,
-          value: generate(decl.value).trim(),
-          span: span(decl.loc, baseOffset),
-        });
-      });
-      const blockSpan = span(node.block.loc, baseOffset);
-      rules.push({
-        selector: generate(node.prelude),
-        preludeSpan: span(node.prelude.loc, baseOffset),
-        media,
-        span: span(node.loc, baseOffset),
-        blockInner: [blockSpan[0] + 1, blockSpan[1] - 1],
-        declarations,
-      });
+      if (node.type === "Rule") {
+        // The steps of `@keyframes` (`from`, `50%`) parse as rules, but they select no element.
+        if (/keyframes$/i.test(atRules.at(-1)?.name ?? "")) return;
+        const selector = generate(node.prelude);
+        add(node, selector, span(node.prelude.loc, baseOffset));
+      } else if (node.type === "Atrule" && node.block) {
+        atRules.push({ name: node.name, prelude: node.prelude ? generate(node.prelude).trim() : "" });
+        // `.card { @media (…) { padding: 0 } }`: the declarations belong to the rule around it.
+        if (parents.length && node.block.children.some((child) => child.type === "Declaration")) {
+          add(node, "&", null);
+        }
+      }
+      if (node.type === "Rule") parents.push(generate(node.prelude));
+    },
+    leave(node) {
+      if (node.type === "Atrule" && node.block) atRules.pop();
+      else if (node.type === "Rule") parents.pop();
     },
   });
   return rules;

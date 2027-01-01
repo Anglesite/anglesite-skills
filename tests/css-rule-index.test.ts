@@ -58,4 +58,44 @@ describe("indexCssRules", () => {
     expect(src.slice(rule.span[0], rule.span[1])).toBe(".card { padding: 1rem; }");
     expect(src.slice(rule.declarations[0].span[0], rule.declarations[0].span[1])).toBe("padding: 1rem");
   });
+
+  async function rulesOf(css: string) {
+    const src = `<style>\n${css}\n</style>\n`;
+    return { src, rules: indexCssRules(await styleElement(src), buildLineStarts(src)) };
+  }
+
+  it("says which at-rules are around a rule, outermost first", async () => {
+    const { rules } = await rulesOf(
+      "@layer theme { @supports (display: grid) { .a { top: 0 } } }\n@container card (width > 20rem) { .b { top: 0 } }\n.c { top: 0 }",
+    );
+    expect(rules.map(({ selector, media, atRules }) => ({ selector, media, atRules }))).toEqual([
+      { selector: ".a", media: null, atRules: [{ name: "layer", prelude: "theme" }, { name: "supports", prelude: "(display: grid)" }] },
+      { selector: ".b", media: null, atRules: [{ name: "container", prelude: "card (width > 20rem)" }] },
+      { selector: ".c", media: null, atRules: undefined },
+    ]);
+  });
+
+  it("leaves out the steps of @keyframes", async () => {
+    const { rules } = await rulesOf("@keyframes spin { from { rotate: 0deg } 50% { rotate: 90deg } }\n.a { animation: spin 1s }");
+    expect(rules.map((rule) => rule.selector)).toEqual([".a"]);
+  });
+
+  it("gives nested rules and nested at-rules the rules around them", async () => {
+    const { src, rules } = await rulesOf(".card { top: 0;\n  @media (width > 40rem) { top: 1px }\n  &:hover { top: 2px }\n  left: 0;\n}");
+    expect(rules.map(({ selector, media, parents, declarations }) => [selector, media, parents, declarations.length])).toEqual([
+      [".card", null, undefined, 2],
+      ["&", "(width > 40rem)", [".card"], 1],
+      ["&:hover", null, [".card"], 1],
+    ]);
+    expect(rules[1].preludeSpan).toBeNull();
+    expect(src.slice(rules[1].declarations[0].span[0], rules[1].declarations[0].span[1])).toBe("top: 1px");
+  });
+
+  it("says which declarations are important, and ends a span before the white space", async () => {
+    const { src, rules } = await rulesOf(".a { color: red !important; top: 0 }");
+    const [color, top] = rules[0].declarations;
+    expect(color).toMatchObject({ property: "color", value: "red", important: true });
+    expect(top).not.toHaveProperty("important");
+    expect(src.slice(top.span[0], top.span[1])).toBe("top: 0");
+  });
 });
