@@ -141,6 +141,22 @@ describe("replaceBlocks", () => {
       page(`<p><time datetime="2027-01-05">Jan 5</time>, <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp>字<rt>ji</rt></ruby> <bdo dir="rtl">abc</bdo><wbr><b>def</b></p>`));
   });
 
+  it("writes a text with a formula, and refuses one that isn't a whole <math>", async () => {
+    const source = page("<p>One</p>");
+    const [p] = await ids(source, tag("p"));
+    const nodes = (math: string) => [{ kind: "element", tag: "p", runs: [text("So "), { text: "\ufffc", marks: [], math }] }];
+    expect(await replace(source, [p], nodes("<math><mi>x</mi></math>"))).toBe(page("<p>So <math><mi>x</mi></math></p>"));
+    expect(await send(source, { nodeIds: [p], nodes: nodes("<math><mi>x</mi>") })).toMatchObject({ refused: true, reason: "invalid-input" });
+  });
+
+  it("replaces a formula that is a block", async () => {
+    const old = `<math display="block">\n    <mi>x</mi><!-- y -->\n  </math>`;
+    const source = page(`<p>One</p>\n  ${old}\n  <p>Two</p>`);
+    const [math] = await ids(source, tag("math"));
+    const markup = `<math display="block"><mi>z</mi></math>`;
+    expect(await replace(source, [math], [{ kind: "raw", markup }])).toBe(source.replace(old, markup));
+  });
+
   it("splits a paragraph in two, and gives back the ids of both", async () => {
     const source = page(`<p id="a" class="lede">Open <strong>daily</strong>. Closed Mondays.</p>\n  <p>Next</p>`);
     const [p] = await ids(source, tag("p"));

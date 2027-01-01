@@ -300,3 +300,37 @@ describe("get_page_model list items with lists in them (Anglesite/Anglesite#2831
     expect(outer.ownRuns).toBeUndefined();
   });
 });
+
+describe("get_page_model formulas", () => {
+  const X = "<math><msup><mi>x</mi><mn>2</mn></msup></math>";
+  const known = ["strong", "em", "math"];
+
+  it("gives a formula in a text as one run, to a reader that knows formulas", async () => {
+    const body = `<p>So ${X} is <strong>${X}</strong></p>\n<p>${X}</p>`;
+    const [first, second] = all((await model(body, known)).tree as Node).filter((n) => n.tag === "p");
+    const math = { text: "\ufffc", math: X };
+    expect(first.runs).toEqual([{ text: "So ", marks: [] }, { ...math, marks: [] }, { text: " is ", marks: [] }, { ...math, marks: ["strong"] }]);
+    expect(second.runs).toEqual([{ ...math, marks: [] }]);
+    for (const marks of [undefined, ["strong", "em"]]) {
+      const old = all((await model(body, marks)).tree as Node);
+      expect(old.find((n) => n.tag === "p")!.textEditable).toBe(false);
+      expect(old.some((n) => n.tag === "mi")).toBe(true);
+      expect(old.some((n) => "math" in n)).toBe(false);
+    }
+  });
+
+  it("gives a formula outside a text as one node with its source", async () => {
+    const block = `<math display="block">\n  <mi>\u{1d465}</mi>\n</math>`;
+    const m = await model(`<main>\n  <p>\u{1f600}</p>\n  ${block}\n  <p>Locked {price} ${X}</p>\n  <p>Next</p></main>`, known);
+    const nodes = all(m.tree as Node);
+    expect(nodes.filter((n) => n.tag === "math")).toMatchObject([{ math: block, children: [] }, { math: X, children: [] }]);
+    expect(nodes.flatMap((n) => n.runs ?? [])).toEqual([{ text: "\u{1f600}", marks: [] }, { text: "Next", marks: [] }]);
+  });
+
+  it("locks a formula with a live value in it", async () => {
+    const m = await model("<math><mi>x</mi><mn>{price}</mn></math>", known);
+    const formula = find(m.tree as Node, "math")!;
+    expect(formula).toMatchObject({ textEditable: false, children: [] });
+    expect("math" in formula).toBe(false);
+  });
+});

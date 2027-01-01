@@ -138,9 +138,9 @@ export const COMPONENT_OPS = new Set([
 ]);
 
 /** Rich-text runs. A run with `br` is a line break; its `text` is "\n" when the server writes one. One
- *  with `wbr` is a `<wbr>`. `time` is the `datetime` of a `<time>`, or "" for none, and `ruby` is the
- *  reading over the text. `rubyStart` and `rp` are for a `<ruby>` with several readings, or with brackets
- *  around them (`serializeRuns`). */
+ *  with `wbr` is a `<wbr>`, and one with `math` is the formula of that source, `<math>` and all. `time` is
+ *  the `datetime` of a `<time>`, or "" for none, and `ruby` is the reading over the text. `rubyStart` and
+ *  `rp` are for a `<ruby>` with several readings, or with brackets around them (`serializeRuns`). */
 const runsSchema = z.array(
   z.object({
     text: z.string(),
@@ -152,6 +152,7 @@ const runsSchema = z.array(
     rp: z.tuple([z.string(), z.string()]).optional(),
     br: z.boolean().optional(),
     wbr: z.boolean().optional(),
+    math: z.string().optional(),
   }),
 );
 
