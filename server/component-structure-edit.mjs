@@ -162,6 +162,10 @@ function applySetAttr(file, source, byId, component) {
     return refuse("invalid-input", `set-attr requires a tag-shaped node (element/component/slot), got kind=${node.kind}`);
   }
   const existing = node.attrs.find((a) => a.name === name);
+  const lastAttr = node.attrs[node.attrs.length - 1];
+  if ((existing ?? lastAttr)?.span[0] === null) {
+    return refuse("no-match", "could not find where the attribute ends in the source — refusing rather than writing into it");
+  }
   // Inverse restores the pre-edit value: whatever setProp is about to overwrite/remove, or
   // `null` (meaning "remove it") when the attribute didn't exist before this edit at all.
   const inverse = { op: "setProp", component: { path: file, nodeId, name, value: existing ? existing.value : null } };
@@ -186,7 +190,6 @@ function applySetAttr(file, source, byId, component) {
   // own attribute list. `node.span[0]` is the start of `<tag`; the tag-name end is the offset
   // right before the first attribute (or before `>`/`/>` if there are none). Reuse the last
   // attribute's end when present; otherwise fall back to just after the tag name.
-  const lastAttr = node.attrs[node.attrs.length - 1];
   const insertAt = lastAttr ? lastAttr.span[1] : node.span[0] + 1 + (node.tag?.length ?? 0);
   return { file, range: { start: insertAt, end: insertAt }, replacement: ` ${name}="${escapeAttr(value)}"`, inverse };
 }
