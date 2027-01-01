@@ -80,6 +80,11 @@ describe("indexCssRules", () => {
     expect(rules.map((rule) => rule.selector)).toEqual([".a"]);
   });
 
+  it("keeps the parents of a rule that comes after @keyframes in the same rule", async () => {
+    const { rules } = await rulesOf(".card { @keyframes spin { from { rotate: 0deg } } &:hover { top: 1px } }");
+    expect(rules.map(({ selector, parents }) => [selector, parents])).toEqual([[".card", undefined], ["&:hover", [".card"]]]);
+  });
+
   it("gives nested rules and nested at-rules the rules around them", async () => {
     const { src, rules } = await rulesOf(".card { top: 0;\n  @media (width > 40rem) { top: 1px }\n  &:hover { top: 2px }\n  left: 0;\n}");
     expect(rules.map(({ selector, media, parents, declarations }) => [selector, media, parents, declarations.length])).toEqual([

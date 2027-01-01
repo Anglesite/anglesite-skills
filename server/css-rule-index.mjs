@@ -45,6 +45,8 @@ export function walkCssRules(cssText, baseOffset) {
   const atRules = [];
   const parents = [];
 
+  const inKeyframes = () => /keyframes$/i.test(atRules.at(-1)?.name ?? "");
+
   const add = (node, selector, preludeSpan) => {
     const inner = atRules.at(-1);
     const declarations = [];
@@ -75,9 +77,7 @@ export function walkCssRules(cssText, baseOffset) {
     enter(node) {
       if (node.type === "Rule") {
         // The steps of `@keyframes` (`from`, `50%`) parse as rules, but they select no element.
-        if (/keyframes$/i.test(atRules.at(-1)?.name ?? "")) return;
-        const selector = generate(node.prelude);
-        add(node, selector, span(node.prelude.loc, baseOffset));
+        if (!inKeyframes()) add(node, generate(node.prelude), span(node.prelude.loc, baseOffset));
       } else if (node.type === "Atrule" && node.block) {
         atRules.push({ name: node.name, prelude: node.prelude ? generate(node.prelude).trim() : "" });
         // `.card { @media (…) { padding: 0 } }`: the declarations belong to the rule around it.
@@ -85,11 +85,11 @@ export function walkCssRules(cssText, baseOffset) {
           add(node, "&", null);
         }
       }
-      if (node.type === "Rule") parents.push(generate(node.prelude));
+      if (node.type === "Rule" && !inKeyframes()) parents.push(generate(node.prelude));
     },
     leave(node) {
       if (node.type === "Atrule" && node.block) atRules.pop();
-      else if (node.type === "Rule") parents.pop();
+      else if (node.type === "Rule" && !inKeyframes()) parents.pop();
     },
   });
   return rules;
