@@ -116,7 +116,7 @@ jobs:
       - name: Add a note as the editor saves it
         run: |
           mkdir -p src/content/notes
-          printf -- '---\npublishDate: 2026-12-31\n---\nHello\n' > src/content/notes/hello.mdoc
+          printf -- '---\nslug: hello\npublishDate: 2026-12-31\nsyndication: []\ndraft: false\n---\nHello\n' > src/content/notes/hello.mdoc
         working-directory: ${{ runner.temp }}/site
 
       # What /anglesite:search does on a new site. The index, the search box,
