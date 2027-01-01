@@ -49,11 +49,14 @@ import {
   formatExperimentResult,
   hasSampleRatioMismatch,
 } from "./ab-stats.js";
+import { loadWorkerConfig, type WorkerConfig } from "./worker.js";
 import { addOutcome, parseHistory, serializeHistory } from "./ab-outcomes.js";
 
+/** Where the site Worker's bindings are. */
+const SITE_CONFIG = "worker/site/cloudflare.config.ts";
 const API_BASE = "https://api.cloudflare.com/client/v4";
 /**
- * The template's `assets.run_worker_first`: the Worker sees every page, while
+ * The template's `assets.runWorkerFirst`: the Worker sees every page, while
  * build output, images, fonts, the search index, and static file types are
  * served directly (each Worker invocation counts toward the plan's request limit).
  */
@@ -77,36 +80,10 @@ export interface Check {
   fix?: string;
 }
 
-/** Strip `//` and block comments and trailing commas so JSONC parses as JSON. */
-export function stripJsonc(text: string): string {
-  let out = "";
-  let inString = false;
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (inString) {
-      out += char;
-      if (char === "\\") out += text[++i] ?? "";
-      else if (char === '"') inString = false;
-    } else if (char === '"') {
-      inString = true;
-      out += char;
-    } else if (char === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      out += "\n";
-    } else if (char === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end === -1 ? text.length : end + 1;
-    } else {
-      out += char;
-    }
-  }
-  return out.replace(/,(\s*[}\]])/g, "$1");
-}
-
 /** The project files `check` looks at. `undefined` means the file is missing. */
 export interface ProjectFiles {
-  wrangler?: string;
-  astroConfig?: string;
+  /** The loaded `worker/site/cloudflare.config.ts`. */
+  siteWorker?: WorkerConfig["worker"];
   workerEntry?: string;
   baseLayout?: string;
   experimentsJson?: string;
@@ -114,52 +91,36 @@ export interface ProjectFiles {
   exists: (path: string) => boolean;
 }
 
-interface WranglerConfig {
-  assets?: { run_worker_first?: unknown };
-  kv_namespaces?: { binding?: string; id?: string }[];
-  analytics_engine_datasets?: { binding?: string }[];
-}
-
 /** Checks on the site itself: can it serve and measure an experiment at all? */
 export function checkSetup(files: ProjectFiles): Check[] {
-  let config: WranglerConfig | undefined;
-  try {
-    if (files.wrangler !== undefined) config = JSON.parse(stripJsonc(files.wrangler));
-  } catch {
-    config = undefined;
-  }
-  if (!config) {
+  if (!files.siteWorker) {
     return [
       {
         ok: false,
-        label: "wrangler.jsonc is readable",
-        fix: "wrangler.jsonc is missing or is not valid JSON — restore it before anything else.",
+        label: `${SITE_CONFIG} is readable`,
+        fix: `${SITE_CONFIG} is missing or has an error — restore it before anything else.`,
       },
     ];
   }
 
-  const runFirst = config.assets?.run_worker_first;
-  const kv = config.kv_namespaces?.find((ns) => ns.binding === "EXPERIMENTS");
+  const { assets, env = {} } = files.siteWorker;
+  const runFirst = assets?.runWorkerFirst;
+  const kv = env.EXPERIMENTS;
   return [
     {
       ok: runFirst === true || (Array.isArray(runFirst) && runFirst.includes("/*")),
-      label: "The Worker runs in front of pages (assets.run_worker_first)",
-      fix: `Add "run_worker_first": ${RUN_WORKER_FIRST} to the "assets" block in wrangler.jsonc.`,
+      label: "The Worker runs in front of pages (assets.runWorkerFirst)",
+      fix: `Add runWorkerFirst: ${RUN_WORKER_FIRST} to "assets" in ${SITE_CONFIG}.`,
     },
     {
-      ok: !!kv?.id && !kv.id.includes("REPLACE"),
-      label: "EXPERIMENTS storage is connected (kv_namespaces)",
-      fix: "Create the KV namespace and add the EXPERIMENTS binding with its id to wrangler.jsonc.",
+      ok: kv?.type === "kv" && !!kv.id && !kv.id.includes("REPLACE"),
+      label: "EXPERIMENTS storage is connected",
+      fix: `Create the KV namespace and add EXPERIMENTS: bindings.kv({ id: "<id>" }) to "env" in ${SITE_CONFIG}.`,
     },
     {
-      ok: !!config.analytics_engine_datasets?.some((ds) => ds.binding === "ANALYTICS"),
-      label: "ANALYTICS event log is connected (analytics_engine_datasets)",
-      fix: 'Add { "binding": "ANALYTICS", "dataset": "anglesite_events" } under "analytics_engine_datasets" in wrangler.jsonc.',
-    },
-    {
-      ok: /\bsession\s*:/.test(files.astroConfig ?? ""),
-      label: "astro.config.ts names a session driver (keeps the build from duplicating KV bindings)",
-      fix: 'In astro.config.ts, import sessionDrivers from "astro/config" and add `session: { driver: sessionDrivers.lruCache() }`.',
+      ok: env.ANALYTICS?.type === "analytics-engine-dataset",
+      label: "ANALYTICS event log is connected",
+      fix: `Add ANALYTICS: bindings.analyticsEngineDataset({ name: "anglesite_events" }) to "env" in ${SITE_CONFIG}.`,
     },
     {
       ok: (files.workerEntry ?? "").includes("/ab/event"),
@@ -454,10 +415,9 @@ function read(path: string): string | undefined {
   return existsSync(full) ? readFileSync(full, "utf-8") : undefined;
 }
 
-function loadProjectFiles(): ProjectFiles {
+async function loadProjectFiles(): Promise<ProjectFiles> {
   return {
-    wrangler: read("wrangler.jsonc"),
-    astroConfig: read("astro.config.ts"),
+    siteWorker: await loadWorkerConfig("site").then((config) => config.worker, () => undefined),
     workerEntry: read("worker/site-entry.js"),
     baseLayout: read("src/layouts/BaseLayout.astro"),
     experimentsJson: read("experiments.json"),
@@ -508,7 +468,7 @@ async function main(): Promise<number> {
   }
 
   if (args.command === "check") {
-    const files = loadProjectFiles();
+    const files = await loadProjectFiles();
     const setup = checkSetup(files);
     const experiments = checkExperiments(files);
     console.log(formatChecks("Site setup", setup));

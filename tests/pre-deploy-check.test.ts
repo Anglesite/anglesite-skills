@@ -355,7 +355,7 @@ describe("template IndieWeb files never trip the token scan", () => {
   const templateFiles = [
     "../template/worker/site-entry.js",
     "../template/worker/indieweb-bridge.js",
-    "../template/wrangler.jsonc",
+    "../template/worker/site/cloudflare.config.ts",
     "../template/.github/workflows/deploy.yml",
   ];
 

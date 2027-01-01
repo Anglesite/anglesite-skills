@@ -22,7 +22,7 @@
  *   MICROPUB_DB  (D1)     — @dwk/micropub's `posts` store (+ bridge_sync)
  *   GITHUB_TOKEN (secret) — Fine-grained PAT, contents:write only
  *
- * Reads from .site-config (via env vars or wrangler vars):
+ * Reads from .site-config (via the Worker's variables):
  *   GITHUB_REPO           — "owner/repo" for the site repository
  *   GITHUB_BRANCH         — Target branch (default: "main")
  */

@@ -19,7 +19,8 @@ Thumbs.db
 .idea/
 *.swp
 
-# wrangler
+# Cloudflare Worker builds and local data
+.cloudflare
 .wrangler
 .dev.vars*
 !.dev.vars.example

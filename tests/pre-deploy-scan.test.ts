@@ -135,7 +135,7 @@ describe("runScan", () => {
     const failure = report.failures.find(f => f.category === "exposed-token");
     expect(failure).toBeDefined();
     expect(failure!.file).toBe("wrangler.jsonc");
-    expect(failure!.remediation).toContain("wrangler secret put");
+    expect(failure!.remediation).toContain("npm run ai-worker -- secrets");
   });
 
   it("flags a committed INDIEAUTH_SESSION_KEY or INDIEWEB_REG_TOKEN as an exposed-token failure", () => {

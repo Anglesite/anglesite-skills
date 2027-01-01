@@ -1,8 +1,8 @@
 name: Test
 
 on:
+  # Also for a pull request on top of another one, which doesn't target main.
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
@@ -76,9 +76,9 @@ jobs:
 
   scaffold-build:
     # A freshly scaffolded site must build with no skill having run. vitest
-    # aliases the @dwk/* worker packages to stubs and never invokes Wrangler's
-    # config validation or the Worker bundler, so only a real `astro build`
-    # catches an invalid wrangler.jsonc binding or an unbundleable site-entry.js.
+    # aliases the @dwk/* worker packages and `cf/config` to stubs and never runs
+    # Cloudflare's config check or the Worker bundler, so only the real tools
+    # catch an invalid cloudflare.config.ts or an unbundleable site-entry.js.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -109,7 +109,20 @@ jobs:
           npm run ai-csp
           grep "script-src [^;]*'wasm-unsafe-eval'" public/_headers
           npm run build
-          test -f dist/client/pagefind/pagefind.js
-          grep '"page_count":[1-9]' dist/client/pagefind/pagefind-entry.json
-          grep -q '<pagefind-searchbox' dist/client/search/index.html
+          test -f dist/pagefind/pagefind.js
+          grep '"page_count":[1-9]' dist/pagefind/pagefind-entry.json
+          grep -q '<pagefind-searchbox' dist/search/index.html
+        working-directory: ${{ runner.temp }}/site
+
+      # `--dry-run` builds and checks each Worker, and needs no account. The
+      # site's assets must be the files in dist/ that the security scan read.
+      - name: Build each Worker and check its publish
+        run: |
+          printf '\nCF_PROJECT_NAME=ci-site\nSITE_DOMAIN=example.com\n' >> .site-config
+          sed -i 's/REPLACE_WITH_KV_NAMESPACE_ID/0123456789abcdef0123456789abcdef/' worker/membership/cloudflare.config.ts
+          npm run deploy -- --dry-run
+          diff -r dist worker/site/.cloudflare/output/v1/workers/default/assets
+          for worker in contact ecommerce forms membership review subscribe; do
+            npm run ai-worker -- deploy "$worker" --dry-run
+          done
         working-directory: ${{ runner.temp }}/site

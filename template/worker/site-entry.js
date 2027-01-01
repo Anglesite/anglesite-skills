@@ -30,7 +30,7 @@
  * hasn't run any of these skills serves identically to a bare ASSETS-only
  * worker (one extra hop, no behavior change).
  *
- * Bindings (configured in wrangler.jsonc):
+ * Bindings (configured in worker/site/cloudflare.config.ts):
  *   ASSETS                       — Static assets fetcher (always present)
  *   EXPERIMENTS (KV, optional)   — Active A/B experiment config
  *   ANALYTICS   (AED, optional)  — A/B impression + conversion event stream
@@ -43,8 +43,8 @@
  *   SITE_URL    (var, optional)  — Site origin; @dwk/webmention baseUrl
  *
  * Vars / secrets:
- *   MEMBERSHIP_SIGNING_KEY (optional) — hex HMAC key, set as a wrangler
- *                                       secret on this worker to enable the
+ *   MEMBERSHIP_SIGNING_KEY (optional) — hex HMAC key, set as a
+ *                                       secret on this Worker to enable the
  *                                       premium gate. Must match the helper
  *                                       Worker that issues the cookie.
  *   MEMBERSHIP_PREVIEW_TOKEN (optional) — query param value that bypasses
@@ -81,9 +81,15 @@ import {
 } from "./owner-auth.js";
 import { renderConsentPage, renderRegisterPage } from "./auth-pages.js";
 
-// @dwk/webauthn is bound as a Durable Object namespace (WEBAUTHN); the Worker
-// must re-export the class so wrangler can instantiate it.
+// The passkey store is a Durable Object: Cloudflare runs the class that this
+// Worker exports (`exports` in worker/site/cloudflare.config.ts).
 export { WebAuthnObject };
+
+// @dwk/webauthn looks for its store in `env.WEBAUTHN`. Hand it this Worker's own
+// export, so a review copy (`npm run ai-preview`) has a passkey store of its own.
+function webauthnEnv(env, ctx) {
+  return env.WEBAUTHN ? env : { ...env, WEBAUTHN: ctx?.exports?.WebAuthnObject };
+}
 
 const COOKIE_NAME = "__anglesite_member";
 
@@ -185,7 +191,7 @@ async function handleConsent(request, env, ctx) {
         body: JSON.stringify(body.assertion),
       },
     );
-    const verifyRes = await authFor(env).webauthn(verifyReq, env, ctx);
+    const verifyRes = await authFor(env).webauthn(verifyReq, webauthnEnv(env, ctx), ctx);
     ok = verifyRes.ok;
   } else if (body.approve) {
     const cookie = readCookie(request.headers.get("Cookie") ?? "", OWNER_COOKIE);
@@ -216,7 +222,7 @@ async function handleConsent(request, env, ctx) {
 // Worker only has `env` at request/queue time — and the queue consumer has no
 // request URL to derive an origin from. Build the receiver, the (separate) queue
 // consumer, and the inbox reader once per `env` and memoize them. `baseUrl` comes
-// from the SITE_URL var the indieweb skill writes into wrangler.jsonc.
+// from the SITE_URL var, which the Worker config fills in from SITE_DOMAIN.
 const webmentionByEnv = new WeakMap();
 function webmentionFor(env) {
   let bundle = webmentionByEnv.get(env);
@@ -433,7 +439,7 @@ const worker = {
         return new Response("Forbidden", { status: 403 });
     }
     if (env.AUTH_DB && p.startsWith("/auth/webauthn/"))
-      return authFor(env).webauthn(request, env, ctx);
+      return authFor(env).webauthn(request, webauthnEnv(env, ctx), ctx);
     if (env.AUTH_DB && p === "/auth/consent" && request.method === "POST")
       return handleConsent(request, env, ctx);
     if (env.AUTH_DB && p.startsWith("/auth"))

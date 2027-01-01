@@ -24,9 +24,8 @@
  *   0  — no critical issues (warnings or nice-to-have are OK, or `--warn-only`)
  *   1  — at least one critical issue
  *
- * The `@astrojs/cloudflare` adapter (Workers Static Assets) writes the client
- * build to `dist/client/` rather than `dist/` directly — `runAudit` detects
- * this and audits the client subdirectory automatically when present.
+ * A site that still builds with the `@astrojs/cloudflare` adapter has its pages in
+ * `dist/client/`; `runAudit` finds that folder by itself.
  *
  * Usage:
  *   tsx scripts/seo-audit.ts                       # write reports/seo-report.md, log summary
@@ -126,14 +125,14 @@ export function findSitemapFile(distDir: string): string | null {
 }
 
 /**
- * Resolve the actual build output directory. The `@astrojs/cloudflare`
- * adapter (Workers Static Assets) writes the client build to `dist/client/`
- * rather than `dist/` directly — if that subdirectory exists, audit it
- * instead of the outer directory.
+ * The folder that holds the built pages: `dist/`, or `dist/client/` on a site
+ * that still builds with the `@astrojs/cloudflare` adapter. That build leaves no
+ * home page in `dist/` itself. Without this check, a site with its own page at
+ * `/client/` would have only that page scanned.
  */
 export function resolveDistDir(baseDir: string): string {
   const clientDir = join(baseDir, "client");
-  return existsSync(clientDir) ? clientDir : baseDir;
+  return existsSync(clientDir) && !existsSync(join(baseDir, "index.html")) ? clientDir : baseDir;
 }
 
 // ---------------------------------------------------------------------------

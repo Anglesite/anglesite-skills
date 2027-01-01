@@ -4,7 +4,7 @@
  * The site Worker stores each new mention as "pending" and shows only
  * "approved" ones (worker/webmention-inbox.js). This script lists what waits
  * and records the owner's decision in the site's D1 database, through the
- * project's own Wrangler sign-in — so approval adds no public page, password,
+ * project's own Cloudflare sign-in — so approval adds no public page, password,
  * or endpoint to the site.
  *
  * Everything in a mention was written by a stranger. The listing removes
@@ -14,9 +14,9 @@
  * @module
  */
 
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { queryD1 } from "./worker.js";
 
 const USAGE = `Usage:
   npm run ai-webmentions -- list [--status pending|approved|hidden|all]
@@ -119,7 +119,7 @@ export function buildDecisionSql(status: MentionStatus, ids: MentionId[]): strin
   return `UPDATE webmentions SET status = '${status}'${photo} WHERE ${rows} RETURNING rowid AS row_id, verified_at, target`;
 }
 
-/** The site's copies of the photos, as hex text because `--json` has no bytes. */
+/** The site's copies of the photos, as hex text because JSON has no bytes. */
 export function buildPhotoSql(ids: MentionId[]): string {
   const rows = ids
     .map(({ rowId, verifiedAt }) => `(rowid = ${rowId} AND verified_at = ${verifiedAt})`)
@@ -212,7 +212,7 @@ export function formatDecision(
   return { ok, text: lines.join("\n") };
 }
 
-/** Turn a Wrangler or D1 error into what to do next. */
+/** Turn a `cf` or D1 error into what to do next. */
 export function explainError(message: string): { empty: boolean; text: string } {
   if (/no such table: webmentions/i.test(message)) {
     return { empty: true, text: "No webmentions yet — no other website has sent one." };
@@ -236,35 +236,8 @@ export function explainError(message: string): { empty: boolean; text: string } 
   return { empty: false, text: message.trim() };
 }
 
-/** Rows from the output of `wrangler d1 execute --json`. */
-export function parseRows<T>(stdout: string): T[] {
-  const parsed = JSON.parse(stdout) as { results?: T[] }[];
-  return parsed[0]?.results ?? [];
-}
-
-function query<T>(sql: string, local: boolean): Promise<T[]> {
-  // Run Wrangler's own file with Node: `npx` needs a shell on Windows, and a
-  // shell would read the SQL.
-  const wrangler = resolve(process.cwd(), "node_modules/wrangler/bin/wrangler.js");
-  if (!existsSync(wrangler)) {
-    return Promise.reject(new Error("Wrangler is not installed — run `npm install` first."));
-  }
-  const args = [
-    wrangler,
-    ...["d1", "execute", "WEBMENTION_INBOX", local ? "--local" : "--remote"],
-    ...["--json", "--yes", "--command", sql],
-  ];
-  return new Promise((done, fail) => {
-    execFile(process.execPath, args, { maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
-      if (error) return fail(new Error(`${stdout}\n${stderr}`.trim() || error.message));
-      try {
-        done(parseRows<T>(stdout));
-      } catch {
-        fail(new Error(`Wrangler returned an unexpected answer:\n${stdout}`));
-      }
-    });
-  });
-}
+const query = <T>(sql: string, local: boolean): Promise<T[]> =>
+  queryD1<T>("site", "WEBMENTION_INBOX", sql, local);
 
 async function main(): Promise<number> {
   let args: CliArgs;

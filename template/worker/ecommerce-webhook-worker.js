@@ -13,7 +13,7 @@
  *   POST /webhook/lemonsqueezy — Lemon Squeezy order_created
  *   POST /webhook/paddle       — Paddle transaction.completed
  *
- * Environment variables (set via wrangler secret):
+ * Environment variables (secrets, set with `npm run ai-worker -- secrets ecommerce`):
  *   SNIPCART_SECRET_KEY     — Snipcart secret API key (for callback validation)
  *   STRIPE_WEBHOOK_SECRET   — Stripe webhook signing secret (whsec_...)
  *   SHOPIFY_WEBHOOK_SECRET  — Shopify app secret

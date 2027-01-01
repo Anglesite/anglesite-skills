@@ -4,6 +4,7 @@
  * local CSV exporter that drives `npm run ai-inbox-export`.
  */
 import { describe, it, expect } from "vitest";
+import { workerConfigSource } from "./helpers/worker-config.js";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -399,19 +400,10 @@ describe("inbox skill artifacts", () => {
     expect(pkg.scripts["ai-inbox-export"]).toContain("export-submissions.ts");
   });
 
-  it("documents the D1 binding in both wrangler tomls", () => {
-    const contact = readFileSync(
-      resolve(templateDir, "worker/wrangler.toml"),
-      "utf-8",
+  it.each(["contact", "forms"])("ships the D1 binding of the %s Worker commented out", (worker) => {
+    expect(workerConfigSource(worker)).toContain(
+      '// INBOX_DB: bindings.d1({ name: "form_submissions", id: "REPLACE_WITH_D1_DATABASE_ID" }),',
     );
-    const forms = readFileSync(
-      resolve(templateDir, "worker/forms-wrangler.toml"),
-      "utf-8",
-    );
-    expect(contact).toContain("INBOX_DB");
-    expect(contact).toContain("d1_databases");
-    expect(forms).toContain("INBOX_DB");
-    expect(forms).toContain("d1_databases");
   });
 
   it("ships the schema.sql with the submissions table", () => {

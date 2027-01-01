@@ -1,7 +1,7 @@
 -- Anglesite form submissions inbox — D1 schema.
 --
 -- Applied by /anglesite:inbox via:
---   npx wrangler d1 execute form_submissions --file=worker/schema.sql --remote
+--   npm run ai-worker -- sql contact INBOX_DB worker/schema.sql
 --
 -- The schema is idempotent (all CREATEs are IF NOT EXISTS) so it is safe to
 -- re-run after dependency upgrades or when adding a new Worker binding.

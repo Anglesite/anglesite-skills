@@ -34,7 +34,7 @@ describe("template deploy order", () => {
     const workflow = readFileSync(join(root, "template/.github/workflows/deploy.yml"), "utf-8");
     const scan = workflow.indexOf("run: npm run predeploy");
     expect(scan).toBeGreaterThan(0);
-    expect(workflow.search(/run: npx \w+ deploy/)).toBeGreaterThan(scan);
+    expect(workflow.search(/run: npm run ai-worker -- deploy site/)).toBeGreaterThan(scan);
   });
 });
 

@@ -97,6 +97,12 @@ describe("resolveDistDir", () => {
     expect(resolveDistDir(tmpDir)).toBe(join(tmpDir, "client"));
   });
 
+  it("returns the base dir when the site itself has a page at /client/", () => {
+    mkdirSync(join(tmpDir, "client"), { recursive: true });
+    writeFileSync(join(tmpDir, "index.html"), "<h1>Home</h1>");
+    expect(resolveDistDir(tmpDir)).toBe(tmpDir);
+  });
+
   it("returns the base dir when no client subdirectory exists", () => {
     tmpDir = mkdtempSync(join(tmpdir(), "seo-audit-"));
     expect(resolveDistDir(tmpDir)).toBe(tmpDir);

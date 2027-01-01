@@ -14,7 +14,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import worker from "../template/worker/site-entry.js";
 import { resolveVariantPath } from "../template/scripts/experiments.js";
-import { stripJsonc, CHECK_USER_AGENT, RUN_WORKER_FIRST } from "../template/scripts/ab-cli.js";
+import { CHECK_USER_AGENT, RUN_WORKER_FIRST } from "../template/scripts/ab-cli.js";
+import { shippedWorker, workerConfigSource } from "./helpers/worker-config.js";
 
 const experiment = {
   id: "homepage-hero",
@@ -386,11 +387,11 @@ describe("conversion beacon — POST /ab/event", () => {
   });
 });
 
-describe("template settings the routing depends on", () => {
+describe("template settings the routing depends on", async () => {
   const template = (path: string) => readFileSync(resolve(__dirname, "../template", path), "utf-8");
 
-  const runFirst: string[] = JSON.parse(stripJsonc(template("wrangler.jsonc"))).assets
-    .run_worker_first;
+  const shipped = await shippedWorker("site");
+  const runFirst = shipped.assets!.runWorkerFirst as string[];
 
   it("runs the Worker in front of pages", () => {
     expect(runFirst).toContain("/*");
@@ -413,19 +414,11 @@ describe("template settings the routing depends on", () => {
   });
 
   it("ships the experiment bindings commented out, with a placeholder id", () => {
-    const source = template("wrangler.jsonc");
-    const config = JSON.parse(stripJsonc(source));
-    expect(config.kv_namespaces).toBeUndefined();
-    expect(config.analytics_engine_datasets).toBeUndefined();
-    expect(source).toContain('// "kv_namespaces": [');
-    expect(source).toContain('"binding": "EXPERIMENTS", "id": "REPLACE_WITH_EXPERIMENTS_KV_ID"');
-    expect(source).toContain('"binding": "ANALYTICS", "dataset": "anglesite_events"');
-  });
-
-  it("names a non-KV session driver so the adapter adds no SESSION binding", () => {
-    expect(template("astro.config.ts")).toContain(
-      "session: { driver: sessionDrivers.lruCache() }",
-    );
+    expect(shipped.env).not.toHaveProperty("EXPERIMENTS");
+    expect(shipped.env).not.toHaveProperty("ANALYTICS");
+    const source = workerConfigSource("site");
+    expect(source).toContain('// EXPERIMENTS: bindings.kv({ id: "REPLACE_WITH_EXPERIMENTS_KV_ID" }),');
+    expect(source).toContain('// ANALYTICS: bindings.analyticsEngineDataset({ name: "anglesite_events" }),');
   });
 
   it("keeps variant pages out of the sitemap", () => {

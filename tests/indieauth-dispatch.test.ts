@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import worker from "../template/worker/site-entry.js";
+import { webauthnCalls } from "./__stubs__/dwk-webauthn.js";
 import { issueOwnerSession, OWNER_COOKIE } from "../template/worker/owner-auth.js";
 
 const REG_TOKEN = "one-time-reg-token";
@@ -32,6 +33,16 @@ describe("WebAuthn ceremony dispatch", () => {
       ctx(),
     );
     expect(res.headers.get("x-handler")).toBe("webauthn");
+  });
+
+  it("hands over the Worker's own passkey store, or the one that an older config binds", async () => {
+    const own = {};
+    const bound = {};
+    const exportsCtx = { ...ctx(), exports: { WebAuthnObject: own } };
+    await worker.fetch(req("/auth/webauthn/authenticate/options"), env({ AUTH_DB: {} }), exportsCtx);
+    expect(webauthnCalls.store).toBe(own);
+    await worker.fetch(req("/auth/webauthn/authenticate/options"), env({ AUTH_DB: {}, WEBAUTHN: bound }), exportsCtx);
+    expect(webauthnCalls.store).toBe(bound);
   });
 
   it("falls through /auth/webauthn/* to ASSETS when AUTH_DB is absent", async () => {

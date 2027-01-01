@@ -50,7 +50,7 @@ echo "# to=$PLUGIN_VERSION"
 # Walk the template and compare. scaffold.sh leaves out the same names.
 cd "$TEMPLATE"
 find . \
-  \( -name node_modules -o -name dist -o -name .astro -o -name .wrangler \
+  \( -name node_modules -o -name dist -o -name .astro -o -name .cloudflare -o -name .wrangler \
      -o -name .certs -o -name .DS_Store -o -name .site-config \) -prune \
   -o -type f -print | LC_ALL=C sort | while IFS= read -r file; do
   rel="${file#./}"

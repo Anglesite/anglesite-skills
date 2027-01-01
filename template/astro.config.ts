@@ -4,24 +4,21 @@
  * Reads site identity from `.site-config` (written by `/anglesite:start`).
  * In dev mode, enables local HTTPS via mkcert and the Anglesite annotations
  * toolbar; in both dev and production, prerenders every page to static HTML
- * with no client JavaScript. The Cloudflare adapter is wired only for
- * production builds, where it bundles `worker/site-entry.js` (the `main` in
- * `wrangler.jsonc`) as the site Worker (see the `output` and `adapter` blocks
- * below for the full justification).
+ * in `dist/` with no client JavaScript. Astro knows nothing of Cloudflare:
+ * `scripts/worker.ts` publishes `dist/` together with the site Worker in
+ * `worker/site/`.
  *
  * @see https://docs.astro.build/en/reference/configuration-reference/
  * @module
  */
 
-import { defineConfig, sessionDrivers } from "astro/config";
+import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
 import markdoc from "@astrojs/markdoc";
 import keystatic from "@keystatic/astro";
 import sitemap from "@astrojs/sitemap";
-import cloudflare from "@astrojs/cloudflare";
 import pagefind from "astro-pagefind";
 import anglesiteToolbar from "./src/integrations/anglesite-toolbar";
-import prerenderByDefault from "./src/integrations/prerender-by-default";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { execSync } from "node:child_process";
@@ -146,27 +143,13 @@ export default defineConfig({
   // Keep Astro 6's HTML-aware compression so owner-edited copy renders as
   // written.
   compressHTML: true,
-  // Dev: "static" without the adapter. Server-mode dev needs the Cloudflare
-  // adapter loaded, and the adapter intercepts dev-mode routing through the
-  // workerd shim and 404s every SSR request. Static + hot-reload gives a
-  // working preview without the adapter. The Keystatic `/keystatic` admin UI
-  // still works in dev: the keystatic() integration (added to `integrations`
-  // below only when isDev) injects its own route that Astro's dev server
-  // renders on demand, independent of this `output` mode.
-  //
-  // Build: "server", so the adapter emits the custom Worker instead of an
-  // assets-only deploy. prerenderByDefault() keeps every src/pages
-  // route static — see src/integrations/prerender-by-default.ts.
-  output: isDev ? "static" : "server",
-  // The site never uses Astro sessions. Naming a non-KV driver stops
-  // @astrojs/cloudflare from adding its default `SESSION` KV binding, which
-  // (a) would auto-provision an unused KV namespace on deploy and (b) is merged
-  // in a way that duplicates every `kv_namespaces` entry in wrangler.jsonc —
-  // Wrangler then rejects the config ("EXPERIMENTS assigned to multiple KV
-  // Namespace bindings") as soon as /anglesite:experiment binds its namespace.
-  session: { driver: sessionDrivers.lruCache() },
+  // Every page is a file in dist/, with no Cloudflare adapter: the site Worker
+  // (worker/site/) is built and published on its own by scripts/worker.ts. The
+  // Keystatic `/keystatic` admin UI still works in dev: the keystatic()
+  // integration (added to `integrations` below only when isDev) injects its own
+  // route that Astro's dev server renders on demand.
+  output: "static",
   integrations: [
-    ...(isDev ? [] : [prerenderByDefault()]),
     react(),
     markdoc(),
     ...(isDev ? [keystatic(), anglesiteToolbar()] : []),
@@ -177,9 +160,7 @@ export default defineConfig({
       serialize: makeLastmodSerializer(),
     }),
     // On-site search: writes the index for /search to /pagefind/ after each
-    // build. `/anglesite:search` sets SEARCH_ENABLED. It logs a warning about
-    // `output: "server"`, which does not apply here: prerenderByDefault() makes
-    // every page static, so there are HTML files to index.
+    // build. `/anglesite:search` sets SEARCH_ENABLED.
     ...(!isDev && readConfig("SEARCH_ENABLED") === "true" ? [pagefind()] : []),
   ],
   vite: {
@@ -214,13 +195,4 @@ export default defineConfig({
     // "Could not resolve 'virtual:keystatic-config'" scan warning at startup —
     // not worth a broken CMS.)
   },
-  // prerenderEnvironment: "node" keeps the prerender step in Node so the
-  // adapter doesn't spin up a workerd-based preview server that conflicts
-  // with the custom worker entry in worker/site-entry.js.
-  //
-  // Skipped in dev — the adapter intercepts SSR routing during `astro dev`
-  // and 404s every request. The adapter is only
-  // needed at build/deploy time. Pair this with `output: "static"` in dev
-  // (set above) since `output: "server"` requires an adapter.
-  adapter: isDev ? undefined : cloudflare({ prerenderEnvironment: "node" }),
 });
