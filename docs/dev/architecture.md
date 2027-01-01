@@ -8,6 +8,7 @@
 ├── scripts/
 │   ├── scaffold.sh               Copies template/ to user's project
 │   ├── update.sh                 Compares template files against scaffolded site
+│   ├── migrate-to-cf.mjs         Moves an existing site from Wrangler to cf (docs/move-to-cf.md)
 │   ├── pre-deploy-check.sh       Blocks deploy if security scans fail
 │   ├── pack-plugin.sh            Builds distributable plugin ZIP
 │   ├── design-import/            Canva/Figma extraction scripts

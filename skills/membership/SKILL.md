@@ -35,6 +35,8 @@ If they only need a one-time purchase (an ebook, a download, a print), route to 
 
 ## Step 0 — Check prerequisites
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and the commands below don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 Read `.site-config`. The following must be set:
 
 - `CF_PROJECT_NAME` — site has been deployed once (Cloudflare account is bound)

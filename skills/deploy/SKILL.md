@@ -48,6 +48,13 @@ Walk them through: click "Sign in with Apple", approve, done. Wait for confirmat
 
 Skip this step entirely on subsequent deploys.
 
+## Older sites
+
+If the site folder has a `wrangler.jsonc`, the site still publishes with Cloudflare's older tool. Tell the owner: "Your site uses Cloudflare's older publishing tool. I can move it to the new one first, or publish now and move it later."
+
+- **Move first** — ask the owner to run `/anglesite:update`, then come back here.
+- **Publish now** — `npm run deploy` on that site still works with its own setup. Run `npm run build` and `npm run predeploy` before it. Skip every step below that uses `npm run ai-worker`, `npm run ai-preview`, or `npx cf`.
+
 ## Step 1 — Build
 
 First make sure the Content-Security-Policy allows every provider configured in `.site-config` (checkout, booking, comments, tracking). A missing domain does not fail the build — it silently breaks that feature on the live site:

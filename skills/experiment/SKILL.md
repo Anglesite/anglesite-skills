@@ -40,6 +40,8 @@ Every `npm run ai-experiment` command is a single self-contained command — nev
 
 ## Step 0 — Check prerequisites
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and the commands below don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 **The site must already be live.** A test needs real visitors. If the site has never been deployed (no `CF_PROJECT_NAME` in `.site-config`), say so, offer to make the improvement directly instead, and stop.
 
 Then check what the site needs for edge routing:

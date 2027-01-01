@@ -106,6 +106,8 @@ Ask the owner which they want. Save to `.site-config` as `PODCAST_HOST=r2` (or `
 
 ### 2a. If the owner picked R2
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and the commands below don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 Anglesite can provision an R2 bucket with the Cloudflare MCP tools and upload episodes with the `cf` command. The owner's only visit to the Cloudflare dashboard is the one-time public-address setup in item 5 below.
 
 **Cost expectations for the owner** (prices as of writing — re-check before quoting):
