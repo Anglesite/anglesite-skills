@@ -14,7 +14,7 @@ Anglesite works with [Claude Cowork](https://support.claude.com/en/articles/1334
 npx skills add Anglesite/agent-skills
 ```
 
-That installs Anglesite's [Open Agent Skills](https://agentskills.io) into any agent the [skills CLI](https://www.skills.sh) supports (Claude Code, Codex, Cursor, and more). Add `--skill start` to install a single skill. Then, in an empty folder, ask your agent to use the `start` skill to set up a new site.
+That installs Anglesite's [Open Agent Skills](https://agentskills.io) into any agent the [skills CLI](https://www.skills.sh) supports (Claude Code, Codex, Cursor, and more). Add `--skill anglesite-create-website` to install a single skill. Then, in an empty folder, ask your agent to use the `anglesite-create-website` skill to set up a new site.
 
 Each skill is self-contained with bundled reference material. [`Anglesite/agent-skills`](https://github.com/Anglesite/agent-skills) is generated from this repo on every merge to `main`.
 

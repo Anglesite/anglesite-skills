@@ -2,7 +2,10 @@
 // writes these into the published skills.sh.json (schema:
 // https://skills.sh/schemas/skills.sh.schema.json) and warns — failing a
 // --strict build — when a skill is missing, listed twice, or unknown, so a new
-// skill has to be placed in a group before it ships.
+// skill has to be placed in a group before it ships. The groups use source names;
+// the published file has the exported ones.
+
+import { exportName } from "./agent-skills-names.ts";
 
 export interface SkillGroup {
   title: string;
@@ -106,7 +109,11 @@ export function renderSkillsShConfig(groups: SkillGroup[]): string {
       {
         $schema: "https://skills.sh/schemas/skills.sh.schema.json",
         notGrouped: "bottom",
-        groupings: groups.map(({ title, description, skills }) => ({ title, description, skills })),
+        groupings: groups.map(({ title, description, skills }) => ({
+          title,
+          description,
+          skills: skills.map(exportName),
+        })),
       },
       null,
       2,

@@ -6,9 +6,10 @@
 //   - ${CLAUDE_PLUGIN_ROOT}/... references (no variable substitution in the spec)
 //   - disable-model-invocation / user-invocable / argument-hint frontmatter
 //   - cross-skill references to other SKILL.md files
+//   - the plugin's namespace, which makes short skill names clear
 //
 // This transformer reads each skills/<name>/SKILL.md and emits a self-contained,
-// spec-compliant skill into dist/agent-skills/skills/<name>/ — leaving the plugin
+// spec-compliant skill into dist/agent-skills/skills/anglesite-<name>/ — leaving the plugin
 // sources untouched so the Claude Code plugin keeps working (coexistence). CI
 // mirrors dist/agent-skills/ into the Anglesite/agent-skills repo, which is what
 // skills.sh and `npx skills add` install from.
@@ -34,6 +35,7 @@ import {
 } from "node:fs";
 import { join, resolve, dirname, relative, sep } from "node:path";
 import { SKILL_GROUPS, checkGroups, renderSkillsShConfig } from "./agent-skills-groups.ts";
+import { FULLER_NAMES, exportName } from "./agent-skills-names.ts";
 
 const PLUGIN_VAR = "${CLAUDE_PLUGIN_ROOT}";
 
@@ -55,7 +57,7 @@ export const PATHS_NOTE = [
 /**
  * Skills an agent must not start by itself, because they publish the site or
  * change its DNS. The plugin says this with `disable-model-invocation`, which
- * the spec lacks; Codex reads it from `agents/openai.yaml` instead.
+ * the spec lacks; Codex reads it from `agents/openai.yaml` instead. Source names.
  */
 export const EXPLICIT_ONLY_SKILLS = ["deploy", "domain"];
 
@@ -87,6 +89,7 @@ export interface ParsedSkill {
 export type SkillClassification = "user-facing" | "model-only" | "both";
 
 export interface BuildResult {
+  /** The name in the export, which is also the folder's name. */
   name: string;
   /** Plugin-root-relative paths that were copied into references/. */
   references: string[];
@@ -247,7 +250,7 @@ export function rewriteBody(body: string): {
     /`\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/([a-z0-9-]+)\/SKILL\.md`/g,
     (_m, name: string) => {
       crossSkillRefs.add(name);
-      return `the \`${name}\` skill`;
+      return `the \`${exportName(name)}\` skill`;
     },
   );
 
@@ -256,7 +259,7 @@ export function rewriteBody(body: string): {
     /\[[^\]]*\]\(\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/([a-z0-9-]+)\/SKILL\.md\)/g,
     (_m, name: string) => {
       crossSkillRefs.add(name);
-      return `the \`${name}\` skill`;
+      return `the \`${exportName(name)}\` skill`;
     },
   );
 
@@ -265,7 +268,7 @@ export function rewriteBody(body: string): {
     /\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/([a-z0-9-]+)\/SKILL\.md/g,
     (_m, name: string) => {
       crossSkillRefs.add(name);
-      return `the \`${name}\` skill`;
+      return `the \`${exportName(name)}\` skill`;
     },
   );
 
@@ -297,15 +300,39 @@ export function rewriteBody(body: string): {
   };
 }
 
+const SOURCE_NAMES = new Set(SKILL_GROUPS.flatMap((g) => g.skills));
+// the `a` skill · the a skill · the `a` and `b` skills · the a, b, or c skills
+const NAMED_SKILLS_RE =
+  /(?<![\w`/.-])(`?)[a-z0-9-]+\1((?:(?:, (?:and |or )?| and | or |\/)`?[a-z0-9-]+`?)*)(?= (?:sub-)?skill(s?)\b)/g;
+
+/**
+ * Give the skills that a text names their names in the export: the plugin's
+ * `/anglesite:check` command becomes `/anglesite-check-website`, and the `check`
+ * skill becomes the `anglesite-check-website` skill. A name without "skill" after it
+ * stays, as most are values or fields (`email`, `domain`).
+ */
+export function renameSkillMentions(text: string): string {
+  return text
+    .replace(/\/anglesite:([a-z0-9]+(?:-[a-z0-9]+)*)/g, (m, name: string) =>
+      SOURCE_NAMES.has(name) ? `/${exportName(name)}` : m,
+    )
+    .replace(NAMED_SKILLS_RE, (m, tick: string, more: string, plural: string) =>
+      // One plain word before "skills" is ordinary text ("photography skills").
+      plural && !tick && !more
+        ? m
+        : m.replace(/[a-z0-9-]+/g, (word) => (SOURCE_NAMES.has(word) ? exportName(word) : word)),
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Frontmatter emission
 // ---------------------------------------------------------------------------
 
 export function buildFrontmatter(skill: ParsedSkill, version: string): string {
   const lines: string[] = ["---"];
-  lines.push(`name: ${skill.name}`);
+  lines.push(`name: ${exportName(skill.name)}`);
   // Quote description defensively (it may contain colons).
-  lines.push(`description: ${JSON.stringify(specDescription(skill))}`);
+  lines.push(`description: ${JSON.stringify(renameSkillMentions(specDescription(skill)))}`);
   lines.push("license: ISC");
   lines.push(`compatibility: ${JSON.stringify(inferCompatibility(skill))}`);
   if (skill.allowedTools) {
@@ -342,8 +369,8 @@ export function validateSkillName(name: string): string[] {
 }
 
 export function validateSkill(skill: ParsedSkill): string[] {
-  const errors = validateSkillName(skill.name);
-  const description = specDescription(skill);
+  const errors = skill.name ? validateSkillName(exportName(skill.name)) : ["name is missing"];
+  const description = renameSkillMentions(specDescription(skill));
   if (description.length < 1 || description.length > 1024)
     errors.push(`description must be 1-1024 chars (got ${description.length})`);
   if (!skill.whenToUse)
@@ -363,7 +390,7 @@ export function buildSkill(content: string, version: string): BuildResult {
 
   const { body, references, crossSkillRefs } = rewriteBody(skill.body);
   const frontmatter = buildFrontmatter(skill, version);
-  const skillMd = `${frontmatter}\n${body}`;
+  const skillMd = `${frontmatter}\n${renameSkillMentions(body)}`;
 
   const lineCount = skillMd.split("\n").length;
   if (lineCount > 500) {
@@ -372,7 +399,7 @@ export function buildSkill(content: string, version: string): BuildResult {
     );
   }
 
-  return { name: skill.name, references, crossSkillRefs, warnings, skillMd };
+  return { name: exportName(skill.name), references, crossSkillRefs, warnings, skillMd };
 }
 
 // ---------------------------------------------------------------------------
@@ -552,9 +579,14 @@ export function emitSkill(
     // a directory bundled whole (docs/import/) too.
     for (const mdFile of filesUnder(src).filter((f) => f.endsWith(".md"))) {
       const content = readFileSync(mdFile, "utf-8");
-      if (!content.includes(PLUGIN_VAR)) continue;
-      const { body: rewritten, references: nestedRefs } = rewriteBody(content);
-      writeFileSync(join(skillDir, "references", relative(pluginRoot, mdFile)), rewritten);
+      const mdRel = relative(pluginRoot, mdFile);
+      const { body, references: nestedRefs } = rewriteBody(content);
+      // The site's own files stay the same in both channels, because the update
+      // skill compares a site with the template, whichever channel made the site.
+      const inTemplate = mdRel.split(sep)[0] === "template";
+      const rewritten = inTemplate ? body : renameSkillMentions(body);
+      if (rewritten === content) continue;
+      writeFileSync(join(skillDir, "references", mdRel), rewritten);
       runsBundledScript ||= rewritten.includes(`${SKILL_DIR}/`);
       for (const nestedRef of nestedRefs) bundleRef(nestedRef);
     }
@@ -594,7 +626,7 @@ export function emitSkill(
   const skillMd = runsBundledScript ? withPathsNote(result.skillMd) : result.skillMd;
   writeFileSync(join(skillDir, "SKILL.md"), skillMd.endsWith("\n") ? skillMd : skillMd + "\n");
 
-  if (EXPLICIT_ONLY_SKILLS.includes(result.name)) {
+  if (EXPLICIT_ONLY_SKILLS.some((n) => exportName(n) === result.name)) {
     mkdirSync(join(skillDir, "agents"), { recursive: true });
     writeFileSync(join(skillDir, "agents", "openai.yaml"), OPENAI_EXPLICIT_ONLY);
   }
@@ -658,9 +690,9 @@ export function renderPluginManifest(pkg: PackageInfo): string {
 export interface BuildAllOptions {
   /** Plugin root (holds skills/, docs/, template/, package.json). */
   root: string;
-  /** Output root. Skills land in <outRoot>/skills/<name>/. */
+  /** Output root. Skills land in <outRoot>/skills/anglesite-<name>/. */
   outRoot: string;
-  /** Build only these skills; the index and LICENSE are left alone. */
+  /** Build only these skills (source names); the index and LICENSE are left alone. */
   only?: string[];
   log?: (line: string) => void;
 }
@@ -698,9 +730,13 @@ export function buildAll({ root, outRoot, only = [], log = () => {} }: BuildAllO
     const parsed = parseSkill(content, version);
     const result = buildSkill(content, version);
     const warnings = emitSkill(result, root, skillsOut);
-    built.push({ name, description: specDescription(parsed), invocation: classify(parsed) });
+    built.push({
+      name: result.name,
+      description: renameSkillMentions(specDescription(parsed)),
+      invocation: classify(parsed),
+    });
     log(
-      `✓ ${name} — ${result.references.length} reference(s), ${result.crossSkillRefs.length} cross-skill mention(s)${
+      `✓ ${name} → ${result.name} — ${result.references.length} reference(s), ${result.crossSkillRefs.length} cross-skill mention(s)${
         warnings.length ? `, ${warnings.length} warning(s)` : ""
       }`,
     );
@@ -717,10 +753,14 @@ export function buildAll({ root, outRoot, only = [], log = () => {} }: BuildAllO
     // skills.sh repo-page sections; every skill must sit in exactly one group.
     writeFileSync(join(outRoot, "skills.sh.json"), renderSkillsShConfig(SKILL_GROUPS));
     writeFileSync(join(outRoot, "plugin.json"), renderPluginManifest(pkg));
-    const unknown = EXPLICIT_ONLY_SKILLS.filter((n) => !names.includes(n));
+    const unknown = (list: string[]) => list.filter((n) => !names.includes(n));
+    const exported = built.map((b) => b.name);
+    const twice = exported.filter((n, i) => exported.indexOf(n) !== i);
     for (const w of [
       ...checkGroups(SKILL_GROUPS, names),
-      ...unknown.map((n) => `EXPLICIT_ONLY_SKILLS names an unknown skill ${n}`),
+      ...unknown(EXPLICIT_ONLY_SKILLS).map((n) => `EXPLICIT_ONLY_SKILLS names an unknown skill ${n}`),
+      ...unknown(Object.keys(FULLER_NAMES)).map((n) => `FULLER_NAMES names an unknown skill ${n}`),
+      ...twice.map((n) => `two skills have the exported name ${n}`),
     ]) {
       log(`⚠ ${w}`);
       totalWarnings++;
@@ -792,16 +832,21 @@ export function renderIndex(
     "## Install",
     "",
     "```sh",
-    `npx skills add ${PUBLISH_REPO}                 # pick from the full collection`,
-    `npx skills add ${PUBLISH_REPO} --skill start   # one skill`,
+    "# pick from the full collection",
+    `npx skills add ${PUBLISH_REPO}`,
+    "# one skill",
+    `npx skills add ${PUBLISH_REPO} --skill ${exportName("start")}`,
     "```",
     "",
-    "Start with `start` in an empty folder: it scaffolds the site the other skills work on.",
+    `Start with \`${exportName("start")}\` in an empty folder: it scaffolds the site the other skills work on.`,
+    "",
+    "The first copies of these skills had short names, such as `start` and `deploy`. An update does not",
+    "rename them. Remove them with `npx skills remove`, then install again.",
     "",
     "This repository is also one [Agent Plugin](https://agent-plugins.org), with all the skills in it, for",
     "agents that [support the standard](https://agent-plugins.org/compatible-clients).",
     "",
-    `In Codex, ${EXPLICIT_ONLY_SKILLS.map((n) => `\`$${n}\``).join(" and ")} run only when you name them, because they publish the site or change its DNS.`,
+    `In Codex, ${EXPLICIT_ONLY_SKILLS.map((n) => `\`$${exportName(n)}\``).join(" and ")} run only when you name them, because they publish the site or change its DNS.`,
     "",
     "## Skills",
     "",
