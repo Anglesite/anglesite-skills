@@ -121,6 +121,39 @@ describe("resolveComponentStructure — set-attr", () => {
     expect(titleAttrs[0].value).toBe('Say "hi" to us & co');
   });
 
+  // The compiler doesn't say where an attribute ends, and it gives the value as a browser reads it. An
+  // edit that took the length from that value was written into the middle of the attribute.
+  it.each([
+    ['href="/?a=1&amp;b=2"', "an entity"],
+    ["href='/?a=1&amp;b=2'", "single quotes"],
+    ["href=/menu", "no quotes"],
+    ['href = "/menu"', "spaces around the equals sign"],
+    ['title="a > b 🎉"', "a tag end in the text"],
+    ['title="C:\\"', "a backslash before the quote"],
+    ["title={label(`}`)}", "code"],
+    ["title=`${label}&amp;`", "a template string"],
+    ["{title}", "a shorthand"],
+    ["{...rest}", "a spread"],
+    ["hidden", "no value"],
+  ])("edits beside and on %s (%s)", async (attribute) => {
+    const edited = async (tag: string, name: string, value: string | null) => {
+      const source = `<p>🎉</p>\n<a ${tag}>Menu</a>\n`;
+      writeFileSync(join(tmpDir, "src", "components", "Card.astro"), source);
+      const { byId, rootId } = await nodeIndex(source);
+      const link = byId.get(byId.get(rootId).childIds[1]);
+      const component = { path: "src/components/Card.astro", baseVersion: fileVersion(source), nodeId: link.id, name, value };
+      const result = await resolveComponentStructure(tmpDir, { op: "set-attr", component });
+      expect(result.refused).toBeFalsy();
+      return apply(result).split("\n")[1];
+    };
+    expect(await edited(attribute, "class", "button")).toBe(`<a ${attribute} class="button">Menu</a>`);
+    expect(await edited(`class="a" ${attribute}`, "class", "b")).toBe(`<a class="b" ${attribute}>Menu</a>`);
+    const name = /^[a-z]+/.exec(attribute)?.[0];
+    if (!name) return;
+    expect(await edited(`${attribute} id="x"`, name, "new")).toBe(`<a ${name}="new" id="x">Menu</a>`);
+    expect(await edited(`${attribute} id="x"`, name, null)).toBe('<a id="x">Menu</a>');
+  });
+
   it("removes an attribute from a one-per-line-formatted tag without leaving a blank line", async () => {
     const multiline = `---\n---\n<article\n  class="card"\n  data-size="lg"\n  id="hero"\n>\n  <h2>title</h2>\n</article>\n`;
     writeFileSync(join(tmpDir, "src", "components", "Card.astro"), multiline);

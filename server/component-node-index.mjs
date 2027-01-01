@@ -45,16 +45,44 @@ export function offsetFromLineColumn(lineStarts, pos) {
   return lineStart + (pos.column - 1);
 }
 
-function attrSpan(a, lineStarts) {
-  if (!a.position?.start) return [null, null];
-  const start = offsetFromLineColumn(lineStarts, a.position.start);
-  const end = offsetFromLineColumn(lineStarts, a.position.end);
-  if (end != null) return [start, end];
-  const text = a.kind === "empty" ? a.name : `${a.name}="${a.value}"`;
-  return [start, start + text.length];
+/** Where an attribute is in the source, as `[start, end]`, or `[null, null]` when its end can't be found.
+ *
+ *  The compiler gives only the start, so the end is read from the source. The length of the value says
+ *  nothing about it: the compiler gives the value as a browser reads it, and `&amp;` is then one character
+ *  long, so an edit beside such an attribute was written into the middle of it. Only code has
+ *  the same length in the two. */
+function attrSpan(a, lineStarts, source) {
+  const start = offsetFromLineColumn(lineStarts, a.position?.start);
+  if (start == null) return [null, null];
+  const skipSpace = (i) => i + /^\s*/.exec(source.slice(i, i + 200))[0].length;
+
+  if (a.kind === "shorthand" || a.kind === "spread") {
+    // `{name}` and `{...object}`: the compiler's start is the code, after the brace.
+    const close = skipSpace(start + a.name.length);
+    return source[close] === "}" ? [source.lastIndexOf("{", start - 1), close + 1] : [null, null];
+  }
+  const afterName = start + a.name.length;
+  if (a.kind === "empty") return [start, afterName];
+  const equals = skipSpace(afterName);
+  if (source[equals] !== "=") return [null, null];
+  const from = skipSpace(equals + 1);
+  switch (source[from]) {
+    case '"':
+    case "'":
+    case "`": { // the compiler also ends a template string at the first one
+      const close = source.indexOf(source[from], from + 1);
+      return close === -1 ? [null, null] : [start, close + 1];
+    }
+    case "{": {
+      const end = from + (a.value ?? "").length + 1;
+      return source[end] === "}" ? [start, end + 1] : [null, null];
+    }
+    default:
+      return [start, from + /^[^\s>]*/.exec(source.slice(from))[0].length];
+  }
 }
 
-function attrsOf(n, lineStarts) {
+function attrsOf(n, lineStarts, source) {
   // NOTE: `a.value ?? null` intentionally does NOT special-case
   // `a.kind === "empty"` — @astrojs/compiler gives empty (valueless)
   // attributes like `disabled` a value of `""` (not null/undefined), and the
@@ -73,7 +101,7 @@ function attrsOf(n, lineStarts) {
     name: a.name,
     value: a.value ?? null,
     kind: a.kind,
-    span: attrSpan(a, lineStarts),
+    span: attrSpan(a, lineStarts, source),
   }));
 }
 
@@ -113,7 +141,7 @@ export function buildTemplateNodeIndex(ast, source) {
           id: nextId(),
           kind: n.name === "slot" ? "slot" : "element",
           tag: n.name,
-          attrs: attrsOf(n, lineStarts),
+          attrs: attrsOf(n, lineStarts, source),
           ...baseSpanLoc(n, lineStarts),
           parentId,
           childIds: [],
@@ -125,7 +153,7 @@ export function buildTemplateNodeIndex(ast, source) {
           id: nextId(),
           kind: "component",
           tag: n.name,
-          attrs: attrsOf(n, lineStarts),
+          attrs: attrsOf(n, lineStarts, source),
           ...baseSpanLoc(n, lineStarts),
           parentId,
           childIds: [],
@@ -136,7 +164,7 @@ export function buildTemplateNodeIndex(ast, source) {
           id: nextId(),
           kind: "fragment",
           tag: null,
-          attrs: attrsOf(n, lineStarts),
+          attrs: attrsOf(n, lineStarts, source),
           ...baseSpanLoc(n, lineStarts),
           parentId,
           childIds: [],
