@@ -139,6 +139,7 @@ To tell the difference:
 | `src/styles/global.css` | **Never overwrite.** Contains brand colors and custom styles. If the template added new utility classes or fixed a bug, add only those specific changes. |
 | `src/layouts/*.astro` | **Merge carefully.** Preserve the owner's structure. Add new template features (accessibility improvements, meta tags) without replacing custom layout. |
 | `src/pages/*.astro` | **Never overwrite.** These are the owner's pages. Only update if the page is completely unmodified from the template. One exception: a `src/pages/search.astro` that loads `/pagefind/pagefind-ui.js` never shows a search box. Replace it with the template's page, and carry over any text or styling the owner added. |
+| `src/content.config.ts` | **Merge carefully.** Keep the owner's collections and fields. One change is required: older copies read a date with `dateString()` or `z.string().transform((str) => new Date(str))`. Both refuse a date that the editor saved, and the build stops. Replace them with `dateField()` from the template. |
 | `src/content/**` | **Never overwrite.** This is the owner's content. |
 | `scripts/*.ts` | **Safe to update** unless the owner has customized them (rare). Replace with template version. |
 | `docs/**` | **Safe to update.** These are reference docs. Replace with template version. But preserve `docs/brand.md`, `docs/architecture.md`, and any other site-specific docs. |

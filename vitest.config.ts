@@ -14,6 +14,9 @@ export default defineConfig({
       // mock registry (keyed by the test file's resolved path) wouldn't match.
       satori: resolve(import.meta.dirname, "tests/__stubs__/satori.ts"),
       "@resvg/resvg-js": resolve(import.meta.dirname, "tests/__stubs__/resvg.ts"),
+      // Astro's virtual modules, for tests that load src/content.config.ts.
+      "astro:content": resolve(import.meta.dirname, "tests/__stubs__/astro-content.ts"),
+      "astro/loaders": resolve(import.meta.dirname, "tests/__stubs__/astro-loaders.ts"),
       // sharp is now a root dependency (required by server/optimize-images.mjs);
       // tests that need it mocked call vi.mock("sharp") themselves.
       // The @dwk/* IndieWeb packages are unpublished (0.0.0); worker/site-entry.js
