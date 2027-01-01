@@ -39,6 +39,7 @@ import { buildTemplateNodeIndex } from "./component-node-index.mjs";
 import { pruneImportIfUnused } from "./frontmatter-imports.mjs";
 import { loadBlockManifest, indexManifestByName, BlockManifestError } from "./block-manifest.mjs";
 import { findImportChain } from "./component-import-graph.mjs";
+import { isFormula } from "./formula.mjs";
 import { MARKS, serializeRuns, trimEdges } from "./text-run-edit.mjs";
 
 const ELEMENT_TAG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -67,11 +68,12 @@ function checkedRuns(runs) {
         r && typeof r === "object" && typeof r.text === "string" &&
         (r.marks === undefined || (Array.isArray(r.marks) && r.marks.every((m) => MARKS.includes(m)))) &&
         [r.href, r.time, r.ruby].every((value) => value === undefined || typeof value === "string") &&
+        (r.math === undefined || isFormula(r.math)) &&
         [undefined, "pair", "ruby"].includes(r.rubyStart) &&
         (r.rp === undefined || (Array.isArray(r.rp) && r.rp.length === 2 && r.rp.every((text) => typeof text === "string"))) &&
         [r.br, r.wbr].every((value) => value === undefined || typeof value === "boolean"),
     );
-  if (!ok) throw new Refusal("invalid-input", "runs must be an array of {text, marks?, href?, time?, ruby?, rubyStart?, rp?, br?, wbr?}");
+  if (!ok) throw new Refusal("invalid-input", "runs must be an array of {text, marks?, href?, time?, ruby?, rubyStart?, rp?, br?, wbr?, math?}, and math one whole <math> element");
   return runs;
 }
 

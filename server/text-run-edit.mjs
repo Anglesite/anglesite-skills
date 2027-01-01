@@ -11,6 +11,7 @@ import { join, normalize } from "node:path";
 import { parse } from "@astrojs/compiler";
 import { fileVersion } from "./file-version.mjs";
 import { buildTemplateNodeIndex } from "./component-node-index.mjs";
+import { FORMULA_TEXT, formulaAt, isFormula, withoutFormulas } from "./formula.mjs";
 import { resolveAllSpans, SpanResolutionError, escapeAttr, scanTagOpen } from "./component-structure-edit.mjs";
 
 function refuse(reason, detail) {
@@ -43,9 +44,10 @@ export const MARKS = [
   "bdi", "bdo-ltr", "bdo-rtl", "ins", "del", "strong", "b", "em", "i", "u", "s", "mark", "small", "q", "cite", "dfn", "abbr", "code", "kbd", "samp", "var", "sup", "sub",
 ];
 
-/** What a run can have that isn't a mark: `time` and `ruby` with a value of their own, and `wbr`.
+/** What a run can have that isn't a mark: `time` and `ruby` with a value of their own, `wbr`, and `math`,
+ *  a whole MathML formula.
  *  `ruby-pairs` isn't an element: it says that a client reads `rubyStart` and `rp` (`RUBY_ELEMENT`). */
-const VALUES = ["time", "ruby", "ruby-pairs", "wbr"];
+const VALUES = ["time", "ruby", "ruby-pairs", "wbr", "math"];
 
 /** All of the inline elements that a client can name in `get_page_model`'s `marks`. */
 export const INLINE = [...MARKS, ...VALUES];
@@ -77,7 +79,7 @@ function wrapperValue(run, kind) {
  *  back the same markup (#2362). Deterministic: the same runs and order always produce
  *  byte-identical markup — required for the golden tests. A run with `br` is a line break, and
  *  one with `wbr` a place where a long word can break. They are written as `br` and `wbr` (the form
- *  the page already uses).
+ *  the page already uses). One with `math` is a formula, and its source is written as it is.
  *
  *  Each reading in a `<ruby>` is over the text right before it, so one `<ruby>` can have several pairs of
  *  the two. `rubyStart: "pair"` on a run starts the next pair in the same `<ruby>`, and `"ruby"` starts
@@ -85,7 +87,7 @@ function wrapperValue(run, kind) {
  *  reader that can't show it over the text. */
 export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />", wbr = "<wbr>") {
   const level = (group, depth) => {
-    if (depth === order.length) return group.map((r) => (r.br ? br : r.wbr ? wbr : escapeText(r.text))).join("");
+    if (depth === order.length) return group.map((r) => (r.br ? br : r.wbr ? wbr : r.math ?? escapeText(r.text))).join("");
     const kind = order[depth];
     let out = "";
     for (let i = 0; i < group.length; ) {
@@ -199,6 +201,9 @@ const RUBY_ELEMENT = new RegExp(`^<ruby>((?:(?:(?!</?(?:ruby|rt|rp|rb|rtc)\\b)[\
  *  A `<wbr>` is a run of its own too, `{text: "\u200b", wbr: true}`: a zero-width space, which is the
  *  same thing as a character.
  *
+ *  A `<math>` is a run of its own too, `{text: "\ufffc", math: "<math>…</math>"}`, with the formula as it
+ *  is in the source. One that `formulaAt` doesn't take gives `null`.
+ *
  *  Two `<time>` with the same date right after each other would be written back as one, so they give
  *  `null`. Of two such `<ruby>`, the second one says so (`rubyStart`).
  *
@@ -211,7 +216,7 @@ const RUBY_ELEMENT = new RegExp(`^<ruby>((?:(?:(?!</?(?:ruby|rt|rp|rb|rtc)\\b)[\
  *  writes it back byte-for-byte. */
 function parseHonestRuns(innerHtml, known = INLINE) {
   // In Astro template text, `{` always opens an expression (and `}` closes one).
-  if (/[{}]/.test(innerHtml)) return null;
+  if (/[{}]/.test(known.includes("math") ? withoutFormulas(innerHtml) : innerHtml)) return null;
   const runs = [];
   const stack = []; // open tags, innermost last: one of `MARKS`, or "a", "time" or "ruby"
   const stacks = []; // every multi-tag stack a run sat under, for `wrapperOrder`
@@ -310,6 +315,9 @@ function parseHonestRuns(innerHtml, known = INLINE) {
       if (!endReading()) return null;
     } else if ((m = /^<\/ruby>/.exec(rest))) {
       if (!close((kind) => kind === "ruby")) return null;
+    } else if (known.includes("math") && (m = [formulaAt(innerHtml, lt)])[0] !== null) {
+      push({ text: FORMULA_TEXT, math: m[0] });
+      ended = null;
     } else {
       return null;
     }
@@ -405,6 +413,10 @@ const PART_OF_TEXT = new Set(["strong", "em", "code", "a"]);
  *
  * `known` are the inline elements that the reader knows (`INLINE`). A text with another one is locked.
  *
+ * For a reader that knows `math`, a `<math>` outside such a text is one thing: it gets `{ math }`, its
+ * source, and no children, because a letter of a formula isn't a text of its own. One with an
+ * `{expression}` in it gets `{ textEditable: false }` in place of the source.
+ *
  * If the page's spans can't be resolved, nothing is reported, and every node stays read-only.
  */
 export function editableTextByNode(byId, rootId, source, known = INLINE_BY_DEFAULT) {
@@ -421,6 +433,11 @@ export function editableTextByNode(byId, rootId, source, known = INLINE_BY_DEFAU
     const node = byId.get(id);
     if (!node) return;
     if (parentLocked && node.kind === "element" && PART_OF_TEXT.has(node.tag)) return;
+    if (node.kind === "element" && node.tag === "math" && known.includes("math")) {
+      const math = spans.has(id) ? formulaAt(source, spans.get(id)[0]) : null;
+      result.set(id, { ...(math === null ? { textEditable: false } : { math }), children: [] });
+      return;
+    }
     let locked = false;
     if (TAG_KINDS.has(node.kind)) {
       const children = node.childIds.map((cid) => byId.get(cid));
@@ -491,6 +508,9 @@ export async function resolveTextRuns(projectRoot, edit) {
   if (typeof textNodeId !== "string" || !Array.isArray(runs)) {
     return refuse("invalid-input", "editText requires component.textNodeId and component.runs");
   }
+  if (runs.some((run) => run?.math !== undefined && !isFormula(run.math))) {
+    return refuse("invalid-input", "the math of a run must be one whole <math> element, with { and } written as &#123; and &#125;");
+  }
 
   const absPath = join(projectRoot, relPath);
   let source;
@@ -549,7 +569,7 @@ export async function resolveTextRuns(projectRoot, edit) {
   if (!parsed) {
     return refuse(
       "unsupported-content",
-      "the element holds markup editText cannot represent (a child component, an element that is not a plain text element such as strong or sub, an attribute other than a lone href, datetime or dir, an {expression}, or a comment) — refusing rather than deleting it",
+      "the element holds markup editText cannot represent (a child component, an element that is not a plain text element such as strong or sub, an attribute other than a lone href, datetime or dir, an {expression}, or a comment outside a formula) — refusing rather than deleting it",
     );
   }
 

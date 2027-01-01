@@ -40,10 +40,11 @@ function resolveComponentPaths(relPath, frontmatterSource) {
 
 /** Adds the editable-text fields from `editableTextByNode` (#2393): `runs` on a node `editText`
  *  can rewrite without loss, `textEditable: false` on one whose text it would refuse. Both are
- *  absent everywhere else, so a reader that doesn't know them sees the same tree as before. */
+ *  absent everywhere else, so a reader that doesn't know them sees the same tree as before. A formula
+ *  that is a node of its own gets `math`, and no children. */
 function annotateText(node, editable) {
   const entry = editable.get(node.id);
-  return { ...node, ...(entry ?? {}), children: node.children.map((c) => annotateText(c, editable)) };
+  return { ...node, children: node.children.map((c) => annotateText(c, editable)), ...(entry ?? {}) };
 }
 
 /** Marks where HTML comments are (#2831), because the tree has no node for them: `commentBefore: true`
