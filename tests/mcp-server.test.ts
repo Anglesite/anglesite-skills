@@ -567,7 +567,7 @@ describe("MCP annotation server", () => {
     writeFileSync(join(tmpDir, "src", "components", "Hcard.astro"), `---\n---\n<div>card</div>\n`);
     writeFileSync(
       join(tmpDir, "src", "pages", "index.astro"),
-      `---\nimport Hcard from "../components/Hcard.astro";\n---\n<Hcard />\n`,
+      `---\nimport Hcard from "../components/Hcard.astro";\n---\n<Hcard />\n<p>A <b>key</b> word</p>\n`,
     );
     const proc = startServer(tmpDir);
     try {
@@ -587,12 +587,13 @@ describe("MCP annotation server", () => {
         jsonrpc: "2.0",
         id: 2,
         method: "tools/call",
-        params: { name: "get_page_model", arguments: { path: "src/pages/index.astro" } },
+        params: { name: "get_page_model", arguments: { path: "src/pages/index.astro", marks: ["strong", "b"] } },
       });
       const result = response.result as { content: { text: string }[]; isError?: boolean };
       expect(result.isError).toBeFalsy();
       const model = JSON.parse(result.content[0].text);
       expect(model.tree.children[0].block.name).toBe("Business Card");
+      expect(model.tree.children[1].runs[1]).toEqual({ text: "key", marks: ["b"] });
     } finally {
       proc.kill();
     }

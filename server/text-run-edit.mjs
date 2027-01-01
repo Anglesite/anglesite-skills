@@ -36,34 +36,50 @@ function escapeText(s) {
   return String(s).replace(special, (m) => TEXT_ESCAPES[m] ?? m);
 }
 
-/** The marks a run can have: each is the name of an HTML text element with no attributes. They are in
- *  the default nesting order, outermost first. `b`, `i` and `span` aren't here, so a text with one
- *  stays as it is in the file. */
+/** The marks a run can have: each is the name of an HTML text element with no attributes, but `bdo-ltr`
+ *  and `bdo-rtl`, which are `<bdo>` with that direction. They are in the default nesting order,
+ *  outermost first. `span` isn't here, so a text with one stays as it is in the file. */
 export const MARKS = [
-  "ins", "del", "strong", "em", "u", "s", "mark", "small", "q", "cite", "dfn", "abbr", "code", "kbd", "samp", "var", "sup", "sub",
+  "bdi", "bdo-ltr", "bdo-rtl", "ins", "del", "strong", "b", "em", "i", "u", "s", "mark", "small", "q", "cite", "dfn", "abbr", "code", "kbd", "samp", "var", "sup", "sub",
 ];
 
-/** Default wrapper nesting, outermost first: a link wraps the marks, in their order.
+/** What a run can have that isn't a mark: `time` and `ruby` with a value of their own, and `wbr`. */
+const VALUES = ["time", "ruby", "wbr"];
+
+/** All of the inline elements that a client can name in `get_page_model`'s `marks`. */
+export const INLINE = [...MARKS, ...VALUES];
+
+/** What a client knows that doesn't say (v1.18.0). A text with another element is read-only for it: it
+ *  would drop that element from the text, because it reads the text back from its own page. */
+const INLINE_BY_DEFAULT = INLINE.filter((kind) => !["bdi", "bdo-ltr", "bdo-rtl", "b", "i", ...VALUES].includes(kind));
+
+const openTag = (mark) => (mark.startsWith("bdo-") ? `<bdo dir="${mark.slice(4)}">` : `<${mark}>`);
+const tagOf = (mark) => mark.replace(/-.*/, "");
+
+/** Default wrapper nesting, outermost first: a link wraps the rest. A `<ruby>` comes next, because one
+ *  that is cut in two would have its reading twice.
  *  `serializeRuns` follows the ORIGINAL content's order instead when it shows one (see
  *  `wrapperOrder`), so an edit doesn't re-nest `<em><strong>` as `<strong><em>` (#2362). */
-const DEFAULT_ORDER = ["a", ...MARKS];
+const DEFAULT_ORDER = ["a", "ruby", "time", ...MARKS];
 
-/** A run's value for one wrapper kind: its href for "a", whether it has the mark otherwise. */
+/** A run's value for one wrapper kind: its address, its date or its reading, or whether it has the mark. */
 function wrapperValue(run, kind) {
   if (kind === "a") return run.href;
+  if (kind === "time" || kind === "ruby") return run[kind];
   return (run.marks ?? []).includes(kind) ? true : undefined;
 }
 
 /** Serializes runs into the small honest inline set the spec allows (§4): `MARKS` and
- *  link. Wrappers nest in `order` (outermost first, default `DEFAULT_ORDER`), and consecutive
+ *  link, `<time>` and `<ruby>`. Wrappers nest in `order` (outermost first, default `DEFAULT_ORDER`), and consecutive
  *  runs that share an outer wrapper share ONE element (`<strong>a <em>b</em></strong>`, not
  *  `<strong>a </strong><strong><em>b</em></strong>`), so re-serializing parsed content gives
  *  back the same markup (#2362). Deterministic: the same runs and order always produce
- *  byte-identical markup — required for the golden tests. A run with `br` is a line break, written
- *  as `br` (the form the page already uses). */
-export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />") {
+ *  byte-identical markup — required for the golden tests. A run with `br` is a line break, and
+ *  one with `wbr` a place where a long word can break. They are written as `br` and `wbr` (the form
+ *  the page already uses). */
+export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />", wbr = "<wbr>") {
   const level = (group, depth) => {
-    if (depth === order.length) return group.map((r) => (r.br ? br : escapeText(r.text))).join("");
+    if (depth === order.length) return group.map((r) => (r.br ? br : r.wbr ? wbr : escapeText(r.text))).join("");
     const kind = order[depth];
     let out = "";
     for (let i = 0; i < group.length; ) {
@@ -73,7 +89,9 @@ export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />") {
       const inner = level(group.slice(i, j), depth + 1);
       if (value === undefined) out += inner;
       else if (kind === "a") out += `<a href="${escapeAttr(value)}">${inner}</a>`;
-      else out += `<${kind}>${inner}</${kind}>`;
+      else if (kind === "time") out += `<time${value === "" ? "" : ` datetime="${escapeAttr(value)}"`}>${inner}</time>`;
+      else if (kind === "ruby") out += `<ruby>${inner}<rt>${escapeText(value)}</rt></ruby>`;
+      else out += `${openTag(kind)}${inner}</${tagOf(kind)}>`;
       i = j;
     }
     return out;
@@ -126,13 +144,19 @@ function hasUnrecoverableEntity(s) {
 }
 
 // One honest-markup tag at the start of a string: exactly the tags `serializeRuns` writes —
-// one of `MARKS` (open or close, no attributes) and `<a href="…">` / `</a>` (href
-// only, double-quoted, as `escapeAttr` writes it), and a `<br>` with no attributes.
-const HONEST_TAG = new RegExp(`^(?:<(\\/?)(${MARKS.join("|")})>|<a href="([^"<>]*)">|(<\\/a>)|(<br ?\\/?>))`);
+// one of `MARKS` (no attributes, but for the direction of `<bdo>`), `<a href="…">` (href
+// only, double-quoted, as `escapeAttr` writes it), `<time>` with a `datetime` or none, `<ruby>` with one
+// `<rt>` at its end, and a `<br>` and a `<wbr>` with no attributes.
+const PLAIN_MARKS = MARKS.filter((mark) => !mark.startsWith("bdo-"));
+const OPEN_TAG = new RegExp(`^<(?:(${PLAIN_MARKS.join("|")})|bdo dir="(ltr|rtl)"|a href="([^"<>]*)"|time(?: datetime="([^"<>]+)")?)>`);
+const CLOSE_TAG = new RegExp(`^</(${PLAIN_MARKS.join("|")}|bdo|a|time)>`);
+const BREAK_TAG = /^<(w?br) ?\/?>/;
+const RUBY_OPEN = /^<ruby>(?=(?:(?!<\/?(?:ruby|rt|rp|rb|rtc)\b)[\s\S])+<rt>([^<>]*)<\/rt><\/ruby>)/;
+const RUBY_CLOSE = /^<rt>[^<>]*<\/rt><\/ruby>/;
 
 /** Parses an element's ORIGINAL inner HTML into runs, or returns `null` when the content holds
- *  anything runs cannot represent (#2361): a child element or component other than the honest
- *  set, an attribute other than a lone `href` on `<a>`, an Astro `{expression}`, an HTML comment,
+ *  anything runs cannot represent (#2361), or an element that isn't in `known`: a child element or
+ *  component other than the honest set, an attribute other than those that `OPEN_TAG` names, an Astro `{expression}`, an HTML comment,
  *  or mismatched/unclosed tags. `null` means `editText` must refuse: replacing that
  *  content with re-serialized runs would delete it, and the undo inverse could not restore it.
  *
@@ -144,31 +168,54 @@ const HONEST_TAG = new RegExp(`^(?:<(\\/?)(${MARKS.join("|")})>|<a href="([^"<>]
  *  A line break is a run of its own, `{text: "\n", br: true}`. Its text is a line break too, so a
  *  reader that doesn't know `br` still keeps the words apart.
  *
- *  Returns `{runs, order, br}`: `order` is the wrapper nesting the content uses (`wrapperOrder`)
- *  and `br` how it writes a line break, for `serializeRuns` to keep.
+ *  A `<wbr>` is a run of its own too, `{text: "\u200b", wbr: true}`: a zero-width space, which is the
+ *  same thing as a character.
+ *
+ *  Two `<ruby>` with the same reading, or two `<time>` with the same date, right after each other would
+ *  be written back as one, so they give `null`.
+ *
+ *  Returns `{runs, order, br, wbr}`: `order` is the wrapper nesting the content uses (`wrapperOrder`)
+ *  and `br` and `wbr` how it writes those, for `serializeRuns` to keep.
  *
  *  Text entity handling is unchanged from the earlier best-effort parser: a text segment is
  *  decoded through `unescapeText` only when it holds no entity that table can't reverse
  *  (`hasUnrecoverableEntity`); otherwise it stays raw, and `escapeText`'s entity passthrough
  *  writes it back byte-for-byte. */
-function parseHonestRuns(innerHtml) {
+function parseHonestRuns(innerHtml, known = INLINE) {
   // In Astro template text, `{` always opens an expression (and `}` closes one).
   if (/[{}]/.test(innerHtml)) return null;
   const runs = [];
-  const stack = []; // open tags, innermost last: one of `MARKS`, or "a"
+  const stack = []; // open tags, innermost last: one of `MARKS`, or "a", "time" or "ruby"
   const stacks = []; // every multi-tag stack a run sat under, for `wrapperOrder`
-  let href;
-  let br;
+  const values = {}; // the address, the date and the reading of the open ones
+  const written = {};
+  let ended = null; // the `<time>` or `<ruby>` that ended right here
   let text = "";
+  const decoded = (raw) => (hasUnrecoverableEntity(raw) ? raw : unescapeText(raw));
   const push = (run) => {
     const marks = MARKS.filter((m) => stack.includes(m));
-    runs.push({ ...run, marks, ...(href !== undefined ? { href } : {}) });
+    runs.push({ ...run, marks, ...values });
     if (stack.length > 1) stacks.push([...stack]);
   };
   const flush = () => {
     if (!text) return;
-    push({ text: hasUnrecoverableEntity(text) ? text : unescapeText(text) });
+    push({ text: decoded(text) });
     text = "";
+  };
+  const open = (kind, field, value) => {
+    if (stack.includes(kind) || (kind !== "a" && !known.includes(kind))) return false;
+    if (ended?.kind === kind && ended.value === value) return false;
+    stack.push(kind);
+    if (field) values[field] = value;
+    return true;
+  };
+  const close = (isKind) => {
+    const kind = stack.pop();
+    if (kind === undefined || !isKind(kind)) return false;
+    const field = kind === "a" ? "href" : kind;
+    ended = kind === "time" || kind === "ruby" ? { kind, value: values[field] } : null;
+    delete values[field];
+    return true;
   };
   let i = 0;
   while (i < innerHtml.length) {
@@ -178,51 +225,53 @@ function parseHonestRuns(innerHtml) {
       break;
     }
     text += innerHtml.slice(i, lt);
-    const m = HONEST_TAG.exec(innerHtml.slice(lt));
-    if (!m) return null;
+    if (lt > i) ended = null;
     flush();
-    const [whole, closing, mark, openHref, closeA, lineBreak] = m;
-    if (mark) {
-      if (closing) {
-        if (stack.at(-1) !== mark) return null;
-        stack.pop();
-      } else {
-        if (stack.includes(mark)) return null;
-        stack.push(mark);
-      }
-    } else if (openHref !== undefined) {
-      if (stack.includes("a")) return null;
-      stack.push("a");
-      href = unescapeAttr(openHref);
-    } else if (closeA) {
-      if (stack.at(-1) !== "a") return null;
-      stack.pop();
-      href = undefined;
+    const rest = innerHtml.slice(lt);
+    let m;
+    if ((m = OPEN_TAG.exec(rest))) {
+      const [whole, mark, direction, href, date] = m;
+      const isOpen = mark ? open(mark)
+        : direction ? open(`bdo-${direction}`)
+        : href !== undefined ? open("a", "href", unescapeAttr(href))
+        : open("time", "time", whole === "<time>" ? "" : unescapeAttr(date));
+      if (!isOpen) return null;
+    } else if ((m = CLOSE_TAG.exec(rest))) {
+      if (!close((kind) => tagOf(kind) === m[1])) return null;
+    } else if ((m = BREAK_TAG.exec(rest))) {
+      const [whole, tag] = m;
+      if (tag === "wbr" && !known.includes("wbr")) return null;
+      written[tag] ??= whole;
+      push(tag === "br" ? { text: "\n", br: true } : { text: "\u200b", wbr: true });
+      ended = null;
+    } else if ((m = RUBY_OPEN.exec(rest))) {
+      if (!open("ruby", "ruby", decoded(m[1]))) return null;
+    } else if ((m = RUBY_CLOSE.exec(rest))) {
+      if (!close((kind) => kind === "ruby")) return null;
     } else {
-      br ??= lineBreak;
-      push({ text: "\n", br: true });
+      return null;
     }
-    i = lt + whole.length;
+    i = lt + m[0].length;
   }
   flush();
   if (stack.length > 0) return null;
-  return { runs: runs.length > 0 ? runs : [{ text: "", marks: [] }], order: wrapperOrder(stacks), br };
+  return { runs: runs.length > 0 ? runs : [{ text: "", marks: [] }], order: wrapperOrder(stacks), ...written };
 }
 
 /** Trims leading whitespace from the first run (`start`) and trailing whitespace from the last
- *  (`end`), dropping runs that become empty. A line break isn't whitespace. Always returns at least one
+ *  (`end`), dropping runs that become empty. A line break and a `<wbr>` aren't whitespace. Always returns at least one
  *  run. */
 export function trimEdges(runs, start, end) {
   let out = runs.map((r) => ({ ...r }));
   if (start) {
-    while (out.length > 0 && !out[0].br) {
+    while (out.length > 0 && !out[0].br && !out[0].wbr) {
       out[0].text = out[0].text.replace(/^\s+/, "");
       if (out[0].text !== "") break;
       out.shift();
     }
   }
   if (end) {
-    while (out.length > 0 && !out.at(-1).br) {
+    while (out.length > 0 && !out.at(-1).br && !out.at(-1).wbr) {
       const last = out[out.length - 1];
       last.text = last.text.replace(/\s+$/, "");
       if (last.text !== "") break;
@@ -268,8 +317,7 @@ function textBounds(source, byId, spans, id) {
 
 const TAG_KINDS = new Set(["element", "component", "slot"]);
 /** Elements that hold only text when they are empty. An empty `<div>` can be anything. */
-const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption", "th", "td", "pre", "address"]);
-const MARK_ELEMENTS = new Set([...MARKS, "a"]);
+const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption", "th", "td", "pre", "address", "caption", "summary", "legend", "label", "button"]);
 /** The marks that are never a text of their own. Any other one is, where it isn't part of a text that
  *  can be edited: such as the `<small>` that is all a footer has. */
 const PART_OF_TEXT = new Set(["strong", "em", "code", "a"]);
@@ -287,16 +335,19 @@ const PART_OF_TEXT = new Set(["strong", "em", "code", "a"]);
  * the runs already cover it. Below a locked node, its own bold, italic, code and links are skipped too, so
  * the bold word inside a locked sentence doesn't become editable on its own.
  *
- * An empty paragraph, heading, list item, table cell, address or code block gets no runs but an empty list: a
+ * An empty paragraph, heading, list item, table cell, summary or other text element gets no runs but an empty list: a
  * new one starts empty.
  *
  * A list item with text and then lists in it gets `ownRuns`, the text before the lists. It isn't
  * `runs`, because those are all that a node holds. The items in its lists are looked at as usual.
  *
+ * `known` are the inline elements that the reader knows (`INLINE`). A text with another one is locked.
+ *
  * If the page's spans can't be resolved, nothing is reported, and every node stays read-only.
  */
-export function editableTextByNode(byId, rootId, source) {
+export function editableTextByNode(byId, rootId, source, known = INLINE_BY_DEFAULT) {
   const result = new Map();
+  const markElements = new Set(["a", ...known.filter((kind) => kind !== "wbr").map(tagOf)]);
   let spans;
   try {
     spans = resolveAllSpans(byId, rootId, source);
@@ -313,7 +364,7 @@ export function editableTextByNode(byId, rootId, source) {
       const children = node.childIds.map((cid) => byId.get(cid));
       const hasText = children.some((c) => c?.kind === "text");
       const own = spans.has(id) ? textBounds(source, byId, spans, id) : null;
-      const ownText = own?.hasLists ? parseHonestRuns(source.slice(own.openEnd, own.closeStart)) : null;
+      const ownText = own?.hasLists ? parseHonestRuns(source.slice(own.openEnd, own.closeStart), known) : null;
       if (ownText) {
         const isBlank = ownText.runs.every((r) => r.text.trim() === "");
         // A reader that doesn't know `ownRuns` must still leave the text alone.
@@ -332,14 +383,14 @@ export function editableTextByNode(byId, rootId, source) {
         // Spaces count in code. Only the line break right after `<pre>` isn't part of the text.
         const bounds = innerBounds(source, spans.get(id));
         const parsed = typeof bounds === "object"
-          ? parseHonestRuns(source.slice(bounds.openEnd, bounds.closeStart).replace(/^\r?\n/, ""))
+          ? parseHonestRuns(source.slice(bounds.openEnd, bounds.closeStart).replace(/^\r?\n/, ""), known)
           : null;
         const isBlank = parsed?.runs.every((r) => r.text.trim() === "");
         if (parsed) result.set(id, { runs: isBlank ? [] : trimEdges(parsed.runs, false, true) });
         else if (hasText) result.set(id, { textEditable: false });
         if (parsed) return;
       }
-      const isMark = (child) => child?.kind === "element" && MARK_ELEMENTS.has(child.tag);
+      const isMark = (child) => child?.kind === "element" && markElements.has(child.tag);
       const loneMark = children.length === 1 && isMark(children[0]) &&
         (TEXT_ELEMENTS.has(node.tag) || PART_OF_TEXT.has(children[0].tag));
       // Such as `<strong>a</strong><br><em>b</em>`: a text in which each word has a format. A row of
@@ -350,7 +401,7 @@ export function editableTextByNode(byId, rootId, source) {
         const outer = spans.get(id);
         const bounds = outer ? innerBounds(source, outer) : null;
         const parsed = typeof bounds === "object" && bounds !== null
-          ? parseHonestRuns(source.slice(bounds.openEnd, bounds.closeStart))
+          ? parseHonestRuns(source.slice(bounds.openEnd, bounds.closeStart), known)
           : null;
         if (parsed && parsed.runs.some((r) => r.text.trim() !== "")) {
           result.set(id, { runs: trimEdges(parsed.runs, true, true) });
@@ -436,7 +487,7 @@ export async function resolveTextRuns(projectRoot, edit) {
   if (!parsed) {
     return refuse(
       "unsupported-content",
-      "the element holds markup editText cannot represent (a child component, an element that is not a plain text element such as strong or sub, an attribute other than a lone href, an {expression}, or a comment) — refusing rather than deleting it",
+      "the element holds markup editText cannot represent (a child component, an element that is not a plain text element such as strong or sub, an attribute other than a lone href, datetime or dir, an {expression}, or a comment) — refusing rather than deleting it",
     );
   }
 
@@ -457,7 +508,7 @@ export async function resolveTextRuns(projectRoot, edit) {
   const originalRuns = trimEdges(textRuns, isLeadTrimmed, keepTrail !== "");
   const inverse = { op: "editText", component: { path: relPath, textNodeId, runs: originalRuns } };
   const newRuns = trimEdges(runs, isLeadTrimmed, keepTrail !== "");
-  const text = serializeRuns(newRuns, parsed.order, parsed.br);
+  const text = serializeRuns(newRuns, parsed.order, parsed.br, parsed.wbr);
   // A browser drops a newline right after `<pre>`, so code that starts with one needs two.
   const extra = node.tag === "pre" && keepLead === "" && text.startsWith("\n") ? "\n" : "";
   const replacement = keepLead + extra + text + keepTrail;

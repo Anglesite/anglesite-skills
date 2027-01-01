@@ -95,7 +95,9 @@ function annotateBlocks(node, byLocalName, manifestByPath) {
   return { ...node, block, children: node.children.map((c) => annotateBlocks(c, byLocalName, manifestByPath)) };
 }
 
-export async function buildPageModel(projectRoot, relPath) {
+/** `marks` are the inline elements that the reader knows, as `INLINE` names them. Without it, they are
+ *  those of v1.18.0. */
+export async function buildPageModel(projectRoot, relPath, marks) {
   if (!validPagePath(relPath)) {
     throw new PageModelError("invalid-input", `not a project-relative .astro path: ${relPath}`);
   }
@@ -114,7 +116,7 @@ export async function buildPageModel(projectRoot, relPath) {
   }
   const { byId, rootId } = buildTemplateNodeIndex(ast, source);
   const tree = annotateComments(
-    annotateText(toPublicNode(byId, rootId), editableTextByNode(byId, rootId, source)),
+    annotateText(toPublicNode(byId, rootId), editableTextByNode(byId, rootId, source, marks)),
     spansOf(byId, rootId, source), source);
   const fmNode = (ast.children ?? []).find((n) => n.type === "frontmatter");
   const byLocalName = resolveComponentPaths(relPath, fmNode?.value ?? "");

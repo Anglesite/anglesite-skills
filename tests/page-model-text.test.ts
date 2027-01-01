@@ -22,9 +22,9 @@ afterEach(() => {
 
 type Node = { id: string; kind: string; tag: string | null; text?: string; runs?: unknown[]; textEditable?: boolean; children: Node[] };
 
-async function model(body: string) {
+async function model(body: string, marks?: string[]) {
   writeFileSync(join(dir, PAGE), `---\nconst price = 5;\n---\n${body}\n`);
-  return buildPageModel(dir, PAGE);
+  return buildPageModel(dir, PAGE, marks);
 }
 
 function find(node: Node, tag: string): Node | undefined {
@@ -92,6 +92,34 @@ describe("get_page_model editable text (#2393)", () => {
     expect(find(m.tree, "sub")!.runs).toBeUndefined();
     expect(find(m.tree, "li")!.runs).toEqual([{ text: "All of it", marks: ["small"] }]);
     expect(find(m.tree, "td")!.runs).toEqual([{ text: "⌘", marks: ["kbd"] }, { text: "C", marks: ["kbd"] }]);
+  });
+
+  describe("inline elements that a reader can name (Anglesite/Anglesite#2831)", () => {
+    const page = `<p>A <b>bold</b> word</p>\n<h2>On <time datetime="2027-01-05">January 5</time></h2>\n<li><ruby>漢字<rt>kanji</rt></ruby></li>\n<dd>Donau<wbr>dampf</dd>\n<dt>H<sub>2</sub>O</dt>`;
+
+    it("gives their runs to a reader that names them", async () => {
+      const m = await model(page, ["b", "time", "ruby", "wbr"]);
+      expect(find(m.tree, "p")!.runs).toEqual([{ text: "A ", marks: [] }, { text: "bold", marks: ["b"] }, { text: " word", marks: [] }]);
+      expect(find(m.tree, "h2")!.runs).toEqual([{ text: "On ", marks: [] }, { text: "January 5", marks: [], time: "2027-01-05" }]);
+      expect(find(m.tree, "li")!.runs).toEqual([{ text: "漢字", marks: [], ruby: "kanji" }]);
+      expect(find(m.tree, "dd")!.runs).toEqual([{ text: "Donau", marks: [] }, { text: "\u200b", wbr: true, marks: [] }, { text: "dampf", marks: [] }]);
+      expect(find(m.tree, "dt")!.textEditable).toBe(false);
+    });
+
+    it("locks the text for a reader that doesn't, which would write it back without them", async () => {
+      const m = await model(page);
+      for (const tag of ["p", "h2", "dd"]) {
+        expect(find(m.tree, tag)!.runs, tag).toBeUndefined();
+        expect(find(m.tree, tag)!.textEditable, tag).toBe(false);
+      }
+      expect(find(m.tree, "li")!.runs).toBeUndefined();
+      expect(find(m.tree, "dt")!.runs).toHaveLength(3);
+    });
+  });
+
+  it("gives an empty list of runs to an empty summary, button or label", async () => {
+    const m = await model(`<details><summary></summary></details><button></button><label></label>`);
+    for (const tag of ["summary", "button", "label"]) expect(find(m.tree, tag)!.runs, tag).toEqual([]);
   });
 
   it("keeps a <small> or a <mark> as a text of its own where it isn't part of a text", async () => {
