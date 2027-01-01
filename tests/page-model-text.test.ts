@@ -117,6 +117,16 @@ describe("get_page_model editable text (#2393)", () => {
     });
   });
 
+  it("gives a <ruby> with more than one reading, or with brackets, only to a reader of pairs", async () => {
+    const page = `<p><ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby></p>\n<h2><ruby>東京<rp>(</rp><rt>とうきょう</rt><rp>)</rp></ruby></h2>\n<li><ruby>日<rt>に</rt></ruby><ruby>二<rt>に</rt></ruby></li>`;
+    const old = await model(page, ["ruby"]);
+    for (const tag of ["p", "h2", "li"]) expect(find(old.tree, tag)!.runs, tag).toBeUndefined();
+    const m = await model(page, ["ruby", "ruby-pairs"]);
+    expect(find(m.tree, "p")!.runs).toEqual([{ text: "東", marks: [], ruby: "とう" }, { text: "京", marks: [], ruby: "きょう", rubyStart: "pair" }]);
+    expect(find(m.tree, "h2")!.runs).toEqual([{ text: "東京", marks: [], ruby: "とうきょう", rp: ["(", ")"] }]);
+    expect(find(m.tree, "li")!.runs).toEqual([{ text: "日", marks: [], ruby: "に" }, { text: "二", marks: [], ruby: "に", rubyStart: "ruby" }]);
+  });
+
   it("gives an empty list of runs to an empty summary, button or label", async () => {
     const m = await model(`<details><summary></summary></details><button></button><label></label>`);
     for (const tag of ["summary", "button", "label"]) expect(find(m.tree, tag)!.runs, tag).toEqual([]);

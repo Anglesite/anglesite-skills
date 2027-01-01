@@ -43,8 +43,9 @@ export const MARKS = [
   "bdi", "bdo-ltr", "bdo-rtl", "ins", "del", "strong", "b", "em", "i", "u", "s", "mark", "small", "q", "cite", "dfn", "abbr", "code", "kbd", "samp", "var", "sup", "sub",
 ];
 
-/** What a run can have that isn't a mark: `time` and `ruby` with a value of their own, and `wbr`. */
-const VALUES = ["time", "ruby", "wbr"];
+/** What a run can have that isn't a mark: `time` and `ruby` with a value of their own, and `wbr`.
+ *  `ruby-pairs` isn't an element: it says that a client reads `rubyStart` and `rp` (`RUBY_ELEMENT`). */
+const VALUES = ["time", "ruby", "ruby-pairs", "wbr"];
 
 /** All of the inline elements that a client can name in `get_page_model`'s `marks`. */
 export const INLINE = [...MARKS, ...VALUES];
@@ -76,7 +77,12 @@ function wrapperValue(run, kind) {
  *  back the same markup (#2362). Deterministic: the same runs and order always produce
  *  byte-identical markup — required for the golden tests. A run with `br` is a line break, and
  *  one with `wbr` a place where a long word can break. They are written as `br` and `wbr` (the form
- *  the page already uses). */
+ *  the page already uses).
+ *
+ *  Each reading in a `<ruby>` is over the text right before it, so one `<ruby>` can have several pairs of
+ *  the two. `rubyStart: "pair"` on a run starts the next pair in the same `<ruby>`, and `"ruby"` starts
+ *  another `<ruby>` after one with the same reading. `rp` has the two brackets around the reading, for a
+ *  reader that can't show it over the text. */
 export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />", wbr = "<wbr>") {
   const level = (group, depth) => {
     if (depth === order.length) return group.map((r) => (r.br ? br : r.wbr ? wbr : escapeText(r.text))).join("");
@@ -85,18 +91,36 @@ export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />", wbr = 
     for (let i = 0; i < group.length; ) {
       const value = wrapperValue(group[i], kind);
       let j = i + 1;
-      while (j < group.length && wrapperValue(group[j], kind) === value) j++;
+      while (j < group.length && continues(group[j], group[j - 1], kind)) j++;
       const inner = level(group.slice(i, j), depth + 1);
       if (value === undefined) out += inner;
       else if (kind === "a") out += `<a href="${escapeAttr(value)}">${inner}</a>`;
       else if (kind === "time") out += `<time${value === "" ? "" : ` datetime="${escapeAttr(value)}"`}>${inner}</time>`;
-      else if (kind === "ruby") out += `<ruby>${inner}<rt>${escapeText(value)}</rt></ruby>`;
+      else if (kind === "ruby") out += `<ruby>${rubyPairs(group.slice(i, j)).map((pair) => level(pair, depth + 1) + reading(pair[0])).join("")}</ruby>`;
       else out += `${openTag(kind)}${inner}</${tagOf(kind)}>`;
       i = j;
     }
     return out;
   };
   return level(runs, 0);
+}
+
+/** Whether `run` is in the same wrapper as `previous`, the run before it. */
+function continues(run, previous, kind) {
+  if (kind === "ruby" && run.ruby !== undefined && previous.ruby !== undefined && run.rubyStart) return run.rubyStart === "pair";
+  return wrapperValue(run, kind) === wrapperValue(previous, kind);
+}
+
+/** The runs of one `<ruby>`, in a list for each reading. */
+function rubyPairs(runs) {
+  const pairs = [];
+  runs.forEach((run, i) => (i === 0 || run.rubyStart === "pair" ? pairs.push([run]) : pairs.at(-1).push(run)));
+  return pairs;
+}
+
+function reading({ ruby, rp }) {
+  const text = `<rt>${escapeText(ruby)}</rt>`;
+  return rp ? `<rp>${escapeText(rp[0])}</rp>${text}<rp>${escapeText(rp[1])}</rp>` : text;
 }
 
 /** The wrapper nesting order the original content uses, outermost first. Each open-tag stack
@@ -145,14 +169,18 @@ function hasUnrecoverableEntity(s) {
 
 // One honest-markup tag at the start of a string: exactly the tags `serializeRuns` writes —
 // one of `MARKS` (no attributes, but for the direction of `<bdo>`), `<a href="…">` (href
-// only, double-quoted, as `escapeAttr` writes it), `<time>` with a `datetime` or none, `<ruby>` with one
-// `<rt>` at its end, and a `<br>` and a `<wbr>` with no attributes.
+// only, double-quoted, as `escapeAttr` writes it), `<time>` with a `datetime` or none, `<ruby>` with an
+// `<rt>` after each part of its text, and a `<br>` and a `<wbr>` with no attributes.
 const PLAIN_MARKS = MARKS.filter((mark) => !mark.startsWith("bdo-"));
 const OPEN_TAG = new RegExp(`^<(?:(${PLAIN_MARKS.join("|")})|bdo dir="(ltr|rtl)"|a href="([^"<>]*)"|time(?: datetime="([^"<>]+)")?)>`);
 const CLOSE_TAG = new RegExp(`^</(${PLAIN_MARKS.join("|")}|bdo|a|time)>`);
 const BREAK_TAG = /^<(w?br) ?\/?>/;
-const RUBY_OPEN = /^<ruby>(?=(?:(?!<\/?(?:ruby|rt|rp|rb|rtc)\b)[\s\S])+<rt>([^<>]*)<\/rt><\/ruby>)/;
-const RUBY_CLOSE = /^<rt>[^<>]*<\/rt><\/ruby>/;
+// The reading of the text right before it, with brackets on its two sides or none.
+const READING = "(?:<rp>([^<>]*)</rp><rt>([^<>]*)</rt><rp>([^<>]*)</rp>|<rt>([^<>]*)</rt>)";
+const READING_TAGS = new RegExp(`^${READING}`);
+// A `<ruby>` is honest when it is only text and its reading, one or more times. W3C's `<rb>` and `<rtc>`,
+// and two readings for one text, aren't: no run says which text such a reading belongs to.
+const RUBY_ELEMENT = new RegExp(`^<ruby>((?:(?:(?!</?(?:ruby|rt|rp|rb|rtc)\\b)[\\s\\S])+${READING})+)</ruby>`);
 
 /** Parses an element's ORIGINAL inner HTML into runs, or returns `null` when the content holds
  *  anything runs cannot represent (#2361), or an element that isn't in `known`: a child element or
@@ -171,8 +199,8 @@ const RUBY_CLOSE = /^<rt>[^<>]*<\/rt><\/ruby>/;
  *  A `<wbr>` is a run of its own too, `{text: "\u200b", wbr: true}`: a zero-width space, which is the
  *  same thing as a character.
  *
- *  Two `<ruby>` with the same reading, or two `<time>` with the same date, right after each other would
- *  be written back as one, so they give `null`.
+ *  Two `<time>` with the same date right after each other would be written back as one, so they give
+ *  `null`. Of two such `<ruby>`, the second one says so (`rubyStart`).
  *
  *  Returns `{runs, order, br, wbr}`: `order` is the wrapper nesting the content uses (`wrapperOrder`)
  *  and `br` and `wbr` how it writes those, for `serializeRuns` to keep.
@@ -188,13 +216,17 @@ function parseHonestRuns(innerHtml, known = INLINE) {
   const stack = []; // open tags, innermost last: one of `MARKS`, or "a", "time" or "ruby"
   const stacks = []; // every multi-tag stack a run sat under, for `wrapperOrder`
   const values = {}; // the address, the date and the reading of the open ones
+  let readings = []; // those of the open `<ruby>`, from the one for the text right here
+  let rubyStart; // for the next run
+  let runsBefore = 0; // how many there were when the text of this reading started
   const written = {};
-  let ended = null; // the `<time>` or `<ruby>` that ended right here
+  let ended = null; // the `<time>` that ended right here
   let text = "";
   const decoded = (raw) => (hasUnrecoverableEntity(raw) ? raw : unescapeText(raw));
   const push = (run) => {
     const marks = MARKS.filter((m) => stack.includes(m));
-    runs.push({ ...run, marks, ...values });
+    runs.push({ ...run, marks, ...values, ...(rubyStart ? { rubyStart } : {}) });
+    rubyStart = undefined;
     if (stack.length > 1) stacks.push([...stack]);
   };
   const flush = () => {
@@ -205,6 +237,10 @@ function parseHonestRuns(innerHtml, known = INLINE) {
   const open = (kind, field, value) => {
     if (stack.includes(kind) || (kind !== "a" && !known.includes(kind))) return false;
     if (ended?.kind === kind && ended.value === value) return false;
+    if (kind === "ruby" && runs.at(-1)?.ruby === value) {
+      if (!known.includes("ruby-pairs")) return false;
+      rubyStart = "ruby";
+    }
     stack.push(kind);
     if (field) values[field] = value;
     return true;
@@ -213,8 +249,31 @@ function parseHonestRuns(innerHtml, known = INLINE) {
     const kind = stack.pop();
     if (kind === undefined || !isKind(kind)) return false;
     const field = kind === "a" ? "href" : kind;
-    ended = kind === "time" || kind === "ruby" ? { kind, value: values[field] } : null;
+    ended = kind === "time" ? { kind, value: values[field] } : null;
     delete values[field];
+    if (kind === "ruby") delete values.rp;
+    return true;
+  };
+  const openRuby = (content) => {
+    readings = Array.from(content.matchAll(new RegExp(READING, "g")), ([, before, inside, after, alone]) =>
+      alone === undefined ? { ruby: decoded(inside), rp: [decoded(before), decoded(after)] } : { ruby: decoded(alone) });
+    const [{ ruby, rp }] = readings;
+    if ((readings.length > 1 || rp) && !known.includes("ruby-pairs")) return false;
+    runsBefore = runs.length;
+    if (!open("ruby", "ruby", ruby)) return false;
+    if (rp) values.rp = rp;
+    return true;
+  };
+  /** At a reading: the text of the next one starts after it. A reading needs text to go over. */
+  const endReading = () => {
+    if (stack.at(-1) !== "ruby" || runs.length === runsBefore) return false;
+    readings.shift();
+    if (readings.length === 0) return true;
+    runsBefore = runs.length;
+    rubyStart = "pair";
+    values.ruby = readings[0].ruby;
+    delete values.rp;
+    if (readings[0].rp) values.rp = readings[0].rp;
     return true;
   };
   let i = 0;
@@ -244,9 +303,12 @@ function parseHonestRuns(innerHtml, known = INLINE) {
       written[tag] ??= whole;
       push(tag === "br" ? { text: "\n", br: true } : { text: "\u200b", wbr: true });
       ended = null;
-    } else if ((m = RUBY_OPEN.exec(rest))) {
-      if (!open("ruby", "ruby", decoded(m[1]))) return null;
-    } else if ((m = RUBY_CLOSE.exec(rest))) {
+    } else if ((m = RUBY_ELEMENT.exec(rest))) {
+      if (!openRuby(m[1])) return null;
+      m = ["<ruby>"]; // its text can have formats, so that is read as any other
+    } else if ((m = READING_TAGS.exec(rest))) {
+      if (!endReading()) return null;
+    } else if ((m = /^<\/ruby>/.exec(rest))) {
       if (!close((kind) => kind === "ruby")) return null;
     } else {
       return null;
