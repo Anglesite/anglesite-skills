@@ -7,6 +7,9 @@ import { buildTemplateNodeIndex } from "../server/component-node-index.mjs";
 import { fileVersion } from "../server/file-version.mjs";
 import { MARKS, resolveTextRuns } from "../server/text-run-edit.mjs";
 
+const open = (mark: string) => (mark.startsWith("bdo-") ? `<bdo dir="${mark.slice(4)}">` : `<${mark}>`);
+const close = (mark: string) => `</${mark.replace(/-.*/, "")}>`;
+
 let projectRoot: string;
 beforeEach(() => {
   projectRoot = mkdtempSync(join(tmpdir(), "anglesite-text-run-"));
@@ -291,7 +294,16 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     "a <span> with a class": `Price <span class="sale">$5</span>`,
     "an <a> with an attribute besides href": `<a href="/x" target="_blank">Go</a>`,
     "a mark with an attribute": `<strong class="x">Bold</strong>`,
-    "a <b> (not in the honest set)": `<b>Bold</b>`,
+    "a <span> (not in the honest set)": `<span>Plain</span>`,
+    "a <bdo> with no direction": `<bdo>abc</bdo>`,
+    "a <time> with an empty date": `<time datetime="">today</time>`,
+    "a <ruby> with two readings": `<ruby>漢<rt>kan</rt>字<rt>ji</rt></ruby>`,
+    "a <ruby> with parentheses for old browsers": `<ruby>漢字<rp>(</rp><rt>kanji</rt><rp>)</rp></ruby>`,
+    "a <ruby> with a format in its reading": `<ruby>漢字<rt><em>kanji</em></rt></ruby>`,
+    "a <ruby> with no reading": `<ruby>漢字</ruby>`,
+    "a <ruby> with no text": `<ruby><rt>kanji</rt></ruby>`,
+    "two <ruby> with the same reading, which would become one": `<ruby>日<rt>ni</rt></ruby><ruby>二<rt>ni</rt></ruby>`,
+    "two <time> with the same date, which would become one": `<time datetime="2027-01-05">Jan 5</time><time datetime="2027-01-05">5/1</time>`,
     "an abbreviation with its meaning": `<abbr title="HyperText Markup Language">HTML</abbr>`,
     "a tag that starts like a mark": `<summary>Sum</summary>`,
     "a single-quoted href": `<a href='/x'>Go</a>`,
@@ -339,10 +351,13 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     "plain text": `Hello world`,
     "multi-run marks": `Hello <strong>world</strong> and <em>more</em>`,
     "all marks nested canonically": `<strong><em><code>x</code></em></strong>`,
-    "every mark, one after the other": MARKS.map((m) => `<${m}>${m}</${m}>`).join(" "),
-    "every mark, one in the other": MARKS.map((m) => `<${m}>`).join("") + "x" + [...MARKS].reverse().map((m) => `</${m}>`).join(""),
+    "every mark, one after the other": MARKS.map((m) => `${open(m)}${m}${close(m)}`).join(" "),
+    "every mark, one in the other": MARKS.map(open).join("") + "x" + [...MARKS].reverse().map(close).join(""),
     "a link wrapping marks": `<a href="/x?a=1&amp;b=2"><strong>Go</strong></a> now`,
     "entities": `Cafe&nbsp;Bar &mdash; 3 &lt; 4 &amp; done`,
+    "a date": `Open from <time datetime="2027-01-05T09:30">January <strong>5</strong></time>, <time>2027</time>`,
+    "readings": `<ruby>漢字<rt>kan &amp; ji</rt></ruby><ruby><strong>父</strong>母<rt>fubo</rt></ruby>`,
+    "places to break a word": `Donau<wbr>dampf<wbr>schiff`,
     "empty content": ``,
   };
   for (const [what, inner] of Object.entries(editorWritten)) {
@@ -463,7 +478,10 @@ describe("resolveTextRuns keeps the element's layout and markup shape (#2362)", 
     "nested reversed": `<code><em>x</em></code> y`,
     "shared outer mark": `<em>a <strong>b</strong> c</em>`,
     "mark around link": `<em><a href="/x">a</a></em>`,
-    "every mark, in the reverse order": [...MARKS].reverse().map((m) => `<${m}>`).join("") + "x" + MARKS.map((m) => `</${m}>`).join(""),
+    "every mark, in the reverse order": [...MARKS].reverse().map(open).join("") + "x" + MARKS.map(close).join(""),
+    "a reading inside a format": `<em>It says <ruby>漢字<rt>kanji</rt></ruby> here</em>`,
+    "a date around a link": `<time datetime="2027-01-05"><a href="/x">Jan 5</a></time>`,
+    "<wbr> as XML": `Donau<wbr />dampf`,
     "superscript and subscript": `H<sub>2</sub>O is <strong>10 m<sup>2</sup></strong>`,
     "multi-line": `\n    Hello <strong>world</strong>\n  `,
     "entities": `Cafe&nbsp;Bar &mdash; 3 &lt; 4`,

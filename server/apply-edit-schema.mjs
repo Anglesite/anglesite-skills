@@ -137,13 +137,18 @@ export const COMPONENT_OPS = new Set([
   ...COMPONENT_REPLACE_OPS,
 ]);
 
-/** Rich-text runs. A run with `br` is a line break; its `text` is "\n" when the server writes one. */
+/** Rich-text runs. A run with `br` is a line break; its `text` is "\n" when the server writes one. One
+ *  with `wbr` is a `<wbr>`. `time` is the `datetime` of a `<time>`, or "" for none, and `ruby` is the
+ *  reading over the text. */
 const runsSchema = z.array(
   z.object({
     text: z.string(),
     marks: z.array(z.enum(MARKS)).default([]),
     href: z.string().optional(),
+    time: z.string().optional(),
+    ruby: z.string().optional(),
     br: z.boolean().optional(),
+    wbr: z.boolean().optional(),
   }),
 );
 

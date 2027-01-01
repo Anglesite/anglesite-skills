@@ -129,6 +129,17 @@ describe("replaceBlocks", () => {
     expect(await replace(source, [p], nodes)).toBe(page(`<address>H<sub>2</sub>O <strong><kbd>⌘</kbd></strong></address>`));
   });
 
+  it("writes text with a date, a reading, a direction and a place to break", async () => {
+    const source = page(`<p>One</p>`);
+    const [p] = await ids(source, tag("p"));
+    const runs = [
+      { text: "Jan 5", marks: [], time: "2027-01-05" }, { text: ", ", marks: [] }, { text: "漢字", marks: [], ruby: "kanji" },
+      { text: " ", marks: [] }, { text: "abc", marks: ["bdo-rtl"] }, { text: "\u200b", marks: [], wbr: true }, { text: "def", marks: ["b"] },
+    ];
+    expect(await replace(source, [p], [{ kind: "element", tag: "p", runs }])).toBe(
+      page(`<p><time datetime="2027-01-05">Jan 5</time>, <ruby>漢字<rt>kanji</rt></ruby> <bdo dir="rtl">abc</bdo><wbr><b>def</b></p>`));
+  });
+
   it("splits a paragraph in two, and gives back the ids of both", async () => {
     const source = page(`<p id="a" class="lede">Open <strong>daily</strong>. Closed Mondays.</p>\n  <p>Next</p>`);
     const [p] = await ids(source, tag("p"));
