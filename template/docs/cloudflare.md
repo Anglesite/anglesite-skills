@@ -2,14 +2,15 @@
 
 ## Worker project
 
-- Project name: stored in `.site-config` as `CF_PROJECT_NAME` (set during first `/anglesite:deploy`) and mirrored as the `name` field in `wrangler.jsonc`
-- Account: stored in `.site-config` as `CLOUDFLARE_ACCOUNT_ID` (set during first `/anglesite:deploy`). Owners with access to multiple accounts (agencies, freelancers, side projects) see a picker on first deploy. Every later deploy validates the active account against this value and aborts on mismatch rather than silently deploying somewhere unexpected.
-- Deployed via the `@astrojs/cloudflare` adapter as **Cloudflare Workers Static Assets** (Worker entry + `ASSETS` binding)
-- Production deploys: run `npm run deploy` (which runs `astro build && wrangler deploy`)
-- Preview versions: `npx wrangler versions upload` (does not promote to production)
-- Authentication: `npx wrangler login` once per machine, or set `CLOUDFLARE_API_TOKEN` in `.dev.vars` (gitignored)
-- Build output: `dist/client/` (prerendered pages and assets, served via the `ASSETS` binding) and `dist/server/` (the bundled Worker plus the generated `wrangler.json` that `wrangler deploy` reads). Every page is prerendered; `astro.config.ts` builds in `output: "server"` mode only so the adapter keeps the custom Worker entry below
+- Project name: stored in `.site-config` as `CF_PROJECT_NAME` (set during first `/anglesite:deploy`). `worker/site/cloudflare.config.ts` reads it from there
+- Account: stored in `.site-config` as `CLOUDFLARE_ACCOUNT_ID` (set during first `/anglesite:deploy`). Owners with access to multiple accounts (agencies, freelancers, side projects) see a picker on first deploy. Every later deploy goes to this account, and stops when the sign-in has no access to it.
+- Deployed as **Cloudflare Workers Static Assets** (Worker entry + `ASSETS` binding) with Cloudflare's [`cf`](https://developers.cloudflare.com/cf/) command, which is installed in this project
+- Production deploys: run `npm run deploy` (builds the site, scans the build, and publishes it)
+- Review copy: `npm run ai-preview` (does not change the live site)
+- Authentication: `npx cf auth login` once per machine, or set `CLOUDFLARE_API_TOKEN` in the environment
+- Build output: `dist/` (prerendered pages and assets, served via the `ASSETS` binding). Every page is prerendered. `scripts/worker.ts` builds the Worker into `worker/site/.cloudflare/` and publishes it together with `dist/`
 - Requires Node.js 22.23.4 or newer (Astro 7); `npm run ai-setup` upgrades an older Node via fnm
+- Workers: each folder in `worker/` with a `cloudflare.config.ts` is one Worker. `site` is this website; the others are helpers such as the contact form. `npm run ai-worker -- deploy <folder>` publishes a helper, and `npm run ai-worker` lists the other commands
 - Worker entry: `worker/site-entry.js` — thin wrapper that hosts consent / membership / A/B test middleware before delegating to `env.ASSETS.fetch()`
 
 ## Custom domain
@@ -43,17 +44,19 @@ Dashboard: `https://dash.cloudflare.com/?to=/:account/web-analytics`
 
 ## MCP
 
-Cloudflare's MCP tools are not part of this project. They come from the owner's Claude setup — the claude.ai Cloudflare connector, Cloudflare's own plugin, or a server they configured — so they may or may not be present in a given session, and their name prefix differs between installs. Anglesite skills look for each tool by its suffix (for example `kv_namespace_create`) and fall back to `npx wrangler` when it isn't available. No local `.mcp.json` entry is needed.
+Cloudflare's MCP tools are not part of this project. They come from the owner's Claude setup — the claude.ai Cloudflare connector, Cloudflare's own plugin, or a server they configured — so they may or may not be present in a given session, and their name prefix differs between installs. Anglesite skills look for each tool by its suffix (for example `kv_namespace_create`) and fall back to `npm run ai-worker -- cf …` when it isn't available. No local `.mcp.json` entry is needed.
 
 ## Staging previews
 
-Workers don't auto-create per-branch previews. To preview changes before promoting them to production, use `wrangler versions upload` from a feature branch:
+To see changes online before they go live, put a review copy online:
 
 ```sh
-npx wrangler versions upload
+npm run ai-preview
 ```
 
-Wrangler prints a preview URL of the form `https://<hash>-<project>.<account>.workers.dev`. Share that URL for review. When approved, run `npm run deploy` to promote.
+It builds and scans the site, and prints the address of the review copy. Each new review copy replaces the last one at the same address. When approved, run `npm run deploy` to go live.
+
+Anyone who has the address can open it. It uses the same databases and files as the live site, so a test message or post there is real.
 
 Use previews for:
 
@@ -74,13 +77,17 @@ If a deploy breaks something:
 
 This instantly reverts the live site. The broken code is still in git — you'll need to fix it and redeploy.
 
-**Rollback via Wrangler CLI:**
+**Rollback via the command line:** list the last deployments, and find the version that worked:
 
 ```sh
-npx wrangler rollback
+npm run ai-worker -- cf site workers deployments list
 ```
 
-Wrangler picks the previous deployment by default; pass `--version-id <id>` to roll back to a specific one.
+Then make that version live again:
+
+```sh
+npm run ai-worker -- cf site workers deployments create --strategy percentage --versions '[{"version_id":"<version id>","percentage":100}]'
+```
 
 **Rollback via git:**
 If the issue is in a recent commit, use git revert on `draft`, redeploy, then mirror to `main` for backup parity:
@@ -119,7 +126,7 @@ git checkout draft
 
 **When to use which:**
 
-- **Dashboard or `wrangler rollback`** — Immediate fix, site is down or broken, need it fixed in seconds
+- **Dashboard or command line** — Immediate fix, site is down or broken, need it fixed in seconds
 - **Git revert + `npm run deploy`** — The code change caused the issue, you want a clean history
 
 ## Security headers
@@ -134,13 +141,13 @@ Defined in `public/_headers`. Cloudflare Workers Static Assets honors `_headers`
 
 ## Troubleshooting
 
-- **Deploy fails:** Run `npm run build` locally first to surface the error. Common: missing env binding in `wrangler.jsonc`, build error, missing dependency.
-- **`wrangler deploy` says "not authenticated":** Run `npx wrangler login`, or set `CLOUDFLARE_API_TOKEN` in your shell / `.dev.vars`.
+- **Deploy fails:** Run `npm run deploy -- --dry-run` to see the error without publishing. Common: a mistake in `worker/site/cloudflare.config.ts`, build error, missing dependency.
+- **The deploy says "No authentication token found":** Run `npx cf auth login`, or set `CLOUDFLARE_API_TOKEN` in your shell.
 - **Site not updating:** Cloudflare cache. Wait 1–2 minutes or purge cache in dashboard.
 - **DNS not resolving:** Propagation can take up to 48 hours (usually minutes). Check nameserver configuration.
 - **Domain transfer stuck:** Check email for transfer confirmation from previous registrar. Some registrars require manual approval.
 - **SSL not working:** Cloudflare provisions SSL automatically. If it shows "pending", wait 15 minutes. Check that the domain's DNS is proxied (orange cloud icon in Cloudflare DNS settings).
 - **CSP errors in console:** A script or style is loading from an unapproved domain. Check `_headers`.
-- **`wrangler.jsonc` name mismatch:** The `name` field must match `CF_PROJECT_NAME` in `.site-config`. Update both if you rename the project.
-- **Deploy aborts with "active Cloudflare account doesn't match":** The active account on this machine differs from `CLOUDFLARE_ACCOUNT_ID` in `.site-config`. `/anglesite:deploy` will offer to switch back automatically. To change the locked account intentionally, edit `CLOUDFLARE_ACCOUNT_ID` in `.site-config`.
-- **Edge middleware not running:** This site runs on Cloudflare Workers Static Assets — the legacy `functions/_middleware.ts` directory is **not** invoked. Consent geo injection, membership gates, and A/B test variant assignment live in `worker/site-entry.js`. Confirm `wrangler.jsonc` `main` still points to `worker/site-entry.js`, that its `assets` block has a `run_worker_first` list starting with `"/*"` (without it Cloudflare serves built pages directly and the Worker never sees them; the `!` entries keep images, fonts, and other static files from invoking the Worker), and that the relevant bindings/secrets are set (`MEMBERSHIP_SIGNING_KEY` for the gate, `EXPERIMENTS` KV and `ANALYTICS` for A/B tests — `npm run ai-experiment -- check` verifies these, `CONSENT_GEO=true` for geo injection). See `/anglesite:membership`, `/anglesite:experiment`, and `/anglesite:consent`.
+- **A page on Cloudflare shows only Wrangler commands:** This site doesn't use Wrangler. Find the same command in the [Wrangler to `cf` reference](https://developers.cloudflare.com/cf/wrangler/reference/).
+- **Deploy stops because of the Cloudflare account:** The sign-in on this machine has no access to `CLOUDFLARE_ACCOUNT_ID` in `.site-config`. Run `npx cf auth login --force` and sign in with the login of this site. To change the locked account intentionally, edit `CLOUDFLARE_ACCOUNT_ID` in `.site-config`.
+- **Edge middleware not running:** This site runs on Cloudflare Workers Static Assets — the legacy `functions/_middleware.ts` directory is **not** invoked. Consent geo injection, membership gates, and A/B test variant assignment live in `worker/site-entry.js`. Confirm in `worker/site/cloudflare.config.ts` that `entrypoint` still points to `worker/site-entry.js`, that `assets` has a `runWorkerFirst` list starting with `"/*"` (without it Cloudflare serves built pages directly and the Worker never sees them; the `!` entries keep images, fonts, and other static files from invoking the Worker), and that the relevant bindings/secrets are set (`MEMBERSHIP_SIGNING_KEY` for the gate, `EXPERIMENTS` KV and `ANALYTICS` for A/B tests — `npm run ai-experiment -- check` verifies these, `CONSENT_GEO=true` for geo injection). See `/anglesite:membership`, `/anglesite:experiment`, and `/anglesite:consent`.

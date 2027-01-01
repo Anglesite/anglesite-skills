@@ -11,7 +11,7 @@ npm run ai-webmentions -- list
 ```
 
 - The command says that the live site does not have the approval step yet → the site shows every mention. Run `/anglesite:update` if `worker/webmention-inbox.js` has no `status` column, then `/anglesite:deploy`. Open a note or blog post on the live site once, and list again.
-- Wrangler asks for a sign-in → run `npx wrangler login`.
+- The command says that there is no sign-in → run `npx cf auth login`.
 
 If nothing waits, say so and stop.
 

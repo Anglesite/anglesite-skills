@@ -10,7 +10,7 @@ Read every contact and form submission inside Keystatic instead of digging throu
 ## What gets created
 
 - A Cloudflare D1 database (default name `form_submissions`) with a `submissions` table and two indexes
-- D1 binding (`INBOX_DB`) added to `worker/wrangler.toml` and `worker/forms-wrangler.toml`
+- D1 binding (`INBOX_DB`) switched on in `worker/contact/cloudflare.config.ts` and `worker/forms/cloudflare.config.ts`
 - `INBOX_SECRET` set on each Worker and saved locally to `.env.local`
 - `src/content/submissions/*.mdoc` — one file per submission, written by `npm run ai-inbox-fetch`
 - A `submissions` Keystatic collection labelled **Form Submissions**
@@ -19,9 +19,9 @@ Read every contact and form submission inside Keystatic instead of digging throu
 
 | `.site-config` key | Purpose |
 |---|---|
-| `INBOX_DB_ID` | The D1 database ID created by `wrangler d1 create` |
+| `INBOX_DB_ID` | The ID of the D1 database |
 
-Worker secrets (set via `npx wrangler secret put`):
+Worker secrets (set with `npm run ai-worker -- secrets <worker> <file>`):
 
 | Secret | Purpose |
 |---|---|
@@ -81,7 +81,7 @@ Submissions live inside the private Git repo (`/anglesite:backup` pushes to a pr
 
 ## Troubleshooting
 
-- **`fetch-submissions: Worker responded 401`** — `INBOX_SECRET` differs between `.env.local` and the Worker. Re-run `npx wrangler secret put INBOX_SECRET --name <worker>` and update `.env.local` to match.
-- **`fetch-submissions: Worker responded 501`** — the Worker has no `INBOX_DB` binding. Edit `worker/wrangler.toml` (or `forms-wrangler.toml`), uncomment the `[[d1_databases]]` block, fill in `INBOX_DB_ID`, and redeploy.
-- **`D1_ERROR: no such table: submissions`** — apply the schema once: `npx wrangler d1 execute form_submissions --remote --file=worker/schema.sql`. The schema is idempotent so re-running is safe.
+- **`fetch-submissions: Worker responded 401`** — `INBOX_SECRET` differs between `.env.local` and the Worker. Save `INBOX_SECRET` again with `npm run ai-worker -- secrets <worker> <file>` and update `.env.local` to match.
+- **`fetch-submissions: Worker responded 501`** — the Worker has no `INBOX_DB` binding. Edit `worker/contact/cloudflare.config.ts` (or `worker/forms/…`), uncomment the `INBOX_DB` line, fill in `INBOX_DB_ID`, and redeploy.
+- **`D1_ERROR: no such table: submissions`** — apply the schema once: `npm run ai-worker -- sql contact INBOX_DB worker/schema.sql`. The schema is idempotent so re-running is safe.
 - **No new submissions appearing** — confirm the test submission completed Turnstile and reached the Worker (check Cloudflare → Workers → logs). D1 writes are best-effort; check the worker logs for `D1 persist failed`.

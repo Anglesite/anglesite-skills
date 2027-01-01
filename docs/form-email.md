@@ -2,7 +2,7 @@
 
 The contact, forms, and review Workers send mail through a `send_email` binding
 named `EMAIL` ([Cloudflare Email Service](https://developers.cloudflare.com/email-service/)).
-Two things must be true before a message arrives. `wrangler deploy` checks
+Two things must be true before a message arrives. A deploy checks
 neither, so a Worker can deploy cleanly and still deliver nothing.
 
 1. The **recipient** is a verified destination address in the site's Cloudflare
@@ -75,11 +75,11 @@ mail service.
 
 The form shows "Failed to send", and the Worker writes `Email send failed:` with
 a code to its logs. The dashboard link to the logs is in the Worker's
-`wrangler.toml`.
+`cloudflare.config.ts`.
 
 | In the log | Cause | Repair |
 |---|---|---|
-| `no EMAIL binding on this Worker` | The `[[send_email]]` block is missing | Copy it from the plugin's template and redeploy |
+| `no EMAIL binding on this Worker` | The `EMAIL` line is missing from `env` | Copy it from the plugin's template and redeploy |
 | `E_RECIPIENT_PLAN_RESTRICTED`, `E_RECIPIENT_NOT_ALLOWED` | The recipient is not verified | Step 1 |
 | `E_SENDER_DOMAIN_NOT_AVAILABLE`, `E_SENDER_DOMAIN_NOT_CONFIGURED`, `E_SENDER_NOT_VERIFIED` | The domain is not set up for sending | Step 3 |
 | `E_EMAIL_SENDING_NOT_READY` | The domain setup has not finished | Wait, then send again |

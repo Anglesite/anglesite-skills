@@ -1,18 +1,18 @@
 # Setting Worker secrets
 
-`npx wrangler secret put NAME` prompts for the value on stdin. The shell Claude
-runs commands in is not interactive, so neither Claude nor the owner can answer
-that prompt. Set secrets from a file with `wrangler secret bulk` instead.
+The shell Claude runs commands in is not interactive, so neither Claude nor the
+owner can type a value at a prompt. Set secrets from a file instead.
 
-`<config>` below is the Worker's wrangler config (e.g. `worker/wrangler.toml`).
-For the main site Worker (`wrangler.jsonc` at the project root), omit
-`--config <config>` from every command.
+`<worker>` below is the Worker's folder name in `worker/`: `contact`, `forms`,
+`subscribe`, `membership`, `ecommerce`, `review`, or `site` for the website.
 
 1. **Deploy the Worker first.** Secrets attach to an existing Worker:
 
    ```sh
-   npx wrangler deploy --config <config>
+   npm run ai-worker -- deploy <worker>
    ```
+
+   The site Worker is published with `npm run deploy` instead.
 
 2. **Collect the values.** Reuse anything already in `.site-config` or given
    earlier in the conversation. Ask the owner in chat only for what is missing,
@@ -25,20 +25,18 @@ For the main site Worker (`wrangler.jsonc` at the project root), omit
    { "FIRST_SECRET": "value", "SECOND_SECRET": "value" }
    ```
 
-4. **Upload them:**
+4. **Save them:**
 
    ```sh
-   npx wrangler secret bulk worker/.env.secrets.json --config <config>
+   npm run ai-worker -- secrets <worker> worker/.env.secrets.json
    ```
 
-5. **Empty the file** straight away — also when step 4 failed — by overwriting
-   it with `{}` using the Write tool.
+   The command empties the file, also when it fails, and then lists the names of
+   all the Worker's secrets. Check that every name is there before moving on. If
+   it failed, write the file again and retry.
 
-6. **Verify** every name is listed before moving on:
-
-   ```sh
-   npx wrangler secret list --config <config>
-   ```
+To see the names later, run the same command without a file. Cloudflare never
+shows a stored value again.
 
 Never put a secret value in a shell command, a commit, `.site-config`, or a
 message back to the owner. Secrets take effect immediately; no redeploy is

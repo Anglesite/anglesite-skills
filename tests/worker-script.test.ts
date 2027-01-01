@@ -10,6 +10,7 @@ import {
   parseArgs,
   parseCfError,
   parseD1Rows,
+  resolveFileArgs,
   type WorkerConfig,
 } from "../template/scripts/worker.js";
 
@@ -119,6 +120,17 @@ describe("parseArgs", () => {
 
   it("names the site's Workers when the name is wrong", () => {
     expect(() => parseArgs(["deploy", "../x"], workers)).toThrow("This site has: contact, site.");
+  });
+});
+
+describe("resolveFileArgs", () => {
+  it("reads a file's path from the site folder", () => {
+    expect(resolveFileArgs(["kv", "keys", "put", "a", "--file", "b.json"], "/site")).toEqual([
+      "kv", "keys", "put", "a", "--file", resolve("/site", "b.json"),
+    ]);
+    expect(resolveFileArgs(["--file=b.json", "--title", "file"], "/site")).toEqual([
+      `--file=${resolve("/site", "b.json")}`, "--title", "file",
+    ]);
   });
 });
 

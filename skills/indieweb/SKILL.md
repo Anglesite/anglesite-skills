@@ -2,7 +2,7 @@
 name: indieweb
 description: "Deploy self-owned IndieAuth, Webmention, and Micropub endpoints on the site's domain"
 when_to_use: "Use when the owner wants to own their identity and interactions on the open web — sign in with their domain, send, receive, or approve Webmentions, or post via Micropub."
-allowed-tools: Bash(npm run build), Bash(npm run ai-webmentions -- list *), Bash(npm install *), Bash(npm ls *), Bash(npx wrangler *), Bash(openssl *), Bash(gh secret list *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run build), Bash(npm run deploy -- --dry-run), Bash(npx astro check), Bash(npm run ai-webmentions -- list *), Bash(npm install *), Bash(npm ls *), Bash(npm run ai-worker *), Bash(npx cf auth *), Bash(openssl *), Bash(gh secret list *), Bash(node *), Bash(mktemp *), Bash(printf *), Bash(rm *), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -17,7 +17,7 @@ The owner's identity, tokens, and data stay on their own Cloudflare account. No 
 ## Architecture decisions
 
 - [ADR-0020 Active IndieWeb](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0020-active-indieweb.md) — why self-owned endpoints via `@dwk/*` composed into `site-entry.js`
-- [ADR-0003 Cloudflare Workers](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0003-cloudflare-workers-hosting.md) — why Cloudflare (free CDN, Wrangler CLI, at-cost domains)
+- [ADR-0003 Cloudflare Workers](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0003-cloudflare-workers-hosting.md) — why Cloudflare (free CDN, one-command deploys, at-cost domains)
 - [ADR-0011 Owner ownership](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0011-owner-controls-everything.md) — identity must live on the owner's own infrastructure
 
 Platform integration guide: [dwk-workers.md](${CLAUDE_PLUGIN_ROOT}/docs/platforms/dwk-workers.md) — read this before running the skill for binding details, the Micropub publish loop, and the DPoP caveat.
@@ -89,7 +89,7 @@ Record the choices for use in subsequent steps. If the owner selects all three (
 
 ## Step 3 — Provision bindings
 
-Provision the Cloudflare resources each selected endpoint needs. Use the MCP tools when available; fall back to wrangler CLI otherwise.
+Provision the Cloudflare resources each selected endpoint needs. Use the MCP tools when available; fall back to the `cf` command otherwise.
 
 ### 3a — D1 databases
 
@@ -108,13 +108,13 @@ Each endpoint stores data in its own D1 database. Create only the databases for 
 2. Call `d1_databases_list`. For each selected endpoint, if a database with the name from the table above already exists (an earlier run), reuse its `uuid`; otherwise call `d1_database_create` with that name and read the `uuid` from the response.
 3. Save each database ID to `.site-config` using the Write tool (e.g. `INDIEWEB_AUTH_DB_ID=<uuid>`).
 
-**Fallback — wrangler CLI** (use only if the D1 tools are not available):
+**Fallback — the `cf` command** (use only if the D1 tools are not available):
 
 ```sh
-npx wrangler d1 create indieauth
+npm run ai-worker -- cf site d1 create --name indieauth
 ```
 
-Copy the `database_id` from the output. Save to `.site-config` as `INDIEWEB_AUTH_DB_ID=<id>`. Repeat for each selected endpoint's database.
+Copy the `uuid` from the output. Save to `.site-config` as `INDIEWEB_AUTH_DB_ID=<id>`. Repeat for each selected endpoint's database.
 
 ### 3b — R2 bucket (Micropub only)
 
@@ -127,73 +127,46 @@ Call `r2_buckets_list`; if `micropub-media` isn't there yet, call `r2_bucket_cre
 **Fallback:**
 
 ```sh
-npx wrangler r2 bucket create micropub-media
+npm run ai-worker -- cf site r2 buckets create --name micropub-media
 ```
 
 Save to `.site-config` as `INDIEWEB_MEDIA_BUCKET=micropub-media`.
 
 ### 3c — Queue (Webmention only)
 
-If Webmention is selected, create a Queue for async source-link verification. Queues are not available via the MCP tools — use wrangler:
+If Webmention is selected, create a Queue for async source-link verification. Queues are not available via the MCP tools — use the `cf` command:
 
 ```sh
-npx wrangler queues create webmention-queue
+npm run ai-worker -- cf site queues create --queue-name webmention-queue
 ```
 
 Save to `.site-config` as `INDIEWEB_WEBMENTION_QUEUE=webmention-queue`.
 
-## Step 4 — Wire bindings into `wrangler.jsonc`
+## Step 4 — Wire bindings into `worker/site/cloudflare.config.ts`
 
-Read `wrangler.jsonc`. The template ships the `d1_databases`, `r2_buckets`, and `queues` blocks **commented out** — Wrangler rejects an empty `database_id` / `bucket_name` (the build fails) and refuses to deploy a binding to a queue that doesn't exist, so nothing unprovisioned may be active. For each provisioned resource, uncomment its block (remove the leading `// `) and fill in the real value using the Edit tool — do not Write the whole file. Leave unselected endpoints' entries out: delete their lines rather than leaving a `REPLACE_WITH_…` placeholder or an empty string active.
+Read `worker/site/cloudflare.config.ts`. The template ships the D1, R2, and Queue lines **commented out**: a publish fails on a placeholder id, and on a binding to a queue that doesn't exist, so nothing unprovisioned may be active. For each resource that you provisioned, uncomment its line (remove the leading `// `) and fill in the real value using the Edit tool — do not Write the whole file. Leave the lines of endpoints that the owner did not select commented out.
 
-If a block is missing entirely (a site scaffolded before the commented blocks shipped), add it after the `"observability"` block. If an older site still has active entries with an empty `"database_id": ""` or `"bucket_name": ""`, fill in the provisioned ones and delete the rest — an empty value breaks `npm run build`.
+If a line is missing entirely, add it to `env`. All of them together look like this:
 
-For each selected endpoint's D1 database, the `d1_databases` entry looks like:
-
-```jsonc
-"d1_databases": [
-  // ... any existing entries ...
-  {
-    "binding": "AUTH_DB",
-    "database_name": "indieauth",
-    "database_id": "<INDIEWEB_AUTH_DB_ID from .site-config>"
-  }
-]
+```ts
+env: {
+  // ... the entries that are there ...
+  AUTH_DB: bindings.d1({ name: "indieauth", id: "<INDIEWEB_AUTH_DB_ID from .site-config>" }),
+  OWNER_AUTH_DB: bindings.d1({ name: "owner-auth", id: "<INDIEWEB_OWNER_AUTH_DB_ID>" }),
+  MICROPUB_DB: bindings.d1({ name: "micropub", id: "<INDIEWEB_MICROPUB_DB_ID>" }),
+  MEDIA: bindings.r2({ name: "micropub-media" }),
+  WEBMENTION_INBOX: bindings.d1({ name: "webmention", id: "<INDIEWEB_WEBMENTION_DB_ID>" }),
+  WEBMENTION_QUEUE: bindings.queue({ name: "webmention-queue" }),
+},
 ```
 
-If an active `"d1_databases"` array already exists (e.g. from an earlier run of this skill), append to it rather than creating a duplicate key.
+For Webmention, also uncomment the line in `triggers` that makes the Worker read its own queue:
 
-If **any** endpoint is selected, set the `SITE_URL` var to the site's own origin. `@dwk/webmention` needs it as its `baseUrl` at construction (the queue consumer runs off-request, with no request URL to derive an origin from), and `site-entry.js` derives the IndieAuth `baseUrl`, the WebAuthn `origin`/`rpId`, and Micropub's `baseUrl`/`me` from it as well — without it those endpoints throw on the first request. Edit the `"vars"` block in `wrangler.jsonc`:
-
-```jsonc
-"vars": {
-  "SITE_URL": "https://<SITE_DOMAIN from .site-config>"
-}
+```ts
+triggers.queue({ name: "webmention-queue", maxBatchSize: 10, maxRetries: 3 }),
 ```
 
-For the R2 bucket (Micropub):
-
-```jsonc
-"r2_buckets": [
-  {
-    "binding": "MEDIA",
-    "bucket_name": "micropub-media"
-  }
-]
-```
-
-For the Queue (Webmention) — the shipped block, uncommented as-is:
-
-```jsonc
-"queues": {
-  "consumers": [
-    { "queue": "webmention-queue", "max_batch_size": 10, "max_retries": 3 }
-  ],
-  "producers": [
-    { "binding": "WEBMENTION_QUEUE", "queue": "webmention-queue" }
-  ]
-}
-```
+`SITE_URL` needs no edit: the config makes it from `SITE_DOMAIN` in `.site-config`. Confirm that `SITE_DOMAIN` is set. `@dwk/webmention` needs the address as its `baseUrl` (the queue consumer runs off-request, with no request URL to derive an origin from), and `site-entry.js` derives the IndieAuth `baseUrl`, the WebAuthn `origin`/`rpId`, and Micropub's `baseUrl`/`me` from it as well — without it those endpoints throw on the first request.
 
 ## Step 4b — Install the endpoint packages
 
@@ -211,7 +184,7 @@ npm install @dwk/indieauth @dwk/micropub @dwk/webmention @dwk/webauthn microform
 
 ## Step 5 — Store secrets
 
-Every secret in this step goes on the main site Worker. Gather the values from 5a–5c for the selected endpoints, then set them all in one pass by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` — omit `--config` (this is the root `wrangler.jsonc` Worker), and skip that doc's "deploy the Worker first" step: Step 0 already confirmed the site Worker exists, and the new bindings shouldn't go live before Step 7's build check. `wrangler secret put` cannot be used: it prompts for input the shell can't supply.
+Every secret in this step goes on the main site Worker. Gather the values from 5a–5c for the selected endpoints, then set them all in one pass by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` for the `site` Worker. Skip that doc's "deploy the Worker first" step: Step 0 already confirmed the site Worker exists, and the new bindings shouldn't go live before Step 7's build check.
 
 ### 5a — IndieAuth signing key (if IndieAuth or Micropub selected)
 
@@ -225,14 +198,14 @@ Add it to the secrets file as `TOKEN_SIGNING_KEY`.
 
 The binding **must** be named `TOKEN_SIGNING_KEY`: `@dwk/indieauth` signs access tokens with it and `@dwk/micropub` verifies them with the same secret, so both endpoints share this one key. Provision it whenever IndieAuth **or** Micropub is selected (they're a token issuer/consumer pair). The key never appears in source code or `.site-config` — it lives only in Cloudflare's secret store.
 
-> **Upgrading an existing IndieAuth/Micropub site?** Earlier plugin versions stored this secret as `INDIEAUTH_SIGNING_KEY`, but the `@dwk/*` packages read `TOKEN_SIGNING_KEY` — so on the next deploy the endpoints would 500 with *"missing required secret binding `TOKEN_SIGNING_KEY`"* until you re-provision it. If the owner still has the original value, set it as `TOKEN_SIGNING_KEY` the same way (worker-secrets.md) so already-issued tokens stay valid; Cloudflare doesn't show a stored secret's value again, so if it's gone, generate a new key as above — apps the owner signed in to will simply ask them to sign in again. Once `TOKEN_SIGNING_KEY` is confirmed working, delete the old `INDIEAUTH_SIGNING_KEY` secret. Also confirm the `SITE_URL` var is filled in `wrangler.jsonc` (Step 4) — IndieAuth, WebAuthn, and Micropub all derive their origin from it.
+> **Upgrading an existing IndieAuth/Micropub site?** Earlier plugin versions stored this secret as `INDIEAUTH_SIGNING_KEY`, but the `@dwk/*` packages read `TOKEN_SIGNING_KEY` — so on the next deploy the endpoints would 500 with *"missing required secret binding `TOKEN_SIGNING_KEY`"* until you re-provision it. If the owner still has the original value, set it as `TOKEN_SIGNING_KEY` the same way (worker-secrets.md) so already-issued tokens stay valid; Cloudflare doesn't show a stored secret's value again, so if it's gone, generate a new key as above — apps the owner signed in to will simply ask them to sign in again. Once `TOKEN_SIGNING_KEY` is confirmed working, delete the old secret: `npm run ai-worker -- cf site workers secrets delete INDIEAUTH_SIGNING_KEY --force`. Also confirm that `SITE_DOMAIN` is set in `.site-config` (Step 4) — IndieAuth, WebAuthn, and Micropub all derive their origin from it.
 
 ### 5b — Passkey owner authentication (if IndieAuth selected)
 
 IndieAuth signs the owner in to other sites with their domain, so the owner must
 prove they are the owner before a token is minted. Anglesite uses **passkeys**
-(`@dwk/webauthn`, served from the `WEBAUTHN` Durable Object — already declared in
-`wrangler.jsonc`, no resource to create) plus printable backup codes.
+(`@dwk/webauthn`, with its store in the Worker's own Durable Object — already declared in
+`worker/site/cloudflare.config.ts`, no resource to create) plus printable backup codes.
 
 1. **Session + registration secrets.** Generate both and add them to the
    secrets file — the first as `INDIEAUTH_SESSION_KEY`:
@@ -333,13 +306,13 @@ If `OWNER_NAME` is not already set in `.site-config` and Micropub or IndieAuth i
 
 ## Step 7 — Verify
 
-Build the site to confirm everything compiles with the new dependencies and bindings:
+Build the site and the Worker to confirm everything compiles with the new dependencies and bindings. `--dry-run` publishes nothing:
 
 ```sh
-npm run build
+npm run deploy -- --dry-run
 ```
 
-If the build fails, read the error and fix the issue before proceeding. Common causes: missing packages (re-run `npm install`), binding misconfiguration in `wrangler.jsonc` (check syntax — it's JSONC, trailing commas are OK).
+The output lists the Worker's bindings: check that each one from Step 4 is there. If it fails, read the error and fix the issue before proceeding. Common causes: missing packages (re-run `npm install`), a mistake in `worker/site/cloudflare.config.ts` (`npx astro check` names the line).
 
 ## Step 8 — Summary
 
@@ -372,4 +345,4 @@ Suggest next steps:
 - **No cost.** Everything runs within Cloudflare's free tier (Workers, D1, R2, Queues). No third-party service fees.
 - **Privacy.** Webmention data (mentions from other sites) is stored in D1 on the owner's account. Mentions that wait for approval, and hidden ones, are stored too. The owner should mention in their privacy policy that the site receives and stores Webmentions, with the sender's name, a copy of their photo, and text. Micropub posts are committed to the owner's private GitHub repo.
 - **Diagnostics.** If endpoints misbehave, check the Worker logs: `https://dash.cloudflare.com/<account-id>/workers/services/view/<CF_PROJECT_NAME>/production/observability/logs`. Or run `/anglesite:check` which will inspect the IndieWeb endpoint configuration.
-- **Schema management.** The `@dwk/indieauth` / `@dwk/micropub` packages manage their own D1 schemas, which run automatically on first request. Micropub's `posts` table (keyed by post URL) is the package's authoritative store and has no sync-state of its own, so the D1→GitHub bridge (`worker/indieweb-bridge.js`) owns a side `bridge_sync(url, synced_at)` table in the same `MICROPUB_DB` database — created on the bridge's first run — and re-commits a post whenever its `updated_at` advances past the last recorded sync. Webmention is the other exception: the site's rich inbox (`worker/webmention-inbox.js`) owns its `webmentions` table — an extended schema (author name/url/photo, content, permalink, reply/like/repost type, approval status, a copy of the photo) created on first verified mention, replacing the package's default inbox. **Approval:** a new mention is `pending`, and the Worker renders only `approved` ones. An older table gets the columns that it lacks (`status`, `photo_hash`, `photo_type`, `photo_data`) on the first request to a note or blog post after the deploy; mentions that were already public stay public. **Migration:** a site that already ran the earlier minimal Webmention has a 3-column `webmentions` table; `CREATE TABLE IF NOT EXISTS` won't add the new columns, so the first rich UPSERT would fail. Drop the old table once so the rich schema is recreated on the next mention (verified mentions are re-sent/re-verifiable, so nothing is permanently lost): `npx wrangler d1 execute webmention --remote --command "DROP TABLE IF EXISTS webmentions"`.
+- **Schema management.** The `@dwk/indieauth` / `@dwk/micropub` packages manage their own D1 schemas, which run automatically on first request. Micropub's `posts` table (keyed by post URL) is the package's authoritative store and has no sync-state of its own, so the D1→GitHub bridge (`worker/indieweb-bridge.js`) owns a side `bridge_sync(url, synced_at)` table in the same `MICROPUB_DB` database — created on the bridge's first run — and re-commits a post whenever its `updated_at` advances past the last recorded sync. Webmention is the other exception: the site's rich inbox (`worker/webmention-inbox.js`) owns its `webmentions` table — an extended schema (author name/url/photo, content, permalink, reply/like/repost type, approval status, a copy of the photo) created on first verified mention, replacing the package's default inbox. **Approval:** a new mention is `pending`, and the Worker renders only `approved` ones. An older table gets the columns that it lacks (`status`, `photo_hash`, `photo_type`, `photo_data`) on the first request to a note or blog post after the deploy; mentions that were already public stay public. **Migration:** a site that already ran the earlier minimal Webmention has a 3-column `webmentions` table; `CREATE TABLE IF NOT EXISTS` won't add the new columns, so the first rich UPSERT would fail. Drop the old table once so the rich schema is recreated on the next mention (verified mentions are re-sent/re-verifiable, so nothing is permanently lost): `npm run ai-worker -- cf site d1 query <INDIEWEB_WEBMENTION_DB_ID> --sql="DROP TABLE IF EXISTS webmentions"`.

@@ -29,7 +29,7 @@ One test at a time. The AI manages the queue.
 - At least some traffic (experiments need visitors to produce results)
 - To read results: a Cloudflare API token in `.env` with **Account → Analytics Engine → Read** (the same token `/anglesite:stats` uses)
 
-The first time you run a test, the AI switches on two free Cloudflare resources and connects them in `wrangler.jsonc`: a KV namespace (`EXPERIMENTS`) and the Analytics Engine event log (`ANALYTICS`).
+The first time you run a test, the AI switches on two free Cloudflare resources and connects them in `worker/site/cloudflare.config.ts`: a KV namespace (`EXPERIMENTS`) and the Analytics Engine event log (`ANALYTICS`).
 
 ## Where things live
 

@@ -76,7 +76,7 @@ Do not include: customer data, API tokens, or file paths that reveal the owner's
 File issues for:
 
 - Build failures caused by dependency bugs (not user error)
-- Astro, Keystatic, or Wrangler bugs
+- Astro, Keystatic, or Cloudflare `cf` bugs
 - Platform-specific issues (macOS/Linux/Windows differences)
 - Accessibility violations that can't be fixed in the current session
 - Security findings from `/anglesite:check` that need follow-up

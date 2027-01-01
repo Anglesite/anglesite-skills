@@ -57,6 +57,7 @@ function withEnv(env: Record<string, Binding>): ProjectFiles["siteWorker"] {
 describe("parseArgs", () => {
   it("parses each command", () => {
     expect(parseArgs(["check"])).toEqual({ command: "check", id: undefined, flags: {} });
+    expect(parseArgs(["publish"])).toEqual({ command: "publish", id: undefined, flags: {} });
     expect(parseArgs(["verify", "--url", "http://localhost:8787"]).flags.url).toBe(
       "http://localhost:8787",
     );

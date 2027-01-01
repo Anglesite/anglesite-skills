@@ -2,7 +2,7 @@
 name: inbox
 description: "Browse, triage, and export form submissions from Keystatic instead of digging through email"
 when_to_use: "Use when the owner asks to see, sort, answer, or export messages and submissions that came in through site forms."
-allowed-tools: Bash(npm run *), Bash(npx wrangler *), Bash(node -p *), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run *), Bash(npm run ai-worker *), Bash(npx cf auth *), Bash(node -p *), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -41,47 +41,33 @@ Tell the owner: "I'm creating a Cloudflare D1 database to store your form submis
 2. Call `d1_database_create` with `name: "form_submissions"`. Read the `uuid` (database ID) from the response.
 3. Save the database ID to `.site-config` as `INBOX_DB_ID=<uuid>` using the Edit tool.
 
-**Fallback — wrangler CLI** (use only if no `d1_database_create` tool is available):
+**Fallback — the `cf` command** (use only if no `d1_database_create` tool is available):
 
 ```sh
-npx wrangler d1 create form_submissions
+npm run ai-worker -- cf site d1 create --name form_submissions
 ```
 
-Wrangler prints a block like:
+Save the `uuid` value of the output to `.site-config` as `INBOX_DB_ID=<uuid>` using the Edit tool.
 
-```
-✅ Successfully created DB 'form_submissions' in region <REGION>
+## Step 2 — Wire the binding into each worker
 
-[[d1_databases]]
-binding = "INBOX_DB"
-database_name = "form_submissions"
-database_id = "abc123-def4-..."
-```
-
-Copy the `database_id` value. Save it to `.site-config` as `INBOX_DB_ID=abc123-def4-...` using the Edit tool.
-
-## Step 2 — Apply the schema
-
-The schema (one `submissions` table plus two indexes) ships at `worker/schema.sql`. Apply it once to the live database:
-
-```sh
-npx wrangler d1 execute form_submissions --remote --file=worker/schema.sql
-```
-
-If `worker/schema.sql` is missing on an older site, run `/anglesite:update` first to copy it in, then re-run the execute command. The schema uses `CREATE TABLE IF NOT EXISTS` so re-running it is safe.
-
-## Step 3 — Wire the binding into each worker
-
-For every deployed worker (`worker/wrangler.toml` for the contact form, `worker/forms-wrangler.toml` for the forms handler), uncomment the `[[d1_databases]]` block and replace `REPLACE_WITH_D1_DATABASE_ID` with the saved `INBOX_DB_ID`. The binding name must remain `INBOX_DB`. Use the Edit tool — do not Write the whole file.
+For every deployed worker (`worker/contact/cloudflare.config.ts` for the contact form, `worker/forms/cloudflare.config.ts` for the forms handler), uncomment the `INBOX_DB` line in `env` and replace `REPLACE_WITH_D1_DATABASE_ID` with the saved `INBOX_DB_ID`. The binding name must remain `INBOX_DB`. Use the Edit tool — do not Write the whole file.
 
 Example (after edit):
 
-```toml
-[[d1_databases]]
-binding = "INBOX_DB"
-database_name = "form_submissions"
-database_id = "abc123-def4-..."
+```ts
+INBOX_DB: bindings.d1({ name: "form_submissions", id: "abc123-def4-..." }),
 ```
+
+## Step 3 — Apply the schema
+
+The schema (one `submissions` table plus two indexes) ships at `worker/schema.sql`. Apply it once to the live database, through a Worker that you wired in Step 2 (`contact` or `forms`):
+
+```sh
+npm run ai-worker -- sql contact INBOX_DB worker/schema.sql
+```
+
+If `worker/schema.sql` is missing on an older site, run `/anglesite:update` first to copy it in, then run the command again. The schema uses `CREATE TABLE IF NOT EXISTS` so re-running it is safe.
 
 ## Step 4 — Set INBOX_SECRET on every worker and locally
 
@@ -93,7 +79,7 @@ Generate the token:
 node -p "require('node:crypto').randomBytes(32).toString('hex')"
 ```
 
-Set that value as `INBOX_SECRET` on each worker that exists by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` — once with `--config worker/wrangler.toml` (contact form) and once with `--config worker/forms-wrangler.toml` (forms handler). Use the same value for both. `wrangler secret put` cannot be used here: it prompts for input the shell can't supply. Both workers are already deployed (Step 0), so start at "Collect the values".
+Set that value as `INBOX_SECRET` on each worker that exists by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` — once for `contact` (contact form) and once for `forms` (forms handler). Use the same value for both. Both workers are already deployed (Step 0), so start at "Collect the values".
 
 Then save the same value to `.env.local` (gitignored):
 
@@ -108,11 +94,11 @@ If `.env.local` already exists, add the line with the Edit tool; otherwise creat
 Each worker now needs to re-deploy so the D1 binding is picked up. Run only the deploy commands that match what's installed on this site:
 
 ```sh
-npx wrangler deploy --config worker/wrangler.toml
+npm run ai-worker -- deploy contact
 ```
 
 ```sh
-npx wrangler deploy --config worker/forms-wrangler.toml
+npm run ai-worker -- deploy forms
 ```
 
 ## Step 6 — Sync the inbox
@@ -181,4 +167,4 @@ Without `--out`, CSV is printed to stdout so the owner can pipe it into a spread
 - **Email still works.** D1 persistence is best-effort; even if the D1 write fails the worker still emails the owner. The inbox is a complement, not a replacement.
 - **Privacy.** Submission data lives in `src/content/submissions/` and is committed to the owner's private Git repo as part of the standard backup flow. It is *not* rendered on the public site (no Astro page reads from this collection). Keep the repo private.
 - **PII scan.** Submissions contain emails and phone numbers, but the pre-deploy PII scan only walks `dist/` (built HTML) — the submissions never get rendered onto a public page so the scan is unaffected. Confirm by running `npm run predeploy` after a sync.
-- **Schema upgrades.** Re-running `npx wrangler d1 execute form_submissions --remote --file=worker/schema.sql` is idempotent. New indexes added to `worker/schema.sql` in a future template release will apply cleanly during `/anglesite:update`.
+- **Schema upgrades.** Re-running the command in Step 3 is idempotent. New indexes added to `worker/schema.sql` in a future template release will apply cleanly during `/anglesite:update`.

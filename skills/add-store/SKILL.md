@@ -2,7 +2,7 @@
 name: add-store
 description: "Add ecommerce to the site — picks and sets up a provider for physical goods, digital downloads, services, or software"
 when_to_use: "Use when the owner wants to sell products or services online, asks about a shop, cart, checkout, or which ecommerce platform fits their business."
-allowed-tools: Bash(npx wrangler *), Bash(npm run build), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run ai-worker *), Bash(npx cf auth *), Bash(npm run build), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -124,10 +124,10 @@ After the ecommerce sub-skill completes, set up the webhook worker so the site c
 1. **Deploy the webhook worker** (if not already deployed):
 
    ```sh
-   npx wrangler deploy --config worker/wrangler-ecommerce.toml
+   npm run ai-worker -- deploy ecommerce
    ```
 
-   Wrangler prints the Worker URL (e.g., `https://ecommerce-webhooks.ACCOUNT.workers.dev`). Save it to `.site-config` as `ECOMMERCE_WEBHOOK_URL=https://...`.
+   The command prints the Worker URL (e.g., `https://ecommerce-webhooks.ACCOUNT.workers.dev`). Save it to `.site-config` as `ECOMMERCE_WEBHOOK_URL=https://...`.
 
 2. **Register the webhook URL** with the provider. The URL is `<ECOMMERCE_WEBHOOK_URL>/webhook/<provider>`. Guide the owner to their platform's webhook settings, and ask them to share the signing secret the provider shows once the webhook is created:
 
@@ -140,7 +140,7 @@ After the ecommerce sub-skill completes, set up the webhook worker so the site c
    | Lemon Squeezy | https://app.lemonsqueezy.com/settings/webhooks |
    | Paddle | https://vendors.paddle.com/notifications |
 
-3. **Set the webhook secret** for the provider in use — only that one — by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` with `--config worker/wrangler-ecommerce.toml`:
+3. **Set the webhook secret** for the provider in use — only that one — by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` for the `ecommerce` Worker:
 
    | Provider | Secret name |
    |---|---|

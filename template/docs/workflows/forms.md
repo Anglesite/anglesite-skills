@@ -15,7 +15,7 @@ Build any number of forms (RSVP, lead capture, survey, callback request, waitlis
 - `src/content/forms/<slug>.mdoc` — form definition (edit in Keystatic)
 - `/forms/<slug>` — public form page (auto-rendered by `[slug].astro`)
 - `/forms/<slug>/thanks` — confirmation page (used when no `redirectUrl` is set)
-- `worker/forms-worker.js` + `worker/forms-wrangler.toml` — Cloudflare Worker
+- `worker/forms-worker.js` + `worker/forms/cloudflare.config.ts` — Cloudflare Worker
 - `worker/forms.json` — generated form catalog (built before each deploy)
 
 ## Configuration
@@ -25,7 +25,7 @@ Build any number of forms (RSVP, lead capture, survey, callback request, waitlis
 | `FORMS_WORKER_URL` | Deployed forms-handler Worker endpoint |
 | `TURNSTILE_SITE_KEY` | Turnstile widget public key (shared with contact form) |
 
-Worker secrets (set via `npx wrangler secret put`):
+Worker secrets (set with `npm run ai-worker -- secrets forms <file>`):
 
 | Secret | Purpose |
 |---|---|
@@ -64,7 +64,7 @@ Edit the form definition in Keystatic (or directly in `src/content/forms/<slug>.
 
 ```sh
 npm run ai-forms-build
-npx wrangler deploy --config worker/forms-wrangler.toml
+npm run ai-worker -- deploy forms
 ```
 
 The build step regenerates `worker/forms.json` from the latest content; the deploy ships it with the Worker so server-side validation always matches.

@@ -2,7 +2,7 @@
 name: deploy
 description: "Build, security scan, and deploy to Cloudflare Workers"
 when_to_use: "Use when the owner asks to publish, launch, go live, deploy, or push changes to their live website."
-allowed-tools: Bash(npm run build), Bash(npm run deploy *), Bash(npm run preview *), Bash(npm run ai-linkcheck *), Bash(npm run ai-a11y *), Bash(npm run ai-a14y *), Bash(npm run ai-perf *), Bash(npm run ai-webmention-send *), Bash(npm run ai-webmentions -- list *), Bash(npx wrangler *), Bash(grep *), Bash(find dist/ *), Bash(gh *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git checkout *), Bash(git merge *), Bash(git branch *), Bash(kill *), Write, Read, Bash(npm run predeploy *), Bash(npm run ai-seo *), Bash(npm install --save-dev a14y), Bash(npm run ai-csp *)
+allowed-tools: Bash(npm run build), Bash(npm run deploy *), Bash(npm run preview *), Bash(npm run ai-linkcheck *), Bash(npm run ai-a11y *), Bash(npm run ai-a14y *), Bash(npm run ai-perf *), Bash(npm run ai-webmention-send *), Bash(npm run ai-webmentions -- list *), Bash(npm run ai-preview *), Bash(npm run ai-worker *), Bash(npx cf auth *), Bash(npx cf accounts list *), Bash(grep *), Bash(find dist/ *), Bash(gh *), Bash(git add *), Bash(git commit *), Bash(git push *), Bash(git checkout *), Bash(git merge *), Bash(git branch *), Bash(kill *), Write, Read, Bash(npm run predeploy *), Bash(npm run ai-seo *), Bash(npm install --save-dev a14y), Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -10,13 +10,13 @@ metadata:
   internal: true
 ---
 
-Build, scan, and deploy the site to Cloudflare Workers (Static Assets). On first deploy, this also handles Cloudflare account creation, Wrangler authentication, and domain configuration.
+Build, scan, and deploy the site to Cloudflare Workers (Static Assets). On first deploy, this also handles Cloudflare account creation, sign-in, and domain configuration.
 
-The site deploys via Wrangler: `npm run deploy` builds the site (`astro build`) and publishes the resulting Worker + static assets to Cloudflare. The `draft` branch is still pushed to GitHub on every deploy as an off-site backup, but it is no longer the trigger for a preview build — preview deploys use `wrangler versions upload` instead.
+The site deploys with Cloudflare's `cf` command, which is installed in the project: `npm run deploy` builds the site (`astro build`), scans the build, and publishes the site Worker and the files in `dist/` to Cloudflare. The `draft` branch is still pushed to GitHub on every deploy as an off-site backup, but it is no longer the trigger for a preview build — a review copy goes online with `npm run ai-preview` instead.
 
 ## Architecture decisions
 
-- [ADR-0003 Cloudflare Workers](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0003-cloudflare-workers-hosting.md) — why Cloudflare Workers Static Assets (free CDN, Wrangler CLI, at-cost domains; supersedes Pages)
+- [ADR-0003 Cloudflare Workers](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0003-cloudflare-workers-hosting.md) — why Cloudflare Workers Static Assets (free CDN, one-command deploys, at-cost domains; supersedes Pages)
 - [ADR-0007 Pre-deploy scans](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0007-mandatory-pre-deploy-scans.md) — why every deploy is gated by PII, token, script, and Keystatic scans with no override
 - [ADR-0008 No third-party JS](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0008-no-third-party-javascript.md) — why only Cloudflare Analytics is allowed
 - [ADR-0011 Owner ownership](${CLAUDE_PLUGIN_ROOT}/docs/decisions/0011-owner-controls-everything.md) — why the Cloudflare account belongs to the owner
@@ -30,7 +30,7 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 
 ## Interpreting Cloudflare errors
 
-If any `wrangler` command (build, login, versions upload, deploy) returns an error, or if Cloudflare-side behavior surfaces during a deploy step (custom domain not attaching, SSL stuck, account validation mismatch, Workers limit hit), look for a Cloudflare `search_cloudflare_documentation` tool (tools are found by suffix — see `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`) and call it with the error code, error message, or the symptom in plain words (e.g., "wrangler 10021", "Workers script size limit", "custom domain pending SSL"). Read the result before suggesting a fix — Cloudflare's wrangler error catalog and Workers limits change over time, and stale advice wastes the owner's time. If nothing useful comes back, say so to the owner rather than guessing.
+If any Cloudflare command (sign-in, preview, deploy) returns an error, or if Cloudflare-side behavior surfaces during a deploy step (custom domain not attaching, SSL stuck, account validation mismatch, Workers limit hit), look for a Cloudflare `search_cloudflare_documentation` tool (tools are found by suffix — see `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`) and call it with the error code, error message, or the symptom in plain words (e.g., "Workers error 10021", "Workers script size limit", "custom domain pending SSL"). Read the result before suggesting a fix — Cloudflare's error codes and Workers limits change over time, and stale advice wastes the owner's time. If nothing useful comes back, say so to the owner rather than guessing.
 
 This applies anywhere a Cloudflare-side step fails in this skill — not only the auth-error path in Step 7.
 
@@ -100,7 +100,7 @@ Then re-run `npm run predeploy` to confirm it passes.
 
 `/auth`, `/micropub`, `/media`, and `/webmention` are **intentional public routes** served by the site Worker — the scans expect them and never flag them. Two things the scan does enforce on an IndieWeb site:
 
-- **Secrets stay secret.** `TOKEN_SIGNING_KEY` and `GITHUB_TOKEN` must be secret bindings (`npx wrangler secret put …` on the Worker, `gh secret set …` for the Actions workflow) — never literals in source, `worker/`, or the wrangler configs. The token scan blocks the deploy if either appears committed; rotate the leaked value first, then move it to the secret store.
+- **Secrets stay secret.** `TOKEN_SIGNING_KEY` and `GITHUB_TOKEN` must be secrets (of the site Worker, set as in `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md`, `gh secret set …` for the Actions workflow) — never literals in source, `worker/`, or a Worker config. The token scan blocks the deploy if either appears committed; rotate the leaked value first, then move it to the secret store.
 - **DPoP-only is by design.** The Micropub endpoint requires a DPoP proof on every request and binds the token subject to the configured `me` (`INDIEWEB_ME`). Bearer-only Micropub clients — including micropub.rocks' default flow — won't authenticate. That's intentional security posture, not a deploy regression: never "fix" 401s from bearer clients by weakening the endpoint. See `${CLAUDE_PLUGIN_ROOT}/docs/platforms/dwk-workers.md`.
 
 ## Step 2a — SEO audit (critical issues block)
@@ -255,33 +255,33 @@ git commit -m "Preview: YYYY-MM-DD HH:MM"
 git push origin draft
 ```
 
-Tell the owner: "Once we connect Cloudflare in the next step, your preview will be at a link like `draft.YOUR-PROJECT.workers.dev`. Let's set that up now."
+Tell the owner: "Once we connect Cloudflare in the next step, I'll give you a link to your preview. Let's set that up now."
 
 If they choose **go live**, continue to Step 3.
 
 On subsequent deploys, skip this step.
 
-## Step 3 — First deploy: Authenticate Wrangler and publish
+## Step 3 — First deploy: Sign in to Cloudflare and publish
 
 Read `CF_PROJECT_NAME` from `.site-config`. If not set, ask the owner what to name the Cloudflare project (suggest a slugified version of their site name), then add `CF_PROJECT_NAME=project-name` to `.site-config` using the **Write tool** (update the existing file).
 
-Then sync the project name into `wrangler.jsonc` so Wrangler deploys to the right Worker. Read `wrangler.jsonc`, replace the `"name": "..."` line with the chosen `CF_PROJECT_NAME`, and write the file back. The scaffolded default is `"anglesite-site"` and must be replaced before the first deploy.
+`worker/site/cloudflare.config.ts` reads the Worker's name from that line, so there is nothing to edit there. `npm run deploy` stops while `CF_PROJECT_NAME` is missing.
 
-Tell the owner: "Now I'll connect this project to your Cloudflare account. A browser window will open — sign in with the same Cloudflare account you set up in Step 0, then approve Wrangler's access."
+Tell the owner: "Now I'll connect this project to your Cloudflare account. A browser window will open — sign in with the same Cloudflare account you set up in Step 0, then approve the access that Cloudflare's tool asks for."
 
-Authenticate Wrangler (one-time, opens a browser):
+Sign in (one-time, opens a browser). If the site used Wrangler before, this is a new sign-in: `cf` keeps its own.
 
 ```sh
-npx wrangler login
+npx cf auth login
 ```
 
-If the environment can't open a browser (e.g., Claude Cowork without a desktop), fall back to an API token: tell the owner to open `https://dash.cloudflare.com/profile/api-tokens`, click **Create Token**, choose the **Edit Cloudflare Workers** template, and paste the token. Save it as `CLOUDFLARE_API_TOKEN` in their shell or in a `.dev.vars` file (gitignored). Wrangler will pick it up automatically.
+If the environment can't open a browser (e.g., Claude Cowork without a desktop), run `npx cf auth login --no-browser`. It prints a link and a code, and waits: give both to the owner, who can approve the sign-in on any device. If that is not possible either, fall back to an API token: the owner opens `https://dash.cloudflare.com/profile/api-tokens`, clicks **Create Token**, chooses the **Edit Cloudflare Workers** template, and sets it as `CLOUDFLARE_API_TOKEN` in the environment that runs these commands.
 
 ### Pick the right Cloudflare account
 
-Owners who use Cloudflare for both personal and work projects (agencies, freelancers, side projects) often have access to multiple accounts. Don't rely on whatever `wrangler whoami` happens to return — pick the account explicitly so future deploys can't silently land in the wrong place.
+Owners who use Cloudflare for both personal and work projects (agencies, freelancers, side projects) often have access to multiple accounts. Don't rely on whichever account happens to be active — pick the account explicitly so future deploys can't silently land in the wrong place.
 
-Enumerate the accounts the owner can deploy to. Cloudflare MCP tools are named by suffix because the server prefix varies by install — read `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md` once. Call `accounts_list` if it is available; otherwise run `npx wrangler whoami`, which prints each account's name and ID.
+Enumerate the accounts the owner can deploy to. Cloudflare MCP tools are named by suffix because the server prefix varies by install — read `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md` once. Call `accounts_list` if it is available; otherwise run `npx cf accounts list`, which prints each account's `name` and `id`.
 
 - **One account** — use it. No need to ask.
 - **Multiple accounts** — present a numbered picker with each account's name and ID, e.g.:
@@ -294,15 +294,15 @@ Enumerate the accounts the owner can deploy to. Cloudflare MCP tools are named b
 
   Wait for the owner to choose. If a `set_active_account` tool is available, call it with the chosen account ID.
 
-Save the chosen account ID to `.site-config` using the **Write tool** (update the existing file, adding `CLOUDFLARE_ACCOUNT_ID=<id>`). All subsequent deploys validate against this value.
+Save the chosen account ID to `.site-config` using the **Write tool** (update the existing file, adding `CLOUDFLARE_ACCOUNT_ID=<id>`). Every publish goes to this account and no other: the Worker configs read it, and `cf` stops when the sign-in has no access to it.
 
-If the owner chose **preview first** in Step 2.5, upload a preview version (does not promote to production):
+If the owner chose **preview first** in Step 2.5, put a review copy online (it builds and scans first, and does not change the live site):
 
 ```sh
-npx wrangler versions upload
+npm run ai-preview
 ```
 
-Wrangler prints a preview URL of the form `https://<hash>-<project>.<account>.workers.dev`. Share it with the owner and wait for their approval before continuing.
+It prints the address of the review copy. Share it with the owner, and say that anyone who has the address can open it. Wait for their approval before continuing. If Cloudflare refuses a review copy of a site that was never published, show the site on this computer instead: run `npm run preview` in the background and open `http://localhost:8787`.
 
 Once approved (or if they chose **go live**), publish the production version:
 
@@ -310,7 +310,7 @@ Once approved (or if they chose **go live**), publish the production version:
 npm run deploy
 ```
 
-This builds the site, runs the security scan, and publishes with `wrangler deploy` only if the scan passes. The site is live at `CF_PROJECT_NAME.<account>.workers.dev`.
+This builds the site, runs the security scan, and publishes only if the scan passes. The site is live at `CF_PROJECT_NAME.<account>.workers.dev`.
 
 Tell the owner: "Your website is live! Anyone can visit it at `CF_PROJECT_NAME.<your-account>.workers.dev` — and we'll attach your custom domain in the next step."
 
@@ -381,10 +381,10 @@ Skip this step if `CF_WEB_ANALYTICS_TOKEN` is already set in `.site-config`. Rea
 
 ### Validate the active Cloudflare account
 
-Before running `wrangler deploy`, confirm the deploy will land in the account chosen in Step 3. Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config`. If `accounts_list` is available, call it and check which account is currently active. If it is not, run `npx wrangler whoami` and check that the configured ID is among the accounts listed — if it is missing, the owner is signed in to the wrong Cloudflare login: stop and say so.
+Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config`. Run `npx cf accounts list` and check that this ID is in the list.
 
-- **Match** — proceed.
-- **Mismatch** — abort with a clear message. Don't silently re-point the deploy. Tell the owner: "Heads up — your active Cloudflare account is `<active-name>` (`<active-id>`), but this site was set up to deploy to `<configured-name>` (`<configured-id>`). I'll switch the active account back before publishing." Then call `set_active_account` (if available) with the configured ID and continue. If switching fails, stop and surface the error rather than guessing.
+- **In the list** — proceed. Every command of the site's Workers uses this account, whichever one is active elsewhere.
+- **Not in the list** — stop. The owner is signed in with a different Cloudflare login. Tell them: "This site lives in a Cloudflare account that I can't reach with the current sign-in. Please sign in with the login you used for this site." Then run `npx cf auth login --force` and check again. Never change `CLOUDFLARE_ACCOUNT_ID` to make a deploy pass.
 - **`CLOUDFLARE_ACCOUNT_ID` not set** (older sites set up before this check) — list the accounts as in Step 3. If exactly one account is returned, save it to `.site-config` and continue. If multiple, run the picker from Step 3 once, then continue.
 
 Commit all changes on `draft`:
@@ -403,13 +403,13 @@ Push `draft` to GitHub (off-site backup):
 git push origin draft
 ```
 
-Publish to Cloudflare via Wrangler:
+Publish to Cloudflare:
 
 ```sh
 npm run deploy
 ```
 
-This rebuilds the site (`astro build`), scans that build again, and runs `wrangler deploy`, which uploads the Worker and the static assets in `dist/` to Cloudflare. The deploy is atomic — visitors keep seeing the previous version until the new one is fully uploaded.
+This rebuilds the site (`astro build`), scans that build, and uploads the Worker and the files in `dist/` to Cloudflare. The deploy is atomic — visitors keep seeing the previous version until the new one is fully uploaded.
 
 Then mirror the publish to `main` (kept for off-site backup parity, no longer triggers a build):
 
@@ -429,7 +429,7 @@ git push origin main
 git checkout draft
 ```
 
-If `wrangler deploy` fails with an auth error, run `npx wrangler login` to refresh credentials, then retry.
+If the publish fails with a sign-in error, run `npx cf auth login --force` to sign in again, then retry.
 
 If the GitHub push fails (e.g., auth expired), tell the owner: "I couldn't back up to GitHub — let's fix the connection." Run `gh auth login --web` to re-authenticate, then retry.
 
@@ -437,7 +437,7 @@ Tell the owner: "Your changes are live! They'll appear on the site in about a mi
 
 ### Post-deploy summary — where to look if something breaks
 
-Each helper Worker (contact, forms, subscribe, membership, ecommerce, review) ships with `[observability]` enabled, so failed invocations are retained as logs in the Cloudflare dashboard. If a worker was deployed in this run, surface the matching logs URL so the owner has a single click to debug a "the form isn't working" report later.
+Each helper Worker (contact, forms, subscribe, membership, ecommerce, review) ships with `observability` enabled, so failed invocations are retained as logs in the Cloudflare dashboard. If a worker was deployed in this run, surface the matching logs URL so the owner has a single click to debug a "the form isn't working" report later.
 
 Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config` and substitute into:
 
@@ -445,7 +445,7 @@ Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config` and substitute into:
 https://dash.cloudflare.com/<account-id>/workers/services/view/<worker-name>/production/observability/logs
 ```
 
-For each helper Worker that exists in `worker/` (look up the `name = "..."` field), include one line in the summary:
+For each helper Worker that the site uses (its URL is in `.site-config`), include one line in the summary:
 
 - contact form → `contact-form`
 - custom forms → `forms-handler`

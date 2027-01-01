@@ -7,20 +7,20 @@ alignment" check in the main check skill) — only proceed past that gate.
 
 ## Step 1 — Build the expected-worker list
 
-Walk `worker/` for the wrangler config files that ship with this site. Each maps to a deployed Worker name:
+Each folder in `worker/` with a `cloudflare.config.ts` is a Worker. `site` is the website itself. The others map to a deployed Worker name:
 
 | Local config | Deployed Worker name | Skill |
 |---|---|---|
-| `worker/wrangler.toml` | `contact-form` | contact |
-| `worker/forms-wrangler.toml` | `forms-handler` | forms |
-| `worker/subscribe-wrangler.toml` | `newsletter-subscribe` | newsletter |
-| `worker/membership-wrangler.toml` | `anglesite-membership` | membership |
-| `worker/wrangler-ecommerce.toml` | `ecommerce-webhooks` | add-store |
-| `worker/review-wrangler.toml` | `review-form` | testimonials |
+| `worker/contact/cloudflare.config.ts` | `contact-form` | contact |
+| `worker/forms/cloudflare.config.ts` | `forms-handler` | forms |
+| `worker/subscribe/cloudflare.config.ts` | `newsletter-subscribe` | newsletter |
+| `worker/membership/cloudflare.config.ts` | `anglesite-membership` | membership |
+| `worker/ecommerce/cloudflare.config.ts` | `ecommerce-webhooks` | add-store |
+| `worker/review/cloudflare.config.ts` | `review-form` | testimonials |
 
-Read the `name = "..."` field from each `.toml` rather than hard-coding — owners may have renamed a Worker. Skip configs that don't exist locally; the owner hasn't enabled that feature.
+Read `worker.name` from each config rather than hard-coding — owners may have renamed a Worker. Every site has all six folders, so expect only the Workers of features that the owner uses: `.site-config` has the matching `CONTACT_WORKER_URL`, `FORMS_WORKER_URL`, `SUBSCRIBE_WORKER_URL`, `MEMBERSHIP_WORKER_URL`, `ECOMMERCE_WEBHOOK_URL`, or `REVIEW_WORKER_URL`.
 
-For each expected Worker, also note the matching local source file (e.g. `worker/contact-worker.js`, `worker/forms-worker.js`). The source file is what `workers_get_worker_code` will be diffed against.
+For each expected Worker, also note the matching local source file (e.g. `worker/contact-worker.js`, `worker/forms-worker.js`). Step 3 uses its date.
 
 ## Step 2 — Verify deployment
 
@@ -36,16 +36,16 @@ Call `workers_list` once. For each expected Worker, check whether its name is in
 For each Worker that is present, call `workers_get_worker` to read deployment metadata (last-modified timestamp, route bindings). Compare:
 
 1. **Local source mtime vs. deployed `modified_on`** — if the local `.js` file was edited *after* the last deploy, the deployed version is stale. Use `stat` to get the local mtime.
-2. **Deployed source vs. local source** — call `workers_get_worker_code` and compare against the local `.js` file. Treat them as a match if the strings are byte-identical after trimming trailing whitespace; otherwise flag as drifted.
+2. **Deployed code vs. local code** — the build changes the code, so the two are never identical. Build the local Worker with `npm run ai-worker -- deploy <folder> --dry-run` (it publishes nothing), then compare what `workers_get_worker_code` returns with `worker/<folder>/.cloudflare/output/v1/workers/default/bundle/index.js`. Ignore the source map comment and white space at the end. A newer `cf` can also change the output, so report drift only when a line of the Worker's own code is different.
 
 ## Step 4 — Verify Workers Logs (observability)
 
-For every helper Worker config that exists locally, grep the `.toml` file for an `[observability]` block with `enabled = true`. Workers Logs is what lets the owner diagnose a failed contact form / subscribe / webhook *after the fact* — without it, errors only surface during a live `wrangler tail` and then disappear.
+In the config of every expected Worker, look for `observability` with `enabled: true`. Workers Logs is what lets the owner diagnose a failed contact form / subscribe / webhook *after the fact* — without it, errors only show while somebody watches the live log, and then disappear.
 
 | State | Severity | Plain-language framing |
 |---|---|---|
-| `[observability]` block missing or `enabled = false` | Worth fixing soon | "Your [feature] worker isn't keeping logs, so if a submission fails we can't see why. Add `[observability]` with `enabled = true` to `worker/[file].toml` and redeploy." |
-| `[observability]` enabled locally but deployed Worker predates it | Worth fixing soon | "Logs are enabled in your project, but the live worker was deployed before that change. Re-run `/anglesite:deploy` to apply." |
+| `observability` missing or `enabled: false` | Worth fixing soon | "Your [feature] worker isn't keeping logs, so if a submission fails we can't see why. Add `observability: { enabled: true, headSamplingRate: 1 }` to `worker/[name]/cloudflare.config.ts` and redeploy." |
+| `observability` enabled locally but deployed Worker predates it | Worth fixing soon | "Logs are enabled in your project, but the live worker was deployed before that change. Re-run `/anglesite:deploy` to apply." |
 | Enabled and deployed | All good | (include in scorecard, no separate bullet) |
 
 Workers Logs is free on the Workers free plan; there's no reason to leave it off.

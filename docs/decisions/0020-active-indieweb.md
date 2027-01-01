@@ -20,7 +20,7 @@ The [`davidwkeith/workers`](https://github.com/davidwkeith/workers) project publ
 * Identity is HTTPS-rooted at the owner's primary domain — the endpoints must be served from that domain, not a third party or a `*.workers.dev` subdomain
 * Static-site compatibility — Anglesite builds static HTML; the active endpoints must coexist with that, not replace it
 * Cloudflare-native — reuse the existing Worker, bindings, and deploy path (ADR-0003)
-* Non-technical owner — a skill must do the wiring; the owner shouldn't hand-edit `wrangler.toml`
+* Non-technical owner — a skill must do the wiring; the owner shouldn't hand-edit a Worker config
 * No new always-on cost or third-party dependency
 
 ## Considered Options
@@ -47,7 +47,7 @@ Chosen option: **compose the `@dwk/*` endpoint handlers into `site-entry.js`**, 
 > are tracked separately.
 
 1. **Composition:** `site-entry.js` mounts the three factory handlers ahead of `env.ASSETS.fetch()`, each gated on the presence of its Cloudflare binding (`AUTH_DB`, `MICROPUB_DB`, `WEBMENTION_DB`). A site that hasn't enabled the feature serves identically to before.
-2. **Bindings:** D1 for IndieAuth codes/tokens, Micropub posts + DPoP replay, and the Webmention inbox; R2 for the Micropub media endpoint; a Queue for async Webmention verification; secrets for token signing and the bridge's GitHub token. Provisioned MCP-first (`mcp__cloudflare__*`), wrangler fallback.
+2. **Bindings:** D1 for IndieAuth codes/tokens, Micropub posts + DPoP replay, and the Webmention inbox; R2 for the Micropub media endpoint; a Queue for async Webmention verification; secrets for token signing and the bridge's GitHub token. Provisioned MCP-first (`mcp__cloudflare__*`), with the `cf` command as the fallback.
 3. **Discovery:** conditional `<link>` tags (`indieauth-metadata`, `authorization_endpoint`, `token_endpoint`, `micropub`, `webmention`) in `BaseLayout.astro`.
 4. **Micropub → static content:** `@dwk/micropub` storage is D1-only and not pluggable, so created posts are bridged into first-class Keystatic content — a worker bridge materializes new D1 records into `.mdoc` files in a `notes` collection, commits them via the GitHub API, and a **GitHub Actions deploy workflow** rebuilds the static site. A note is queryable instantly (`q=source` reads D1) and publicly visible after the rebuild.
 5. **Webmention display:** received mentions are edge-rendered into target pages with `HTMLRewriter` — no client JS, always current.
@@ -55,7 +55,7 @@ Chosen option: **compose the `@dwk/*` endpoint handlers into `site-entry.js`**, 
 
 > **Update (2026-07-01):** the `@dwk/*` packages are now published (`0.1.0-beta.2`+). The distribution gate in item 6 no longer blocks — the skill's Step 1 import-smoke-test (see `skills/indieweb/SKILL.md`) now runs against a live, loadable package set rather than stopping at "not yet published."
 
-> **Update (2026-12-27):** item 5 shows a mention only after the owner approves it. Anyone can send a webmention, and link verification proves only that the source page links to the target, not that the owner wants its text on the site. The approval `status` lives in the site's own `webmentions` table; the owner decides through `npm run ai-webmentions` (Wrangler, on the owner's Cloudflare sign-in), so the Worker gets no new endpoint or secret. An approval covers the values that were listed: a source that changes them goes back to `pending`.
+> **Update (2026-12-27):** item 5 shows a mention only after the owner approves it. Anyone can send a webmention, and link verification proves only that the source page links to the target, not that the owner wants its text on the site. The approval `status` lives in the site's own `webmentions` table; the owner decides through `npm run ai-webmentions` (on the owner's Cloudflare sign-in), so the Worker gets no new endpoint or secret. An approval covers the values that were listed: a source that changes them goes back to `pending`.
 >
 > **Update (2026-12-28):** the site copies the author's photo and serves the copy (`worker/webmention-photo.js`). The site's `img-src 'self'` blocked photos on other hosts. Opening `img-src` to every host would show each visitor to servers that strangers choose, and let a sender swap an approved picture. A proxy at view time would keep the second problem. The copy is made once, when the mention is verified, and stored in the `webmentions` row in D1, so the feature needs no R2 bucket or other binding. The limits: 256 KB, raster formats only (type from the file's first bytes, never SVG), and no copies while 200 mentions with photos wait. Only the photo of an `approved` mention is served.
 
@@ -81,7 +81,7 @@ The endpoints are set up by the `/anglesite:indieweb` skill. Per-standard confor
 * Good, because the endpoints are served from the identity-rooting primary domain
 * Good, because it extends the existing composition-root pattern
 * Good, because a single deploy ships the site and its endpoints together
-* Neutral, because Wrangler's bundler must pull the `@dwk/*` npm deps into the Worker (it does this automatically)
+* Neutral, because the Worker's bundler must pull the `@dwk/*` npm deps into the Worker (it does this automatically)
 
 ### Separate Worker + Cloudflare routes
 

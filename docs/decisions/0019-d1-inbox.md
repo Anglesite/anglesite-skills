@@ -62,7 +62,7 @@ CREATE INDEX IF NOT EXISTS idx_status_date  ON submissions(status,    submitted_
 
 ### Architecture
 
-1. The `/anglesite:inbox` skill provisions one D1 database (default name `form_submissions`) and applies `worker/schema.sql` once via `npx wrangler d1 execute --file=worker/schema.sql --remote`.
+1. The `/anglesite:inbox` skill provisions one D1 database (default name `form_submissions`) and applies `worker/schema.sql` once with `npm run ai-worker -- sql`.
 2. Both the contact-form Worker and the forms-handler Worker bind the same database as `INBOX_DB`. The binding is optional — if it is absent, `persistSubmission` is a silent no-op and the Worker still emails the owner. The inbox is never a precondition for the form working.
 3. The `GET /inbox` endpoint (gated by `INBOX_SECRET`) selects from `submissions` with optional `slug` and `status` query parameters and returns the same JSON shape the local sync script already consumes. The local file format under `src/content/submissions/` is unchanged, so existing Keystatic schema and CSV export logic carry over untouched.
 

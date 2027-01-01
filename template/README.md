@@ -43,7 +43,7 @@ The site uses vanilla CSS with custom properties defined in `src/styles/global.c
 
 ## Deployment
 
-The site deploys to Cloudflare Workers (Static Assets) via `wrangler deploy`, run by `/anglesite:deploy` from the `main` branch. DNS records are managed through the Cloudflare dashboard or `/anglesite:domain`.
+The site deploys to Cloudflare Workers (Static Assets) with `npm run deploy`, run by `/anglesite:deploy` from the `main` branch. DNS records are managed through the Cloudflare dashboard or `/anglesite:domain`.
 
 ## More information
 

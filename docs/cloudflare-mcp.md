@@ -15,7 +15,7 @@ stable, so skills name tools by suffix alone — for example `kv_namespace_creat
    `__<tool>` (e.g. `…__kv_namespace_create`) and comes from a Cloudflare server.
 2. **Found** — call it by the full name exactly as listed.
 3. **Not found** — use the fallback the skill gives for that step (usually an
-   `npx wrangler …` command). Never guess a server prefix or call a name that is
+   `npm run ai-worker -- cf …` command). Never guess a server prefix or call a name that is
    not in the session's tool list.
 
 A Cloudflare server that offers only general `search` / `execute` tools does not
@@ -31,7 +31,7 @@ Owners often have more than one Cloudflare account. The site's account is
 `CLOUDFLARE_ACCOUNT_ID` in `.site-config` (saved by `/anglesite:deploy`).
 
 - **To list accounts:** call `accounts_list` if it is available. Otherwise run
-  `npx wrangler whoami`, which prints each account's name and id.
+  `npx cf accounts list`, which prints each account's `name` and `id`.
 - **To act on the site's account:** if `set_active_account` is available, call it
   once with `CLOUDFLARE_ACCOUNT_ID` before other Cloudflare tools. If it is not,
   pass `account_id: <CLOUDFLARE_ACCOUNT_ID>` on every Cloudflare tool call that
@@ -40,3 +40,20 @@ Owners often have more than one Cloudflare account. The site's account is
   ask the owner which account to use and save their answer.
 
 Never create a resource without knowing which account it will land in.
+- **The `cf` fallback** uses the site's account by itself. `npm run ai-worker --
+  cf <worker> <command>` runs [`cf`](https://developers.cloudflare.com/cf/) in
+  that Worker's folder, where the config names the account. Plain `npx cf` in
+  the site folder does not know it.
+
+## Finding a `cf` command
+
+Cloudflare's own pages often show only Wrangler commands. Sites made with
+Anglesite don't have Wrangler. Find the `cf` command in the
+[Wrangler to `cf` reference](https://developers.cloudflare.com/cf/wrangler/reference/),
+or search for it with a plain description of the task:
+
+```sh
+npx cf cli search "create a KV namespace"
+```
+
+Add `--dry-run` to see the request without sending it.

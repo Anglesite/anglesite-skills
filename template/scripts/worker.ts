@@ -108,6 +108,18 @@ export function buildSecretsBody(values: unknown): string {
   });
 }
 
+/**
+ * `cf` runs in the Worker's folder, but the person who types the command is in
+ * the site folder: make the path after `--file` mean what it says there.
+ */
+export function resolveFileArgs(args: string[], siteDir = process.cwd()): string[] {
+  return args.map((arg, i) => {
+    if (args[i - 1] === "--file") return resolve(siteDir, arg);
+    if (arg.startsWith("--file=")) return `--file=${resolve(siteDir, arg.slice("--file=".length))}`;
+    return arg;
+  });
+}
+
 /** The message in what `cf` printed when a command failed. */
 export function parseCfError(stderr: string): string {
   for (const line of stderr.split("\n")) {
@@ -314,7 +326,7 @@ async function main(): Promise<number> {
         console.log(`Ran ${args.file} in ${args.binding}${args.local ? " on this computer" : ""}.`);
         return 0;
       case "cf":
-        return (await runCf(args.worker, args.args)).code;
+        return (await runCf(args.worker, resolveFileArgs(args.args))).code;
     }
   } catch (error) {
     console.error((error as Error).message);

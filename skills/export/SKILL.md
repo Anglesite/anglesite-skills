@@ -125,11 +125,11 @@ If INCLUDE_SOURCE is `true`, copy the project sources so the owner can keep
 building. Skip build artefacts, dependencies, and local-only files:
 
 ```sh
-node -e "const fs=require('fs'),path=require('path');const skip=new Set(['node_modules','dist','.astro','.cache','.wrangler','export','.env','.DS_Store','.git']);const keep=(p)=>{const b=path.basename(p);return skip.has(b)===false&&b.startsWith('.env.')===false};for(const e of fs.readdirSync('.')){if(keep(e))fs.cpSync(e,path.join(process.argv[1],e),{recursive:true,filter:keep})}" EXPORT_DIR/source
+node -e "const fs=require('fs'),path=require('path');const skip=new Set(['node_modules','dist','.astro','.cache','.cloudflare','.wrangler','export','.env','.DS_Store','.git']);const keep=(p)=>{const b=path.basename(p);return skip.has(b)===false&&b.startsWith('.env.')===false};for(const e of fs.readdirSync('.')){if(keep(e))fs.cpSync(e,path.join(process.argv[1],e),{recursive:true,filter:keep})}" EXPORT_DIR/source
 ```
 
 It copies everything in the project except `node_modules`, `dist`, `.astro`,
-`.cache`, `.wrangler`, `export`, `.env`, `.env.*`, `.DS_Store`, and `.git`.
+`.cache`, `.cloudflare`, `.wrangler`, `export`, `.env`, `.env.*`, `.DS_Store`, and `.git`.
 
 This produces a clean Astro + Keystatic project that builds with `npm install
 && npm run build` on any machine. It still has `.site-config` so future

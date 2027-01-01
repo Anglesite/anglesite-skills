@@ -1,21 +1,21 @@
 # Deploy Workflow
 
-Build, scan, and deploy the site to Cloudflare Workers (Static Assets) via `wrangler deploy`.
+Build, scan, and deploy the site to Cloudflare Workers (Static Assets) with `npm run deploy`.
 
 ## Prerequisites
 
 - Cloudflare account (free at <https://dash.cloudflare.com/sign-up>)
-- Wrangler authenticated (`npx wrangler login` — one-time)
-- `CF_PROJECT_NAME` set in `.site-config` and matching `name` in `wrangler.jsonc`
+- Signed in to Cloudflare (`npx cf auth login` — one-time)
+- `CF_PROJECT_NAME` set in `.site-config`
 - `CLOUDFLARE_ACCOUNT_ID` set in `.site-config`
 - `GITHUB_REPO` set in `.site-config` (for off-site backup, optional but recommended)
 
 ## How it works
 
-The site deploys directly from the owner's machine via `wrangler deploy`. There is no Cloudflare Git integration — pushing to GitHub is purely an off-site backup.
+The site deploys directly from the owner's machine with Cloudflare's [`cf`](https://developers.cloudflare.com/cf/) command. There is no Cloudflare Git integration — pushing to GitHub is purely an off-site backup.
 
-- **Production deploy** — `wrangler deploy` (wrapped by `npm run deploy`) publishes the current `dist/` to the live URL.
-- **Preview deploy** — `npx wrangler versions upload` publishes a non-production version with its own preview URL (`https://<hash>-<project>.<account>.workers.dev`).
+- **Production deploy** — `npm run deploy` builds the site, scans the build, and publishes `dist/` to the live URL.
+- **Review copy** — `npm run ai-preview` puts the same build at an address of its own. The live site does not change.
 
 Branch convention:
 
@@ -157,17 +157,17 @@ npm run ai-perf -- --report perf-report.md
 
 ### 3. First-time setup
 
-If this is the first deploy, authenticate Wrangler against the owner's Cloudflare account:
+If this is the first deploy, sign in to the owner's Cloudflare account:
 
 ```sh
-npx wrangler login
+npx cf auth login
 ```
 
-A browser opens — the owner signs in with their Cloudflare account and approves Wrangler's access. If the environment can't open a browser (e.g., Claude Cowork without a desktop), fall back to an API token from <https://dash.cloudflare.com/profile/api-tokens> (Edit Cloudflare Workers template), saved as `CLOUDFLARE_API_TOKEN` in the shell or `.dev.vars`.
+A browser opens — the owner signs in with their Cloudflare account and approves the access. If the environment can't open a browser (e.g., Claude Cowork without a desktop), run `npx cf auth login --no-browser` and open the link that it prints on another device, or use an API token from <https://dash.cloudflare.com/profile/api-tokens> (Edit Cloudflare Workers template), set as `CLOUDFLARE_API_TOKEN` in the shell.
 
-Make sure `CF_PROJECT_NAME` in `.site-config` matches the `name` field in `wrangler.jsonc` — the deploy publishes to that Worker name. The default scaffolded value (`anglesite-site`) must be replaced before the first deploy.
+Make sure `CF_PROJECT_NAME` is set in `.site-config` — the deploy publishes to that Worker name, and stops without it.
 
-Save `CLOUDFLARE_ACCOUNT_ID` to `.site-config` so subsequent deploys validate against the right account.
+Save `CLOUDFLARE_ACCOUNT_ID` to `.site-config` so every deploy goes to the right account.
 
 ### 4. Deploy
 
@@ -177,15 +177,15 @@ Build, scan, and publish in one shot:
 npm run deploy
 ```
 
-(`npm run deploy` builds the site, runs the security scan on that build, and then runs `wrangler deploy`.)
+(`npm run deploy` builds the site, runs the security scan on that build, and then publishes it.)
 
-To upload a preview version without promoting it to production:
+To put a review copy online without changing the live site:
 
 ```sh
-npx wrangler versions upload
+npm run ai-preview
 ```
 
-Wrangler prints a preview URL of the form `https://<hash>-<project>.<account>.workers.dev`.
+It prints the address. Anyone who has the address can open it.
 
 Then back up to GitHub on `draft` and mirror the deploy onto `main`:
 
@@ -236,7 +236,7 @@ Save `SITE_DOMAIN` to `.site-config`.
 ### 6. After deploy
 
 - Check analytics: <https://dash.cloudflare.com> → Web Analytics
-- Preview versions are at the URL printed by `wrangler versions upload`
+- A review copy is at the address that `npm run ai-preview` printed
 - Production is at `CF_PROJECT_NAME.<account>.workers.dev` (or the custom domain, once attached)
 
 ## Merge conflicts

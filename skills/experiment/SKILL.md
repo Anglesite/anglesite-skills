@@ -3,7 +3,7 @@ name: experiment
 description: "Propose, run, and analyze A/B tests to improve conversions"
 when_to_use: "Use when the owner wants to test which headline, button, or layout performs better, or asks about A/B testing or improving conversions."
 user-invocable: false
-allowed-tools: Bash(npm run build), Bash(npm run ai-experiment *), Bash(npm run ai-cf -- status), Bash(npx wrangler kv *), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run build), Bash(npm run ai-experiment *), Bash(npm run ai-cf -- status), Bash(npm run ai-worker *), Bash(npx cf auth *), Write, Read, Edit, Glob
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -64,23 +64,19 @@ Preferred — Cloudflare MCP (no copy-paste):
 2. Call `kv_namespaces_list`. If a namespace titled `EXPERIMENTS` already exists, reuse its `id`.
 3. Otherwise call `kv_namespace_create` with `title: "EXPERIMENTS"` and read the `id` from the response.
 
-Fallback — wrangler CLI (use only if no `kv_namespace_create` tool is available):
+Fallback — the `cf` command (use only if no `kv_namespace_create` tool is available):
 
 ```sh
-npx wrangler kv namespace create EXPERIMENTS
+npm run ai-worker -- cf site kv namespaces create --title EXPERIMENTS
 ```
 
 The output prints the namespace `id`.
 
-**2. Bind both resources in `wrangler.jsonc`** with the Edit tool. The template ships the two blocks commented out — uncomment them and replace `REPLACE_WITH_EXPERIMENTS_KV_ID` with the id. If the blocks aren't there, add them at the top level:
+**2. Bind both resources in `worker/site/cloudflare.config.ts`** with the Edit tool. The template ships the two lines commented out in `env` — uncomment them and replace `REPLACE_WITH_EXPERIMENTS_KV_ID` with the id. If the lines aren't there, add them to `env`:
 
-```jsonc
-"kv_namespaces": [
-  { "binding": "EXPERIMENTS", "id": "<id from step 1>" }
-],
-"analytics_engine_datasets": [
-  { "binding": "ANALYTICS", "dataset": "anglesite_events" }
-],
+```ts
+EXPERIMENTS: bindings.kv({ id: "<id from step 1>" }),
+ANALYTICS: bindings.analyticsEngineDataset({ name: "anglesite_events" }),
 ```
 
 The Analytics Engine dataset needs no creating — Cloudflare makes it on the first write.
@@ -195,7 +191,7 @@ Pick a short id for the test (lowercase letters, digits, hyphens — e.g. `homep
 7. **Publish the config** to the live site — only after the deploy, so the variant page exists before anyone is sent to it:
 
    ```sh
-   npx wrangler kv key put active-experiments --path experiments.json --binding EXPERIMENTS --remote
+   npm run ai-experiment -- publish
    ```
 
 8. **Verify it is live.** This requests the page as new visitors until it has been handed every version (the Worker doesn't count these as impressions). The config can take up to a minute to reach the edge — if the first run says `NOT LIVE`, wait a minute and run it once more:
@@ -249,7 +245,7 @@ Act when the verdict names a winner (95% confidence), or when the owner decides.
 2. **Stop the test on the live site** right away, so every visitor gets the original again while you clean up:
 
    ```sh
-   npx wrangler kv key put active-experiments --path experiments.json --binding EXPERIMENTS --remote
+   npm run ai-experiment -- publish
    ```
 
 3. **Update the page.**

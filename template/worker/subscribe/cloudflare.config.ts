@@ -2,8 +2,10 @@
 // Published by /anglesite:newsletter with: npm run ai-worker -- deploy subscribe
 //
 // Secrets, set with: npm run ai-worker -- secrets subscribe <file>
-//   BUTTONDOWN_API_KEY
-//   MAILCHIMP_LIST_ID
+//   NEWSLETTER_API_KEY
+//   NEWSLETTER_PLATFORM     — "buttondown" | "mailchimp"
+//   MAILCHIMP_LIST_ID       — required for mailchimp
+//   SITE_DOMAIN             — site domain for CORS validation
 
 import { bindings, defineConfig } from "cf/config";
 import { siteConfig } from "../site-config.ts";
