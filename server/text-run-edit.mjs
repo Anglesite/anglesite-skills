@@ -1,6 +1,6 @@
 // `editText` — rich-text run editing for .astro template elements (WYSIWYG in-canvas text
-// editing). Replaces an element's inner content with re-serialized "honest" inline HTML:
-// strong/em/code/a href. The element's own line layout and the content's mark nesting order
+// editing). Replaces an element's inner content with re-serialized "honest" inline HTML: the text
+// elements in `MARKS`, such as strong and sub, and a href. The element's own line layout and the content's mark nesting order
 // are kept, so writing back the runs a page holds is byte-identical (#2362). Deliberately does NOT touch Markdoc/markdown content-collection body text
 // (src/content/**/*.mdoc) — no markdown AST parser exists in this sidecar (no remark/mdast/
 // micromark dependency), and adding one is a separate, dependency-approval-gated slice.
@@ -36,12 +36,17 @@ function escapeText(s) {
   return String(s).replace(special, (m) => TEXT_ESCAPES[m] ?? m);
 }
 
-const MARK_TAGS = { strong: "strong", em: "em", code: "code" };
+/** The marks a run can have: each is the name of an HTML text element with no attributes. They are in
+ *  the default nesting order, outermost first. `b`, `i` and `span` aren't here, so a text with one
+ *  stays as it is in the file. */
+export const MARKS = [
+  "ins", "del", "strong", "em", "u", "s", "mark", "small", "q", "cite", "dfn", "abbr", "code", "kbd", "samp", "var", "sup", "sub",
+];
 
-/** Default wrapper nesting, outermost first: a link wraps strong, which wraps em, which wraps
- *  code. `serializeRuns` follows the ORIGINAL content's order instead when it shows one (see
+/** Default wrapper nesting, outermost first: a link wraps the marks, in their order.
+ *  `serializeRuns` follows the ORIGINAL content's order instead when it shows one (see
  *  `wrapperOrder`), so an edit doesn't re-nest `<em><strong>` as `<strong><em>` (#2362). */
-const DEFAULT_ORDER = ["a", "strong", "em", "code"];
+const DEFAULT_ORDER = ["a", ...MARKS];
 
 /** A run's value for one wrapper kind: its href for "a", whether it has the mark otherwise. */
 function wrapperValue(run, kind) {
@@ -49,7 +54,7 @@ function wrapperValue(run, kind) {
   return (run.marks ?? []).includes(kind) ? true : undefined;
 }
 
-/** Serializes runs into the small honest inline set the spec allows (§4): strong, em, code,
+/** Serializes runs into the small honest inline set the spec allows (§4): `MARKS` and
  *  link. Wrappers nest in `order` (outermost first, default `DEFAULT_ORDER`), and consecutive
  *  runs that share an outer wrapper share ONE element (`<strong>a <em>b</em></strong>`, not
  *  `<strong>a </strong><strong><em>b</em></strong>`), so re-serializing parsed content gives
@@ -68,7 +73,7 @@ export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />") {
       const inner = level(group.slice(i, j), depth + 1);
       if (value === undefined) out += inner;
       else if (kind === "a") out += `<a href="${escapeAttr(value)}">${inner}</a>`;
-      else out += `<${MARK_TAGS[kind]}>${inner}</${MARK_TAGS[kind]}>`;
+      else out += `<${kind}>${inner}</${kind}>`;
       i = j;
     }
     return out;
@@ -77,27 +82,19 @@ export function serializeRuns(runs, order = DEFAULT_ORDER, br = "<br />") {
 }
 
 /** The wrapper nesting order the original content uses, outermost first. Each open-tag stack
- *  seen while parsing (`stacks`, outermost first) says "x wraps y" for each pair in it. Picks
- *  the first order, in DEFAULT_ORDER-closest enumeration, that agrees with every such pair;
- *  falls back to DEFAULT_ORDER when the content disagrees with itself. */
+ *  seen while parsing (`stacks`, outermost first) says "x wraps y" for each pair in it. The order
+ *  agrees with every such pair, and is otherwise as near to DEFAULT_ORDER as it can be. It is
+ *  DEFAULT_ORDER when the content disagrees with itself. */
 function wrapperOrder(stacks) {
-  const before = new Set();
-  for (const stack of stacks) {
-    for (let i = 0; i < stack.length; i++) {
-      for (let j = i + 1; j < stack.length; j++) before.add(`${stack[i]}>${stack[j]}`);
-    }
+  const outerOf = new Map(DEFAULT_ORDER.map((kind) => [kind, new Set()]));
+  for (const stack of stacks) stack.forEach((kind, i) => stack.slice(0, i).forEach((outer) => outerOf.get(kind).add(outer)));
+  const order = [];
+  while (order.length < DEFAULT_ORDER.length) {
+    const next = DEFAULT_ORDER.find((kind) => !order.includes(kind) && [...outerOf.get(kind)].every((outer) => order.includes(outer)));
+    if (!next) return DEFAULT_ORDER;
+    order.push(next);
   }
-  if (before.size === 0) return DEFAULT_ORDER;
-  const permutations = (items) =>
-    items.length <= 1 ? [items] : items.flatMap((x, i) => permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [x, ...rest]));
-  for (const order of permutations(DEFAULT_ORDER)) {
-    const ok = [...before].every((pair) => {
-      const [x, y] = pair.split(">");
-      return order.indexOf(x) < order.indexOf(y);
-    });
-    if (ok) return order;
-  }
-  return DEFAULT_ORDER;
+  return order;
 }
 
 function unescapeText(s) {
@@ -129,10 +126,9 @@ function hasUnrecoverableEntity(s) {
 }
 
 // One honest-markup tag at the start of a string: exactly the tags `serializeRuns` writes —
-// `<strong>`/`<em>`/`<code>` (open or close, no attributes) and `<a href="…">` / `</a>` (href
+// one of `MARKS` (open or close, no attributes) and `<a href="…">` / `</a>` (href
 // only, double-quoted, as `escapeAttr` writes it), and a `<br>` with no attributes.
-const HONEST_TAG = /^(?:<(\/?)(strong|em|code)>|<a href="([^"<>]*)">|(<\/a>)|(<br ?\/?>))/;
-const MARK_ORDER = ["strong", "em", "code"];
+const HONEST_TAG = new RegExp(`^(?:<(\\/?)(${MARKS.join("|")})>|<a href="([^"<>]*)">|(<\\/a>)|(<br ?\\/?>))`);
 
 /** Parses an element's ORIGINAL inner HTML into runs, or returns `null` when the content holds
  *  anything runs cannot represent (#2361): a child element or component other than the honest
@@ -142,7 +138,7 @@ const MARK_ORDER = ["strong", "em", "code"];
  *
  *  For content that parses, the runs carry every mark and href, so the inverse is exact (multi-run
  *  content included). Re-serializing them can still differ from the original bytes only in
- *  canonical form — mark nesting order (`serializeRuns` always nests strong > em > code), a bare
+ *  canonical form — mark nesting order (`wrapperOrder`), a bare
  *  `&`/`>` written as an entity, all line breaks in the form of the first — never in content.
  *
  *  A line break is a run of its own, `{text: "\n", br: true}`. Its text is a line break too, so a
@@ -159,13 +155,13 @@ function parseHonestRuns(innerHtml) {
   // In Astro template text, `{` always opens an expression (and `}` closes one).
   if (/[{}]/.test(innerHtml)) return null;
   const runs = [];
-  const stack = []; // open tags, innermost last: "strong" | "em" | "code" | "a"
+  const stack = []; // open tags, innermost last: one of `MARKS`, or "a"
   const stacks = []; // every multi-tag stack a run sat under, for `wrapperOrder`
   let href;
   let br;
   let text = "";
   const push = (run) => {
-    const marks = MARK_ORDER.filter((m) => stack.includes(m));
+    const marks = MARKS.filter((m) => stack.includes(m));
     runs.push({ ...run, marks, ...(href !== undefined ? { href } : {}) });
     if (stack.length > 1) stacks.push([...stack]);
   };
@@ -272,8 +268,11 @@ function textBounds(source, byId, spans, id) {
 
 const TAG_KINDS = new Set(["element", "component", "slot"]);
 /** Elements that hold only text when they are empty. An empty `<div>` can be anything. */
-const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption", "th", "td", "pre"]);
-const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
+const TEXT_ELEMENTS = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "dt", "dd", "figcaption", "th", "td", "pre", "address"]);
+const MARK_ELEMENTS = new Set([...MARKS, "a"]);
+/** The marks that are never a text of their own. Any other one is, where it isn't part of a text that
+ *  can be edited: such as the `<small>` that is all a footer has. */
+const PART_OF_TEXT = new Set(["strong", "em", "code", "a"]);
 
 /**
  * Which nodes hold text `editText` can edit, for `get_page_model` (#2393). Returns a Map from
@@ -282,13 +281,13 @@ const MARK_ELEMENTS = new Set(["strong", "em", "code", "a"]);
  * `editText` would refuse to rewrite: a component, an `{expression}`, …).
  *
  * A node gets runs when its whole inner content passes `parseHonestRuns` and holds text — either
- * a direct text child or a single strong/em/code/a child (`<p><strong>All bold</strong></p>`).
+ * a direct text child or a single mark or link (`<p><strong>All bold</strong></p>`).
  * Several inline children and no direct text (`<nav><a>…</a><a>…</a></nav>`) is a container, not
- * a paragraph, so its children are looked at instead. Nothing below a node with runs is reported:
- * the runs already cover it. Below a locked node, its own inline marks are skipped too, so the
- * bold word inside a locked sentence doesn't become editable on its own.
+ * a paragraph, so its children are looked at instead. So is `<footer><small>…</small></footer>`. Nothing below a node with runs is reported:
+ * the runs already cover it. Below a locked node, its own bold, italic, code and links are skipped too, so
+ * the bold word inside a locked sentence doesn't become editable on its own.
  *
- * An empty paragraph, heading, list item, table cell or code block gets no runs but an empty list: a
+ * An empty paragraph, heading, list item, table cell, address or code block gets no runs but an empty list: a
  * new one starts empty.
  *
  * A list item with text and then lists in it gets `ownRuns`, the text before the lists. It isn't
@@ -308,7 +307,7 @@ export function editableTextByNode(byId, rootId, source) {
   const visit = (id, parentLocked) => {
     const node = byId.get(id);
     if (!node) return;
-    if (parentLocked && node.kind === "element" && MARK_ELEMENTS.has(node.tag)) return;
+    if (parentLocked && node.kind === "element" && PART_OF_TEXT.has(node.tag)) return;
     let locked = false;
     if (TAG_KINDS.has(node.kind)) {
       const children = node.childIds.map((cid) => byId.get(cid));
@@ -341,7 +340,8 @@ export function editableTextByNode(byId, rootId, source) {
         if (parsed) return;
       }
       const isMark = (child) => child?.kind === "element" && MARK_ELEMENTS.has(child.tag);
-      const loneMark = children.length === 1 && isMark(children[0]);
+      const loneMark = children.length === 1 && isMark(children[0]) &&
+        (TEXT_ELEMENTS.has(node.tag) || PART_OF_TEXT.has(children[0].tag));
       // Such as `<strong>a</strong><br><em>b</em>`: a text in which each word has a format. A row of
       // links stays a container.
       const allMarks = TEXT_ELEMENTS.has(node.tag) && children.some((child) => isMark(child) && child.tag !== "a") &&
@@ -436,7 +436,7 @@ export async function resolveTextRuns(projectRoot, edit) {
   if (!parsed) {
     return refuse(
       "unsupported-content",
-      "the element holds markup editText cannot represent (a child component or element outside strong/em/code/a, an attribute other than a lone href, an {expression}, or a comment) — refusing rather than deleting it",
+      "the element holds markup editText cannot represent (a child component, an element that is not a plain text element such as strong or sub, an attribute other than a lone href, an {expression}, or a comment) — refusing rather than deleting it",
     );
   }
 

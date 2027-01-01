@@ -39,12 +39,11 @@ import { buildTemplateNodeIndex } from "./component-node-index.mjs";
 import { pruneImportIfUnused } from "./frontmatter-imports.mjs";
 import { loadBlockManifest, indexManifestByName, BlockManifestError } from "./block-manifest.mjs";
 import { findImportChain } from "./component-import-graph.mjs";
-import { serializeRuns, trimEdges } from "./text-run-edit.mjs";
+import { MARKS, serializeRuns, trimEdges } from "./text-run-edit.mjs";
 
 const ELEMENT_TAG = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const COMPONENT_TAG = /^[A-Z]\w*$/;
 const ATTRIBUTE_NAME = /^[A-Za-z_@:][\w@:.-]*$/;
-const MARKS = new Set(["strong", "em", "code"]);
 /** Whitespace shows inside these, so nothing is trimmed or laid out there. */
 const PREFORMATTED = new Set(["pre", "textarea"]);
 
@@ -66,7 +65,7 @@ function checkedRuns(runs) {
     runs.every(
       (r) =>
         r && typeof r === "object" && typeof r.text === "string" &&
-        (r.marks === undefined || (Array.isArray(r.marks) && r.marks.every((m) => MARKS.has(m)))) &&
+        (r.marks === undefined || (Array.isArray(r.marks) && r.marks.every((m) => MARKS.includes(m)))) &&
         (r.href === undefined || typeof r.href === "string") &&
         (r.br === undefined || typeof r.br === "boolean"),
     );

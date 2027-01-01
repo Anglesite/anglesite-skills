@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { parse } from "@astrojs/compiler";
 import { buildTemplateNodeIndex } from "../server/component-node-index.mjs";
 import { fileVersion } from "../server/file-version.mjs";
-import { resolveTextRuns } from "../server/text-run-edit.mjs";
+import { MARKS, resolveTextRuns } from "../server/text-run-edit.mjs";
 
 let projectRoot: string;
 beforeEach(() => {
@@ -292,6 +292,8 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     "an <a> with an attribute besides href": `<a href="/x" target="_blank">Go</a>`,
     "a mark with an attribute": `<strong class="x">Bold</strong>`,
     "a <b> (not in the honest set)": `<b>Bold</b>`,
+    "an abbreviation with its meaning": `<abbr title="HyperText Markup Language">HTML</abbr>`,
+    "a tag that starts like a mark": `<summary>Sum</summary>`,
     "a single-quoted href": `<a href='/x'>Go</a>`,
     "nested links": `<a href="/a">x <a href="/b">y</a></a>`,
   };
@@ -337,6 +339,8 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     "plain text": `Hello world`,
     "multi-run marks": `Hello <strong>world</strong> and <em>more</em>`,
     "all marks nested canonically": `<strong><em><code>x</code></em></strong>`,
+    "every mark, one after the other": MARKS.map((m) => `<${m}>${m}</${m}>`).join(" "),
+    "every mark, one in the other": MARKS.map((m) => `<${m}>`).join("") + "x" + [...MARKS].reverse().map((m) => `</${m}>`).join(""),
     "a link wrapping marks": `<a href="/x?a=1&amp;b=2"><strong>Go</strong></a> now`,
     "entities": `Cafe&nbsp;Bar &mdash; 3 &lt; 4 &amp; done`,
     "empty content": ``,
@@ -425,6 +429,11 @@ describe("resolveTextRuns keeps the element's layout and markup shape (#2362)", 
     expect(after).toBe(source.replace("from 9.", "from 10."));
   });
 
+  it("writes the default order when the text has the same marks in two orders", async () => {
+    const { after } = await edit(`<sub><u>a</u></sub> <u><sub>b</sub></u>`, [{ text: "c", marks: ["sub", "u"] }]);
+    expect(after).toBe(`---\n---\n<p id="t"><u><sub>c</sub></u></p>\n`);
+  });
+
   it("keeps a mark wrapping a link", async () => {
     const { source, after } = await edit(`<strong><a href="/x">Go</a></strong> now`, [
       { text: "Go!", marks: ["strong"], href: "/x" },
@@ -454,6 +463,8 @@ describe("resolveTextRuns keeps the element's layout and markup shape (#2362)", 
     "nested reversed": `<code><em>x</em></code> y`,
     "shared outer mark": `<em>a <strong>b</strong> c</em>`,
     "mark around link": `<em><a href="/x">a</a></em>`,
+    "every mark, in the reverse order": [...MARKS].reverse().map((m) => `<${m}>`).join("") + "x" + MARKS.map((m) => `</${m}>`).join(""),
+    "superscript and subscript": `H<sub>2</sub>O is <strong>10 m<sup>2</sup></strong>`,
     "multi-line": `\n    Hello <strong>world</strong>\n  `,
     "entities": `Cafe&nbsp;Bar &mdash; 3 &lt; 4`,
   };

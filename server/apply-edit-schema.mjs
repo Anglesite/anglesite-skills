@@ -15,6 +15,7 @@
  *   - `type` is accepted-and-ignored — the app uses it as a WKWebView-side boundary tag.
  */
 import { z } from "zod";
+import { MARKS } from "./text-run-edit.mjs";
 
 const ancestorInfoSchema = z.object({
   tag: z.string(),
@@ -140,7 +141,7 @@ export const COMPONENT_OPS = new Set([
 const runsSchema = z.array(
   z.object({
     text: z.string(),
-    marks: z.array(z.enum(["strong", "em", "code"])).default([]),
+    marks: z.array(z.enum(MARKS)).default([]),
     href: z.string().optional(),
     br: z.boolean().optional(),
   }),
