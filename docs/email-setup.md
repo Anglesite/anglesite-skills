@@ -86,3 +86,18 @@ DKIM: Proton generates three CNAME records in Settings > Domain > DKIM. The owne
 | TXT (DMARC) | `_dmarc` | `v=DMARC1; p=none; rua=mailto:OWNER_EMAIL` | — | false |
 
 DKIM: Zoho generates a TXT record in Mail Admin > Domains > DKIM. The owner must copy the value from there.
+
+---
+
+## Free Custom Domain Email
+
+**What:** Hosted mailboxes for a domain the owner already has, with webmail, IMAP, and SMTP.
+**Who it's for:** Individuals and small teams that need separate inboxes for light correspondence.
+**Cost:** The [free public beta](https://freecustomdomain.email/api/portal/plans/) supports one domain and up to ten mailboxes with 500 MB shared. Signup is subject to capacity.
+**Setup wizard:** https://freecustomdomain.email/signup/
+
+### DNS records from the account
+
+After signing in, choose **Add domain** and open the domain's **DNS setup** panel. Use its displayed ownership verification, MX, and signing records for that domain. Review the SPF merge suggestion against the domain's existing senders and keep its existing DMARC policy during migration. Use the displayed hostnames and values in Cloudflare and leave mail records DNS-only.
+
+Before calling the setup complete, confirm the records in the Freemail panel, create a mailbox, and test one inbound and one outbound message.
