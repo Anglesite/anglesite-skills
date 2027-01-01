@@ -167,8 +167,9 @@ If you changed it, document it. Same session. No exceptions.
 
 ### Every deploy is gated
 
-- `npm run predeploy` runs the security scan standalone. Use this to check before deploying.
-- On Cloudflare's build system, the build command `npm run build && npm run predeploy` ensures scans also run remotely.
+- `npm run deploy` builds the site, scans that build, and publishes it only if the scan passes.
+- `npm run predeploy` does the build and the scan without publishing. Use this to check before deploying.
+- On Cloudflare's build system, the build command `npm run predeploy` ensures scans also run remotely.
 - Scans: PII (emails, phone numbers), API tokens and committed secrets (including `TOKEN_SIGNING_KEY` / `GITHUB_TOKEN` in `worker/` and the wrangler configs), third-party scripts, Keystatic admin routes, OG images (warn only)
 - The IndieWeb endpoints (`/auth`, `/micropub`, `/media`, `/webmention`) set up by `/anglesite:indieweb` are intentional public routes served by the Worker — the scans never flag them
 - If the site intentionally publishes a contact email (e.g., `mailto:` link), add it to `.site-config`: `PII_EMAIL_ALLOW=me@example.com`

@@ -320,7 +320,11 @@ gh repo create REPO_NAME --private --source . --remote origin --push
 
 This creates the private GitHub repository, adds it as the `origin` remote, and pushes the `draft` branch. The `--private` flag ensures the website source is not publicly visible.
 
-Now create the `main` branch (used for production deploys) and push it:
+Now create the `main` branch (used for production deploys) and push it. A push to `main` needs a built site, because the security scan reads it:
+
+```sh
+npm run build
+```
 
 ```sh
 git branch main

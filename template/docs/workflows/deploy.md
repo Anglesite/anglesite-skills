@@ -177,7 +177,7 @@ Build, scan, and publish in one shot:
 npm run deploy
 ```
 
-(`npm run deploy` runs `npm run build && wrangler deploy`.)
+(`npm run deploy` builds the site, runs the security scan on that build, and then runs `wrangler deploy`.)
 
 To upload a preview version without promoting it to production:
 

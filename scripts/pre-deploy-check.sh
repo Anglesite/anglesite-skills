@@ -18,8 +18,24 @@ fi
 DIST="dist"
 REASONS=()
 
-# Only run checks if dist/ exists (build has been run)
+deny() {
+  jq -n --arg reason "$1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }'
+  exit 0
+}
+
+# No built site means nothing was scanned. In an Anglesite site, stop the push
+# instead of letting it pass. This hook sees every project the owner opens, so
+# a project without .site-config is left alone.
 if [[ ! -d "$DIST" ]]; then
+  if [[ -f ".site-config" ]]; then
+    deny "Deploy blocked: dist/ not found, so the privacy and security scan can't run. Run 'npm run build' first, then push again."
+  fi
   exit 0
 fi
 
@@ -92,17 +108,22 @@ if [[ -n "$PHONE_HITS" ]]; then
 fi
 
 # 2. Token scan — API tokens in dist/, src/, public/, worker/, and the
-# wrangler configs (worker/ and the configs are where the IndieWeb secret
+# Worker configs (worker/ and the configs are where the IndieWeb secret
 # bindings would land if committed instead of stored via `wrangler secret put`)
 TOKEN_SCAN_PATHS=("$DIST/")
 [[ -d src ]] && TOKEN_SCAN_PATHS+=(src/)
 [[ -d public ]] && TOKEN_SCAN_PATHS+=(public/)
 [[ -d worker ]] && TOKEN_SCAN_PATHS+=(worker/)
-[[ -f wrangler.jsonc ]] && TOKEN_SCAN_PATHS+=(wrangler.jsonc)
-[[ -f wrangler.toml ]] && TOKEN_SCAN_PATHS+=(wrangler.toml)
+for config in wrangler.jsonc wrangler.json wrangler.toml cloudflare.config.ts; do
+  if [[ -f "$config" ]]; then TOKEN_SCAN_PATHS+=("$config"); fi
+done
+
+# Skip build output and packages inside worker/, as the .ts scan does: they
+# hold copies of files that are scanned here already, and bundled packages.
+TOKEN_GREP=(grep -rE --exclude-dir=.cloudflare --exclude-dir=.wrangler --exclude-dir=node_modules)
 
 # Airtable PATs, OpenAI sk- keys, GitHub classic (gh?_) and fine-grained PATs
-if grep -rE 'pat[A-Za-z0-9]{14}\.[A-Za-z0-9]{32,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}' "${TOKEN_SCAN_PATHS[@]}" 2>/dev/null | grep -q .; then
+if "${TOKEN_GREP[@]}" 'pat[A-Za-z0-9]{14}\.[A-Za-z0-9]{32,}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}' "${TOKEN_SCAN_PATHS[@]}" 2>/dev/null | grep -q .; then
   REASONS+=("API token pattern found in source or build output")
 fi
 
@@ -112,7 +133,7 @@ fi
 # Name-only references never match — env.GITHUB_TOKEN, ${{ secrets.GITHUB_TOKEN }},
 # and `wrangler secret put TOKEN_SIGNING_KEY` all lack a credential-shaped value
 # after = or :
-if grep -rE '(TOKEN_SIGNING_KEY|INDIEAUTH_SIGNING_KEY|INDIEAUTH_SESSION_KEY|INDIEWEB_REG_TOKEN|GITHUB_TOKEN)["'\'']?[[:space:]]*[:=][[:space:]]*["'\'']?[A-Za-z0-9+/_-]{16,}' "${TOKEN_SCAN_PATHS[@]}" 2>/dev/null | grep -q .; then
+if "${TOKEN_GREP[@]}" '(TOKEN_SIGNING_KEY|INDIEAUTH_SIGNING_KEY|INDIEAUTH_SESSION_KEY|INDIEWEB_REG_TOKEN|GITHUB_TOKEN)["'\'']?[[:space:]]*[:=][[:space:]]*["'\'']?[A-Za-z0-9+/_-]{16,}' "${TOKEN_SCAN_PATHS[@]}" 2>/dev/null | grep -q .; then
   REASONS+=("An IndieWeb secret (TOKEN_SIGNING_KEY / INDIEAUTH_SIGNING_KEY (legacy) / INDIEAUTH_SESSION_KEY / INDIEWEB_REG_TOKEN / GITHUB_TOKEN) is committed in source — rotate it and store it with 'wrangler secret put'")
 fi
 
@@ -173,14 +194,7 @@ fi
 
 if [[ ${#REASONS[@]} -gt 0 ]]; then
   REASON=$(printf '%s; ' "${REASONS[@]}")
-  jq -n --arg reason "Deploy blocked: ${REASON%. }" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }'
-  exit 0
+  deny "Deploy blocked: ${REASON%. }"
 fi
 
 exit 0

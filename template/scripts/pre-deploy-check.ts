@@ -4,7 +4,7 @@
  * Scans:
  * 1. PII (emails, phone numbers in dist/)
  * 2. API tokens and committed secret bindings in dist/, src/, public/,
- *    worker/, and the wrangler configs
+ *    worker/, and the Worker configs
  * 3. Unauthorized third-party scripts
  * 4. Keystatic admin routes in production build
  * 5. OG image presence (warn only)
@@ -167,6 +167,13 @@ export function walkAll(dir: string): string[] {
   }
   return results;
 }
+
+/**
+ * Config files at the site root that the token scan reads. A secret pasted into
+ * a Worker config instead of set as a secret would be committed with it.
+ * `walkAll("worker")` already covers the configs inside `worker/`.
+ */
+export const workerConfigFiles = ["wrangler.jsonc", "wrangler.json", "wrangler.toml", "cloudflare.config.ts"];
 
 // ---------------------------------------------------------------------------
 // Scan functions
@@ -435,7 +442,7 @@ export function runScan(input: { siteDir: string }): ScanReport {
     }
   }
 
-  // 2. Exposed tokens in dist/, src/, public/, worker/, and the wrangler
+  // 2. Exposed tokens in dist/, src/, public/, worker/, and the Worker
   //    configs. worker/ and the configs are where the IndieWeb secret
   //    bindings (TOKEN_SIGNING_KEY, GITHUB_TOKEN) would land if someone
   //    committed them instead of using `wrangler secret put`.
@@ -445,7 +452,7 @@ export function runScan(input: { siteDir: string }): ScanReport {
     resolve(input.siteDir, "public"),
     resolve(input.siteDir, "worker"),
   ].flatMap(dir => walkAll(dir));
-  for (const name of ["wrangler.jsonc", "wrangler.toml"]) {
+  for (const name of workerConfigFiles) {
     const full = resolve(input.siteDir, name);
     if (existsSync(full)) tokenScanFiles.push(full);
   }
@@ -613,10 +620,10 @@ if (process.argv[1]?.endsWith("pre-deploy-check.ts")) {
   }
 
   // 2. Token scan — API keys and committed secret bindings in dist/, src/,
-  //    public/, worker/, and the wrangler configs
+  //    public/, worker/, and the Worker configs
   const tokenScanFiles = [
     ...[DIST, "src", "public", "worker"].flatMap(dir => walkAll(dir)),
-    ...["wrangler.jsonc", "wrangler.toml"].filter(f => existsSync(f)),
+    ...workerConfigFiles.filter(f => existsSync(f)),
   ];
 
   for (const file of tokenScanFiles) {
