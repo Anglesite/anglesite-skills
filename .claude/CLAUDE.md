@@ -1,6 +1,6 @@
 # Anglesite — Development Context
 
-Anglesite is a Claude plugin that scaffolds and manages websites for small businesses. It works with Claude Cowork (non-technical site owners, GUI) and Claude Code (developers, CLI). It generates Astro + Keystatic sites deployed to Cloudflare Workers (Static Assets, via the `@astrojs/cloudflare` adapter).
+Anglesite is a Claude plugin that scaffolds and manages websites for small businesses. It works with Claude Cowork (non-technical site owners, GUI) and Claude Code (developers, CLI). It generates Astro + Keystatic sites deployed to Cloudflare Workers (Static Assets, published with Cloudflare's `cf`).
 
 **Version:** 1.22.0
 
@@ -68,7 +68,8 @@ Two visibility classes, set in each skill's frontmatter:
 - **Reference docs** go in `docs/` at the plugin root — skills read them via `${CLAUDE_PLUGIN_ROOT}/docs/`.
 - **Site-specific docs** go in `template/docs/` — these are scaffolded to the user's project and updated per-site.
 - **Documentation must stay in sync.** Update docs when you change behavior.
-- **MCP-first for Cloudflare provisioning.** When a skill provisions Cloudflare resources (KV namespaces, R2 buckets, D1 databases, Hyperdrive configs, Workers), prefer Cloudflare's MCP tools (`kv_namespace_create`, `d1_database_create`, `r2_bucket_create`, etc.) over shelling out to `npx wrangler …`. The MCP path returns the resource id directly, so the skill can write the binding into the relevant `worker/*-wrangler.toml` itself — no copy-paste, no terminal-output parsing, and no human-readable prompt the owner has to interpret. **Name the tool by its suffix only and point the skill at `docs/cloudflare-mcp.md`.** Anglesite does not ship a Cloudflare MCP server, so the `mcp__<server>__` prefix differs per install (claude.ai connector, Cloudflare's plugin, a user-configured server); never hard-code a prefix such as `mcp__cloudflare__`, and do not list these tools in `allowed-tools` — a prefix that matches no server pre-approves nothing, and wildcards in the server segment are not supported. Always document a `wrangler` CLI fallback for sessions where the tool isn't available.
+- **MCP-first for Cloudflare provisioning.** When a skill provisions Cloudflare resources (KV namespaces, R2 buckets, D1 databases, Hyperdrive configs, Workers), prefer Cloudflare's MCP tools (`kv_namespace_create`, `d1_database_create`, `r2_bucket_create`, etc.) over shelling out to `cf`. The MCP path returns the resource id directly, so the skill can write the binding into the relevant `worker/*/cloudflare.config.ts` itself — no copy-paste, no terminal-output parsing, and no human-readable prompt the owner has to interpret. **Name the tool by its suffix only and point the skill at `docs/cloudflare-mcp.md`.** Anglesite does not ship a Cloudflare MCP server, so the `mcp__<server>__` prefix differs per install (claude.ai connector, Cloudflare's plugin, a user-configured server); never hard-code a prefix such as `mcp__cloudflare__`, and do not list these tools in `allowed-tools` — a prefix that matches no server pre-approves nothing, and wildcards in the server segment are not supported. Always document a `cf` fallback (`npm run ai-worker -- cf <worker> …`) for sessions where the tool isn't available.
+- **`cf`, not Wrangler.** Sites have Cloudflare's [`cf`](https://developers.cloudflare.com/cf/) and no Wrangler. A command in a skill goes through `npm run deploy` or `npm run ai-worker` (`template/scripts/worker.ts`), which run it with the site's own Worker config and account. Cloudflare's pages often show only Wrangler commands: translate them with the [reference](https://developers.cloudflare.com/cf/wrangler/reference/), and check the result with `--dry-run`.
 
 ## Key decisions
 
@@ -77,7 +78,7 @@ Two visibility classes, set in each skill's frontmatter:
 | Claude Code Plugin | Marketplace distribution, versioning, namespace isolation |
 | Astro (not Next/Nuxt) | Zero client JS by default, best for static content sites |
 | Keystatic (not headless CMS) | Local `.mdoc` files, no external API dependency |
-| Cloudflare Workers + Static Assets (not Vercel/Netlify) | Free, fast, `wrangler deploy` from CLI; `@astrojs/cloudflare` adapter |
+| Cloudflare Workers + Static Assets (not Vercel/Netlify) | Free, fast, published with Cloudflare's `cf` from the command line; Astro builds plain files and needs no adapter |
 | GitHub (not GitLab) | `gh` CLI browser OAuth is simplest for non-technical users; private repos free |
 | Vanilla CSS | No build-time framework overhead, custom properties for theming |
 | Industry tools first | Recommend purpose-built solutions (Square, Shopify, Clio, etc.) over generic databases |

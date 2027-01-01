@@ -10,7 +10,7 @@ decision-makers: [Anglesite maintainers]
 
 ## Context and Problem Statement
 
-The Webmaster agent deploys the website to production by running `wrangler deploy` against the Cloudflare Workers + Static Assets hosting target (see ADR-0003). A single mistake — an email address left in HTML, an API key in source, a tracking script added during development — could expose the owner's private data or compromise their site's security. The deployment pipeline needs a hard gate that prevents these mistakes from reaching production, regardless of whether the agent or the owner requests the deploy.
+The Webmaster agent deploys the website to production by running `npm run deploy` against the Cloudflare Workers + Static Assets hosting target (see ADR-0003). A single mistake — an email address left in HTML, an API key in source, a tracking script added during development — could expose the owner's private data or compromise their site's security. The deployment pipeline needs a hard gate that prevents these mistakes from reaching production, regardless of whether the agent or the owner requests the deploy.
 
 ## Decision Drivers
 
@@ -54,7 +54,7 @@ The `scripts/pre-deploy-check.ts` script runs before every deploy: `npm run depl
 Four checks, all required:
 
 1. **PII scan** — greps `dist/` for email patterns (`@`) and phone patterns
-2. **Token scan** — greps `dist/`, `src/`, `public/`, `worker/`, and the wrangler configs for API key patterns (Airtable PATs, OpenAI `sk-` keys, GitHub `ghp_`/`github_pat_` tokens) and for the IndieWeb secret bindings (`TOKEN_SIGNING_KEY`, `GITHUB_TOKEN`; the legacy `INDIEAUTH_SIGNING_KEY` name is still matched) committed as literals — name-only references (`env.GITHUB_TOKEN`, `${{ secrets.GITHUB_TOKEN }}`) never match
+2. **Token scan** — greps `dist/`, `src/`, `public/`, `worker/`, and the Worker configs for API key patterns (Airtable PATs, OpenAI `sk-` keys, GitHub `ghp_`/`github_pat_` tokens) and for the IndieWeb secret bindings (`TOKEN_SIGNING_KEY`, `GITHUB_TOKEN`; the legacy `INDIEAUTH_SIGNING_KEY` name is still matched) committed as literals — name-only references (`env.GITHUB_TOKEN`, `${{ secrets.GITHUB_TOKEN }}`) never match
 3. **Third-party script check** — greps `dist/` for `<script src=` tags not from `cloudflareinsights` or `_astro`
 4. **Keystatic admin check** — finds any Keystatic routes in `dist/`
 

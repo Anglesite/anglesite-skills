@@ -2,6 +2,7 @@
 // Published by /anglesite:testimonials with: npm run ai-worker -- deploy review
 //
 // Secrets, set with: npm run ai-worker -- secrets review <file>
+//   TURNSTILE_SECRET_KEY
 //   CONTACT_EMAIL           — where to send review notifications
 //   SITE_DOMAIN             — site domain for CORS validation
 

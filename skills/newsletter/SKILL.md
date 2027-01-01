@@ -2,7 +2,7 @@
 name: newsletter
 description: "Set up an email newsletter (Buttondown or Mailchimp) with a subscribe form, and prepare blog posts to send to subscribers"
 when_to_use: "Use when the owner wants to collect email subscribers, send a newsletter, or email new blog posts to followers."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run build), Bash(npm run ai-worker *), Bash(npx cf auth *), Write, Read, Edit, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -59,15 +59,15 @@ Save `MAILCHIMP_LIST_ID` to `.site-config` if using Mailchimp.
 
 Tell the owner: "I'm setting up a subscribe form that protects your API key — subscribers' emails go through your Cloudflare account, not directly to the newsletter service."
 
-`worker/subscribe-wrangler.toml` ships with the template. Deploy the Worker first — secrets attach to an existing Worker:
+The `subscribe` Worker ships with the template. Deploy the Worker first — secrets attach to an existing Worker:
 
 ```sh
-npx wrangler deploy --config worker/subscribe-wrangler.toml
+npm run ai-worker -- deploy subscribe
 ```
 
 Save the printed Worker URL to `.site-config` as `SUBSCRIBE_WORKER_URL`.
 
-Then set its secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` with `--config worker/subscribe-wrangler.toml` (`wrangler secret put` prompts for input the shell can't supply):
+Then set its secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` for the `subscribe` Worker:
 
 | Secret | Value | When |
 |---|---|---|

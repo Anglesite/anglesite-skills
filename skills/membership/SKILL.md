@@ -2,7 +2,7 @@
 name: membership
 description: "Gate premium content with newsletter (free) or Stripe (paid) — signed-cookie unlocks at the edge"
 when_to_use: "Use when the owner wants members-only content, paywalled posts, or a free-signup gate on premium pages."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Bash(node *), Write, Read, Edit, Glob, Bash(npm run ai-premium-build)
+allowed-tools: Bash(npm run build), Bash(npm run ai-worker *), Bash(npx cf auth *), Bash(npx astro check), Bash(grep *), Bash(node *), Write, Read, Edit, Glob, Bash(npm run ai-premium-build)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -116,22 +116,22 @@ Create the KV namespace and bind it to the Worker.
 
 1. Find the Cloudflare tools by suffix and select the site's account as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`.
 2. Call `kv_namespace_create` with `title: "MEMBERSHIPS"`. Read the `id` from the response.
-3. Use Edit to write `id = "<id>"` into the `[[kv_namespaces]]` block in `worker/membership-wrangler.toml` (binding name `MEMBERSHIPS`). Save the value to `.site-config` as `MEMBERSHIP_KV_ID=<id>` for future reference.
+3. Use Edit to replace `REPLACE_WITH_KV_NAMESPACE_ID` in `worker/membership/cloudflare.config.ts` with the id (binding name `MEMBERSHIPS`). Save the value to `.site-config` as `MEMBERSHIP_KV_ID=<id>` for future reference.
 
-**Fallback — wrangler CLI** (use only if no `kv_namespace_create` tool is available):
+**Fallback — the `cf` command** (use only if no `kv_namespace_create` tool is available):
 
 ```sh
-npx wrangler kv namespace create MEMBERSHIPS
+npm run ai-worker -- cf membership kv namespaces create --title MEMBERSHIPS
 ```
 
-Copy the `id` value from the output and paste it into `worker/membership-wrangler.toml` under `[[kv_namespaces]]`.
+Use the `id` value from the output in item 3 above.
 
-Confirm `worker/membership-wrangler.toml` no longer contains `REPLACE_WITH_KV_NAMESPACE_ID` — the deploy in 4b fails while the placeholder is there.
+The deploy in 4b stops while the placeholder is there.
 
 ### 4b — Deploy
 
 ```sh
-npx wrangler deploy --config worker/membership-wrangler.toml
+npm run ai-worker -- deploy membership
 ```
 
 Capture the printed Worker URL (e.g., `https://anglesite-membership.ACCOUNT.workers.dev`). Save it to `.site-config` as `MEMBERSHIP_WORKER_URL=https://...`.
@@ -157,9 +157,9 @@ The printed hex string is `MEMBERSHIP_SIGNING_KEY`.
 
 ### 4e — Set Worker secrets
 
-Set secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` — `wrangler secret put` prompts for input the shell can't supply. Two Workers need secrets; run the procedure once per Worker.
+Set secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md`. Two Workers need secrets; run the procedure once per Worker.
 
-**Membership Worker** (`--config worker/membership-wrangler.toml`):
+**Membership Worker** (`membership`):
 
 | Secret | Value | When |
 |---|---|---|
@@ -171,14 +171,14 @@ Set secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` — `wra
 | `STRIPE_SECRET_KEY` | the key from 3d | paid tier |
 | `STRIPE_WEBHOOK_SECRET` | the `whsec_` value from 4c | paid tier |
 
-**Site Worker** (the one in `wrangler.jsonc` — omit `--config`):
+**Site Worker** (`site`):
 
 | Secret | Value | When |
 |---|---|---|
 | `MEMBERSHIP_SIGNING_KEY` | the **same** hex from 4d | always |
 | `MEMBERSHIP_PREVIEW_TOKEN` | `MEMBERSHIP_PREVIEW_TOKEN` from `.site-config` | only if set there |
 
-The site Worker verifies cookies issued by the membership Worker. If it doesn't have `MEMBERSHIP_SIGNING_KEY`, premium routes are served publicly — the gate silently no-ops. Check `npx wrangler secret list` (no `--config`) shows it before continuing.
+The site Worker verifies cookies issued by the membership Worker. If it doesn't have `MEMBERSHIP_SIGNING_KEY`, premium routes are served publicly — the gate silently no-ops. Check that `npm run ai-worker -- secrets site` lists it before continuing.
 
 ## Step 5 — Mark pages as `tier: premium`
 

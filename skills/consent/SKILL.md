@@ -105,15 +105,13 @@ The banner self-mounts only when consent is configured. Sites that don't run `/a
 
 If the owner chose `geo`, turn on the `CONSENT_GEO` flag on the site Worker (`worker/site-entry.js`). The Worker uses Cloudflare's `HTMLRewriter` to inject `<meta name="cf-country" content="DE">` into every HTML response based on `request.cf.country`. The consent runtime reads this tag and applies EU-default-deny when the country is in the EEA/UK list.
 
-Edit `wrangler.jsonc` and add (or extend) the `vars` block:
+Edit `worker/site/cloudflare.config.ts` and add this line to `env`:
 
-```jsonc
-"vars": {
-  "CONSENT_GEO": "true"
-}
+```ts
+CONSENT_GEO: bindings.text("true"),
 ```
 
-If `vars` already exists, just add the `CONSENT_GEO` key inside it. The setting takes effect on the next deploy.
+The setting takes effect on the next deploy.
 
 For `CONSENT_DEFAULT=strict`, skip this step — the runtime defaults to deny without it.
 

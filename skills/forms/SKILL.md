@@ -2,7 +2,7 @@
 name: forms
 description: "Build custom forms (RSVP, lead capture, survey, callback) with Keystatic-defined fields, Turnstile, and per-form rate limiting"
 when_to_use: "Use when the owner needs a form beyond a basic contact form — RSVPs, lead capture, surveys, callback requests, or custom fields."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Write, Read, Glob, Bash(npm run ai-forms-build)
+allowed-tools: Bash(npm run build), Bash(npm run ai-worker *), Bash(npx cf auth *), Bash(npx astro check), Bash(grep *), Write, Read, Glob, Bash(npm run ai-forms-build)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -85,25 +85,18 @@ Save the site key as `TURNSTILE_SITE_KEY=0x...` in `.site-config`. Capture the s
 
 Tell the owner: "I'm deploying the server that will receive form submissions, verify Turnstile, rate-limit by IP, and forward each one to the right email."
 
-Store secrets:
+Deploy the Worker first — secrets attach to an existing Worker:
 
 ```sh
-npx wrangler secret put TURNSTILE_SECRET_KEY --name forms-handler
+npm run ai-worker -- deploy forms
 ```
 
-Tell the owner to paste the secret key when prompted.
+Then set its two secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` for the `forms` Worker:
 
-```sh
-npx wrangler secret put SITE_DOMAIN --name forms-handler
-```
-
-Paste the site domain (e.g., `example.com`).
-
-Deploy:
-
-```sh
-npx wrangler deploy --config worker/forms-wrangler.toml
-```
+| Secret | Value |
+|---|---|
+| `TURNSTILE_SECRET_KEY` | the Turnstile Secret Key from Step 3 — ask the owner to share it |
+| `SITE_DOMAIN` | `SITE_DOMAIN` from `.site-config` (e.g., `example.com`) |
 
 Capture the printed Worker URL (e.g., `https://forms-handler.ACCOUNT.workers.dev`) and save it as `FORMS_WORKER_URL=https://...` in `.site-config`.
 
@@ -156,7 +149,7 @@ npm run ai-forms-build
 ```
 
 ```sh
-npx wrangler deploy --config worker/forms-wrangler.toml
+npm run ai-worker -- deploy forms
 ```
 
 Confirm `worker/forms.json` contains the new slug before moving on.

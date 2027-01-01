@@ -200,8 +200,8 @@ export function inferCompatibility(skill: ParsedSkill): string {
   const tools = skill.allowedTools ?? "";
   const base =
     "Designed for Claude Code / compatible agents operating inside an Anglesite project (Astro + Keystatic, Node >=22).";
-  if (/wrangler|cloudflare/i.test(tools)) {
-    return `${base} Deploy/provisioning steps require a Cloudflare account and Wrangler.`;
+  if (/\bai-worker\b|\bcf\b|cloudflare/i.test(tools)) {
+    return `${base} Deploy/provisioning steps require a Cloudflare account. They use Cloudflare's \`cf\` command, which the project installs.`;
   }
   return base;
 }

@@ -439,13 +439,8 @@ describe("/anglesite:update carries the settings to existing sites", () => {
   const skill = readFileSync(resolve(__dirname, "../skills/update/SKILL.md"), "utf-8");
   const row = (file: string) => skill.split("\n").find((line) => line.startsWith(`| \`${file}\` |`)) ?? "";
 
-  it("merges run_worker_first into wrangler.jsonc without overwriting it", () => {
-    expect(row("wrangler.jsonc")).toContain("run_worker_first");
-    expect(row("wrangler.jsonc")).toContain("${CLAUDE_PLUGIN_ROOT}/template/wrangler.jsonc");
-    expect(row("wrangler.jsonc")).toContain("never overwrite");
-  });
-
-  it("merges the session driver into astro.config.ts", () => {
-    expect(row("astro.config.ts")).toContain("session: { driver: sessionDrivers.lruCache() }");
+  it("merges runWorkerFirst into the site Worker's config without overwriting it", () => {
+    expect(row("worker/site/cloudflare.config.ts")).toContain("runWorkerFirst");
+    expect(row("worker/site/cloudflare.config.ts")).toContain("never overwrite");
   });
 });

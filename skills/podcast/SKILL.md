@@ -2,7 +2,7 @@
 name: podcast
 description: "Set up a podcast on the site — episodes, RSS feed with iTunes namespace, transcripts, audio player, and platform submission"
 when_to_use: "Use when the owner wants to publish a podcast, host episodes on the site, or submit a show to Apple Podcasts, Spotify, or other directories."
-allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npx wrangler r2 *), Bash(node *), Read, Write, Edit, Glob, Grep, Bash(npx wrangler whoami), Bash(npx wrangler login), Bash(npm run ai-csp *)
+allowed-tools: Bash(npm run build), Bash(npm run dev), Bash(npm run ai-worker *), Bash(npx cf auth *), Bash(node *), Read, Write, Edit, Glob, Grep, Bash(npm run ai-csp *)
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -87,7 +87,7 @@ PUBLIC_PODCAST_LANGUAGE=en-us
 PUBLIC_PODCAST_EXPLICIT=false
 ```
 
-`.env` is gitignored. For Cloudflare Workers, mirror these as Worker environment variables in `wrangler.jsonc` so production builds can read them.
+`.env` is gitignored. `npm run build` reads it when it builds the podcast pages, so nothing has to be set on Cloudflare. If the site publishes from GitHub Actions, that build has no `.env`: add the same values under `env:` in the `Build and scan` step of `.github/workflows/deploy.yml`. They are public, so they don't need to be secrets.
 
 ## Step 2 — Audio hosting
 
@@ -106,7 +106,7 @@ Ask the owner which they want. Save to `.site-config` as `PODCAST_HOST=r2` (or `
 
 ### 2a. If the owner picked R2
 
-Anglesite can provision an R2 bucket with the Cloudflare MCP tools and upload episodes through `wrangler`. The owner's only visit to the Cloudflare dashboard is the one-time public-address setup in item 5 below.
+Anglesite can provision an R2 bucket with the Cloudflare MCP tools and upload episodes with the `cf` command. The owner's only visit to the Cloudflare dashboard is the one-time public-address setup in item 5 below.
 
 **Cost expectations for the owner** (prices as of writing — re-check before quoting):
 
@@ -120,11 +120,11 @@ Tell the owner: "For most starting podcasts, R2 is free or under $1/month. The t
 
 Then provision:
 
-1. **Confirm the user is logged in to Cloudflare** — run `npx wrangler whoami`. If not logged in, prompt them through `npx wrangler login` (browser OAuth).
+1. **Confirm the user is logged in to Cloudflare** — run `npx cf auth whoami`. If not logged in, take them through `npx cf auth login` (opens a browser).
 
 2. **Pick a bucket name.** Use `<site-slug>-podcast-audio` (e.g., `acmeshow-podcast-audio`). R2 bucket names are globally unique within an account, lowercase, hyphens allowed. Read `SITE_SLUG` from `.site-config`; if missing, derive from `PODCAST_TITLE` (lowercased, hyphenated).
 
-3. **Check whether the bucket already exists** with the Cloudflare tool `r2_buckets_list` (tools are found by suffix and the account is selected as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`). If a bucket with the chosen name is present, reuse it; otherwise create it with `r2_bucket_create` (location: `auto` unless the owner has a strong reason to pin a region). If those tools are not available, use `npx wrangler r2 bucket list` and then `npx wrangler r2 bucket create <bucket>`.
+3. **Check whether the bucket already exists** with the Cloudflare tool `r2_buckets_list` (tools are found by suffix and the account is selected as described in `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md`). If a bucket with the chosen name is present, reuse it; otherwise create it with `r2_bucket_create` (location: `auto` unless the owner has a strong reason to pin a region). If those tools are not available, use `npm run ai-worker -- cf site r2 buckets list` and then `npm run ai-worker -- cf site r2 buckets create --name <bucket>`.
 
 4. **Save the bucket name** to `.site-config` as `PODCAST_R2_BUCKET=<name>`.
 
@@ -135,12 +135,12 @@ Then provision:
 6. **Emit the upload command** for the owner to run per episode. Tell them: "Drop the MP3 anywhere on your machine, then run this for each episode."
 
    ```sh
-   npx wrangler r2 object put <bucket>/<slug>.mp3 --file=/path/to/episode.mp3 --content-type=audio/mpeg
+   npm run ai-worker -- cf site r2 objects put <slug>.mp3 --bucket-name <bucket> --file /path/to/episode.mp3 --content-type audio/mpeg
    ```
 
    The episode's audio URL will be `${PODCAST_R2_PUBLIC_BASE}/<slug>.mp3`.
 
-7. **Auto-fill the Keystatic episode entry** in Step 4: when the host is R2 and the owner gives a local file path, get the file size in bytes for `lengthBytes` (the `node -e` command in Step 4), set `audioUrl` to `${PODCAST_R2_PUBLIC_BASE}/<slug>.mp3`, and (if `wrangler` is configured) run the `wrangler r2 object put` command on their behalf — only after confirming the bucket and the file path with the owner.
+7. **Auto-fill the Keystatic episode entry** in Step 4: when the host is R2 and the owner gives a local file path, get the file size in bytes for `lengthBytes` (the `node -e` command in Step 4), set `audioUrl` to `${PODCAST_R2_PUBLIC_BASE}/<slug>.mp3`, and run the upload command on their behalf — only after confirming the bucket and the file path with the owner.
 
 8. **Off-ramp.** R2 isn't a podcast host in the Buzzsprout sense. If the owner later wants per-episode analytics or transcription, they can move to a real podcast host without changing their RSS feed URL: re-host the audio elsewhere, update each episode's `audioUrl`, redeploy. Mention this when offering R2 so the owner doesn't feel locked in.
 
@@ -162,7 +162,7 @@ Walk the owner through filling in the first episode. Frame the questions plainly
 - **Publish date** — today by default
 - **Description** — 1–3 sentences for listings, RSS, and social sharing
 - **Audio** — depends on the host:
-  - **R2**: ask for the local MP3 path. Upload via `npx wrangler r2 object put $PODCAST_R2_BUCKET/<slug>.mp3 --file=<path> --content-type=audio/mpeg` and set `audioUrl = $PODCAST_R2_PUBLIC_BASE/<slug>.mp3`.
+  - **R2**: ask for the local MP3 path. Upload via `npm run ai-worker -- cf site r2 objects put <slug>.mp3 --bucket-name <PODCAST_R2_BUCKET> --file <path> --content-type audio/mpeg` and set `audioUrl = $PODCAST_R2_PUBLIC_BASE/<slug>.mp3`.
   - **Hosted (Buzzsprout, Transistor, etc.)**: paste the host's RSS-ready MP3 URL (Buzzsprout labels it "MP3 URL"; Transistor calls it the "audio file URL").
   - **Legacy `public/audio/`**: only for trailers under 10 MB; set `audioUrl = /audio/<slug>.mp3`.
 - **Audio file size** — bytes. Auto-fill when possible: for R2 or `public/audio/`, run `node -e "console.log(require('fs').statSync(process.argv[1]).size)" <local-path>` (works on macOS, Linux, and Windows) and write the number it prints to the episode's `lengthBytes`. For hosted platforms, the host shows the size in the episode dashboard. Apple's directory listing requires this.

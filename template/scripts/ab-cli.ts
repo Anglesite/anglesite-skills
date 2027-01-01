@@ -3,6 +3,7 @@
  *
  * Usage:
  *   npm run ai-experiment -- check
+ *   npm run ai-experiment -- publish
  *   npm run ai-experiment -- verify [--url http://localhost:8787]
  *   npm run ai-experiment -- results <id> [--days N]
  *   npm run ai-experiment -- conclude <id> --winner <variant|control|inconclusive> [--notes "text"]
@@ -11,6 +12,8 @@
  * - `check` reports whether the site can run experiments (Worker runs in front
  *   of pages, bindings declared, variant pages present) and validates
  *   `experiments.json`. Reads only local files.
+ * - `publish` sends `experiments.json` to the live site (the `EXPERIMENTS` KV
+ *   namespace), which starts, changes, or stops a test within about a minute.
  * - `verify` requests each active experiment's page from the live site (or
  *   `--url`) until every variant has been assigned, proving edge routing works.
  * - `results` reads impressions and conversions from Analytics Engine and
@@ -49,7 +52,7 @@ import {
   formatExperimentResult,
   hasSampleRatioMismatch,
 } from "./ab-stats.js";
-import { loadWorkerConfig, type WorkerConfig } from "./worker.js";
+import { loadWorkerConfig, runCf, type WorkerConfig } from "./worker.js";
 import { addOutcome, parseHistory, serializeHistory } from "./ab-outcomes.js";
 
 /** Where the site Worker's bindings are. */
@@ -348,6 +351,7 @@ export function formatProbe(
 
 const USAGE = `Usage:
   npm run ai-experiment -- check
+  npm run ai-experiment -- publish
   npm run ai-experiment -- verify [--url http://localhost:8787]
   npm run ai-experiment -- results <id> [--days N]
   npm run ai-experiment -- conclude <id> --winner <variant|control|inconclusive> [--notes "text"]
@@ -355,7 +359,7 @@ const USAGE = `Usage:
 
 /** A parsed `ai-experiment` invocation. */
 export interface CliArgs {
-  command: "check" | "verify" | "results" | "conclude" | "cleanup";
+  command: "check" | "publish" | "verify" | "results" | "conclude" | "cleanup";
   id?: string;
   flags: Record<string, string>;
 }
@@ -380,6 +384,7 @@ export function parseArgs(argv: string[]): CliArgs {
   const [command, id] = positional;
   const allowed: Record<string, string[]> = {
     check: [],
+    publish: [],
     verify: ["url"],
     results: ["days"],
     conclude: ["winner", "notes"],
@@ -486,6 +491,20 @@ async function main(): Promise<number> {
     return 2;
   }
 
+  if (args.command === "publish") {
+    const { siteWorker } = await loadProjectFiles();
+    const namespace = siteWorker?.env?.EXPERIMENTS?.id;
+    if (!namespace) {
+      console.error(`EXPERIMENTS is not connected in ${SITE_CONFIG} — run \`npm run ai-experiment -- check\`.`);
+      return 2;
+    }
+    const file = resolve(process.cwd(), "experiments.json");
+    const put = ["kv", "keys", "put", "active-experiments", "--namespace-id", namespace, "--file", file];
+    const { code } = await runCf("site", put);
+    if (code === 0) console.log("Published experiments.json to the live site.");
+    return code;
+  }
+
   if (args.command === "verify") {
     const domain = readConfigFromString(read(".site-config") ?? "", "SITE_DOMAIN");
     const baseUrl = args.flags.url ?? (domain ? `https://${domain}` : undefined);
@@ -581,7 +600,7 @@ async function main(): Promise<number> {
   console.log(
     `Recorded "${exp.id}" (winner: ${winner}) in experiments-history.json and set it inactive in experiments.json.`,
   );
-  console.log("Next: publish experiments.json so the live site stops the test.");
+  console.log("Next: run `npm run ai-experiment -- publish` so the live site stops the test.");
   return 0;
 }
 

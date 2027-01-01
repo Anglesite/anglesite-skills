@@ -170,7 +170,7 @@ If you changed it, document it. Same session. No exceptions.
 - `npm run deploy` builds the site, scans that build, and publishes it only if the scan passes.
 - `npm run predeploy` does the build and the scan without publishing. Use this to check before deploying.
 - On Cloudflare's build system, the build command `npm run predeploy` ensures scans also run remotely.
-- Scans: PII (emails, phone numbers), API tokens and committed secrets (including `TOKEN_SIGNING_KEY` / `GITHUB_TOKEN` in `worker/` and the wrangler configs), third-party scripts, Keystatic admin routes, OG images (warn only)
+- Scans: PII (emails, phone numbers), API tokens and committed secrets (including `TOKEN_SIGNING_KEY` / `GITHUB_TOKEN` in `worker/`, where the Worker configs are), third-party scripts, Keystatic admin routes, OG images (warn only)
 - The IndieWeb endpoints (`/auth`, `/micropub`, `/media`, `/webmention`) set up by `/anglesite:indieweb` are intentional public routes served by the Worker — the scans never flag them
 - If the site intentionally publishes a contact email (e.g., `mailto:` link), add it to `.site-config`: `PII_EMAIL_ALLOW=me@example.com`
 - If the site publishes phone numbers (business line, hotlines), add them to `.site-config`: `PII_PHONE_ALLOW=555-123-4567,1-800-662-4357`
@@ -190,7 +190,7 @@ The owner owns everything (code, domain, content, hosting). They can switch deve
 
 All day-to-day work happens on the `draft` branch. The `main` branch is production-only — it's updated by merging `draft` during `/anglesite:deploy`.
 
-- Push to `draft` → off-site backup to GitHub. Preview deploys are on demand via `npx wrangler versions upload` (see `/anglesite:deploy`).
+- Push to `draft` → off-site backup to GitHub. A review copy goes online on demand with `npm run ai-preview` (see `/anglesite:deploy`).
 - Push to `main` → Cloudflare production deploy (triggered automatically by Git integration)
 
 Never commit directly to `main`. Always work on `draft` and merge via the deploy workflow.
@@ -329,6 +329,6 @@ Build the URL by substituting the Cloudflare account ID (read `CLOUDFLARE_ACCOUN
 https://dash.cloudflare.com/<account-id>/workers/services/view/<worker-name>/production/observability/logs
 ```
 
-The deployed worker name is the `name = "..."` field in the matching `worker/*-wrangler.toml`. For owners who prefer the CLI, `npx wrangler tail <worker-name>` streams live logs but only captures invocations *while it's running* — the dashboard URL is what surfaces past failures.
+The deployed worker name is `worker.name` in the matching `worker/*/cloudflare.config.ts`. For owners who prefer the command line, `npm run ai-worker -- cf <folder> observability tail --worker <worker-name>` streams live logs but only captures invocations *while it's running* — the dashboard URL is what surfaces past failures.
 
 Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before every tool call or command that will trigger a permission prompt — tell the owner what you're about to do and why. They should never see a permission dialog without context. If `false`, proceed without pre-announcing tool calls.

@@ -185,8 +185,8 @@ describe("buildFrontmatter", () => {
 });
 
 describe("inferCompatibility", () => {
-  it("notes Cloudflare requirements when the skill uses wrangler", () => {
-    const s = parseSkill("---\nname: d\ndescription: x\nallowed-tools: Bash(npx wrangler *)\n---\n", VERSION);
+  it("notes Cloudflare requirements when the skill publishes or sets up a Worker", () => {
+    const s = parseSkill("---\nname: d\ndescription: x\nallowed-tools: Bash(npm run ai-worker *)\n---\n", VERSION);
     expect(inferCompatibility(s)).toMatch(/Cloudflare/);
   });
 });

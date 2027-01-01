@@ -3,7 +3,7 @@ name: testimonials
 description: "Set up customer review collection, moderation, and display with star ratings"
 when_to_use: "Use when the owner wants to collect, approve, and show customer reviews or testimonials on the site."
 user-invocable: false
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Write, Read, Edit, Glob
+allowed-tools: Bash(npm run build), Bash(npm run ai-worker *), Bash(npx cf auth *), Write, Read, Edit, Glob
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
 metadata:
@@ -32,13 +32,13 @@ Read `.site-config` for `TURNSTILE_SITE_KEY` — the `/review` page reads it to 
 
 The Worker emails each review to `CONTACT_EMAIL` with Cloudflare Email Service. If the contact form does not already deliver to that address, follow `${CLAUDE_PLUGIN_ROOT}/docs/form-email.md` first.
 
-`worker/review-wrangler.toml` ships with the template. Deploy the Worker first — secrets attach to an existing Worker:
+The `review` Worker ships with the template. Deploy the Worker first — secrets attach to an existing Worker:
 
 ```sh
-npx wrangler deploy --config worker/review-wrangler.toml
+npm run ai-worker -- deploy review
 ```
 
-Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` with `--config worker/review-wrangler.toml` (`wrangler secret put` prompts for input the shell can't supply):
+Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` for the `review` Worker:
 
 | Secret | Value |
 |---|---|
@@ -46,7 +46,7 @@ Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secre
 | `CONTACT_EMAIL` | where new reviews are sent for approval. Use `CONTACT_EMAIL` from `.site-config` if set; otherwise ask: "Which email address should new reviews go to so you can approve them?" and save it there |
 | `SITE_DOMAIN` | `SITE_DOMAIN` from `.site-config` |
 
-Wrangler prints the Worker URL when it deploys (e.g., `https://review-form.ACCOUNT.workers.dev`). Save it to `.site-config` as `REVIEW_WORKER_URL=https://...` with the Edit tool.
+The deploy prints the Worker URL (e.g., `https://review-form.ACCOUNT.workers.dev`). Save it to `.site-config` as `REVIEW_WORKER_URL=https://...` with the Edit tool.
 
 ## Step 2 — Update CSP
 
@@ -68,7 +68,7 @@ If the build succeeds, tell the owner: "Your review system is set up! Here's how
 - Approved reviews appear on `/testimonials` with star ratings
 - Google can show your star rating in search results
 
-The form only works on the published site. Ask the owner to run `/anglesite:deploy`, then send one test review from `/review` and confirm the email arrives. Don't call the review system finished until it does. If no email arrives, re-check the three secrets (`npx wrangler secret list --config worker/review-wrangler.toml`) and the `form-action` entry from Step 2.
+The form only works on the published site. Ask the owner to run `/anglesite:deploy`, then send one test review from `/review` and confirm the email arrives. Don't call the review system finished until it does. If no email arrives, re-check the three secrets (`npm run ai-worker -- secrets review`) and the `form-action` entry from Step 2.
 
 ## Step 4 — Approving reviews
 

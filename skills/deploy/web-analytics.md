@@ -12,7 +12,7 @@ Walk them through:
 1. Click **Add a site**
 2. **Hostname** — enter the site's live hostname:
    - If `SITE_DOMAIN` is in `.site-config`, use that (e.g., `www.example.com`)
-   - Otherwise, use the `CF_PROJECT_NAME.<account>.workers.dev` URL Wrangler printed in Step 3
+   - Otherwise, use the `CF_PROJECT_NAME.<account>.workers.dev` URL that the publish printed in Step 3
 3. Leave the "Enable on this site" toggle off (the beacon is injected by the layouts, not by Cloudflare's auto-injector — leaving it off prevents a double beacon)
 4. Click **Done**
 5. Cloudflare shows a JS snippet that looks like `<script ... data-cf-beacon='{"token":"abc123..."}'></script>`. Copy the **token value only** — the 32-character hex string between `"token":"` and `"}'`

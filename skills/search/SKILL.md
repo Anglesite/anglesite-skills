@@ -133,7 +133,7 @@ Run `npm run build` to generate the site and Pagefind index.
 
 After a successful build, verify:
 1. The build log says `Pagefind indexed N pages`, with N above zero
-2. `dist/client/pagefind/pagefind.js` exists (`dist/pagefind/` on a site without the Cloudflare adapter)
+2. `dist/pagefind/pagefind.js` exists
 3. `dist/client/search/index.html` contains `<pagefind-searchbox`
 4. `public/_headers` has `'wasm-unsafe-eval'` in `script-src`
 

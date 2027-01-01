@@ -9,6 +9,13 @@ supersedes: "Cloudflare Pages (originally chosen 2025-01-01; migrated 2026-05-07
 
 > **This is a default decision.** It can be revisited if it doesn't meet your goals. To change it, tell your Webmaster — they'll update this record, migrate your site to the new host, and mark this ADR as superseded.
 
+> **Update (2026-12-31): `cf` replaces Wrangler, and the Astro adapter is gone.** Cloudflare recommends [`cf`](https://developers.cloudflare.com/cf/) for all projects, and it covers every Cloudflare product with one sign-in. The hosting decision below does not change. Where this record says `wrangler deploy`, read `npm run deploy`.
+>
+> - **One folder for each Worker.** `cf` has no option that names a config file, so `worker/<name>/` holds the `cloudflare.config.ts` and `vite.config.ts` of one Worker. `template/scripts/worker.ts` builds the Worker with Vite and runs `cf` in that folder. The Mac app uses the same layout.
+> - **No `@astrojs/cloudflare` adapter.** Every page is prerendered, so the adapter only carried the Worker entry. Without it, Astro writes plain files to `dist/`, and the Worker build copies them unchanged: the files that the security scan reads (ADR-0007) are the files that go online. A site that renders a page on each request would need an adapter again.
+> - **One source for the settings.** The Worker name, the account, and the address come from `.site-config`. `cf` stops when the sign-in has no access to that account.
+> - **Review copies work again.** `wrangler versions upload` gives no address for a Worker with a Durable Object, and every site has one (passkeys). `cf previews deploy` does.
+
 ## Context and Problem Statement
 
 The website needs a hosting platform that is free (or near-free) for content-driven sites, provides global CDN distribution, automatic HTTPS, and can deploy in one command. The platform should also offer DNS, domain registration, email routing, and analytics so the owner can manage everything in one place.
@@ -46,15 +53,15 @@ Chosen option: **Cloudflare Workers Static Assets**, because it is the platform 
 * Good, because domain registration through Cloudflare is at ICANN cost with no markup
 * Good, because Web Analytics is privacy-first (no cookies); the Anglesite layouts inject the beacon when `CF_WEB_ANALYTICS_TOKEN` is set in `.site-config` (one-time setup during the first `/anglesite:deploy`)
 * Good, because Email Routing provides free email forwarding without an external email service
-* Good, because Workers run on every request — A/B test variant assignment, membership gates, and edge logic do not require a separate Worker project (same `wrangler.jsonc` deploys everything)
+* Good, because Workers run on every request — A/B test variant assignment, membership gates, and edge logic do not require a separate Worker project (the site Worker deploys everything)
 * Good, because the Cloudflare API allows the agent to manage DNS records programmatically
-* Bad, because the deploy is no longer triggered by `git push` — `npm run deploy` must be run from the owner's machine (or Wrangler must be wired into a CI provider). The off-site GitHub backup is preserved on every publish.
-* Bad, because per-branch preview URLs require `wrangler versions upload` instead of being free with each branch push (one extra command in the deploy skill)
+* Bad, because the deploy is no longer triggered by `git push` — `npm run deploy` must be run from the owner's machine (or from the GitHub Actions workflow in the template). The off-site GitHub backup is preserved on every publish.
+* Bad, because per-branch preview URLs require `npm run ai-preview` instead of being free with each branch push (one extra command in the deploy skill)
 * Bad, because Cloudflare's dashboard for Workers is laid out differently from Pages — older docs and screenshots may be stale (mitigated by the agent handling all dashboard work)
 
 ### Confirmation
 
-First deploy authenticates Wrangler (`npx wrangler login`), substitutes `CF_PROJECT_NAME` into `wrangler.jsonc`, and runs `npm run deploy`. Subsequent deploys are a single `npm run deploy` from the project root.
+First deploy signs in (`npx cf auth login`), saves `CF_PROJECT_NAME` and `CLOUDFLARE_ACCOUNT_ID` in `.site-config`, and runs `npm run deploy`. Subsequent deploys are a single `npm run deploy` from the project root.
 
 ## Pros and Cons of the Options
 
@@ -67,7 +74,7 @@ First deploy authenticates Wrangler (`npx wrangler login`), substitutes `CF_PROJ
 * Good, because Email Routing for free email forwarding
 * Good, because Workers compute is first-class — A/B tests and membership gates run on the same Worker that serves the site
 * Bad, because `git push` no longer triggers a deploy on its own; the owner runs `npm run deploy`
-* Bad, because per-branch preview URLs require `wrangler versions upload` instead of being automatic
+* Bad, because per-branch preview URLs require `npm run ai-preview` instead of being automatic
 
 ### Cloudflare Pages (legacy)
 

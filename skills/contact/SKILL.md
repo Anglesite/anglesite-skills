@@ -2,7 +2,7 @@
 name: contact
 description: "Set up a contact form with Cloudflare Workers and Turnstile"
 when_to_use: "Use when the owner wants a contact form so visitors can send messages without exposing an email address."
-allowed-tools: Bash(npm run build), Bash(npx wrangler *), Bash(npx astro check), Bash(grep *), Write, Read, Glob
+allowed-tools: Bash(npm run build), Bash(npm run ai-worker *), Bash(npx cf auth *), Bash(npx astro check), Bash(grep *), Write, Read, Glob
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -68,10 +68,10 @@ Tell the owner: "I'm setting up the server that will receive contact form submis
 Deploy the Worker first — secrets attach to an existing Worker:
 
 ```sh
-npx wrangler deploy --config worker/wrangler.toml
+npm run ai-worker -- deploy contact
 ```
 
-Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` with `--config worker/wrangler.toml`. `wrangler secret put` cannot be used here: it prompts for input the shell can't supply.
+Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` for the `contact` Worker.
 
 | Secret | Value |
 |---|---|
@@ -79,7 +79,7 @@ Then set its three secrets by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secre
 | `CONTACT_EMAIL` | the address messages are forwarded to, from Step 1 |
 | `SITE_DOMAIN` | `SITE_DOMAIN` from `.site-config` (e.g., `example.com`) |
 
-After deployment, Wrangler prints the Worker URL (e.g., `https://contact-form.ACCOUNT.workers.dev`). Save it to `.site-config` as `CONTACT_WORKER_URL=https://...` using the Write tool.
+After deployment, the command prints the Worker URL (e.g., `https://contact-form.ACCOUNT.workers.dev`). Save it to `.site-config` as `CONTACT_WORKER_URL=https://...` using the Write tool.
 
 ## Step 4 — Update CSP for the Worker URL
 
