@@ -10,7 +10,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "wrangler deploy",
     "cf-typegen": "wrangler types",
     "check": "astro check",
     "ai-setup": "tsx scripts/setup.ts",
@@ -35,7 +35,7 @@
     "ai-experiment": "tsx scripts/ab-cli.ts",
     "ai-csp": "tsx scripts/sync-headers.ts",
     "ai-premium-build": "node scripts/build-premium-routes.mjs",
-    "predeploy": "tsx scripts/pre-deploy-check.ts",
+    "predeploy": "npm run build && tsx scripts/pre-deploy-check.ts",
     "lint:css": "stylelint 'src/**/*.css'",
     "lint:md": "markdownlint-cli2 'docs/**/*.md' '*.md'"
   },

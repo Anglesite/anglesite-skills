@@ -45,7 +45,7 @@ Chosen option: "Mandatory pre-deploy scan script (hard gate)", because it runs f
 
 ### Confirmation
 
-The `scripts/pre-deploy-check.ts` script runs before every deploy. The `/anglesite:deploy` skill invokes these checks as a mandatory step (Step 2). On Cloudflare's build system, the build command `npm run build && npm run predeploy` ensures scans also run remotely — belt and suspenders.
+The `scripts/pre-deploy-check.ts` script runs before every deploy: `npm run deploy` first runs `predeploy`, which builds the site and scans that build, so the files that are scanned are the files that are published. The `/anglesite:deploy` skill invokes these checks as a mandatory step (Step 2). On Cloudflare's build system, the build command `npm run predeploy` ensures scans also run remotely — belt and suspenders.
 
 ## Pros and Cons of the Options
 

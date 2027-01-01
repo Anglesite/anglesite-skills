@@ -27,13 +27,6 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
 
-      # The optimize-images packaging e2e (test/optimize-images-packaging.test.js, #320)
-      # scaffolds a real site via scaffold.sh, which needs zsh (and rsync) — both absent
-      # from ubuntu-latest, so the suite's describe.skipIf(!hasZsh) silently skipped it
-      # here and the regression guard only ever ran on contributor Macs.
-      - name: Install zsh + rsync (for the scaffold e2e)
-        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends zsh rsync
-
       - run: pnpm install --frozen-lockfile
 
       - name: Verify skill registry is up to date
@@ -94,11 +87,8 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install zsh + rsync (for scaffold.sh)
-        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends zsh rsync
-
       - name: Scaffold a site
-        run: zsh scripts/scaffold.sh --yes "$RUNNER_TEMP/site"
+        run: bash scripts/scaffold.sh --yes "$RUNNER_TEMP/site"
 
       - name: Install and build the scaffolded site
         run: npm ci && npm run build

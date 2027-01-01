@@ -67,9 +67,11 @@ jobs:
         if: steps.guard.outputs.configured == 'true'
         run: npm ci
 
-      - name: Build
+      # The same privacy and security scan that gates a local deploy. It fails
+      # the job before anything is published.
+      - name: Build and scan
         if: steps.guard.outputs.configured == 'true'
-        run: npm run build
+        run: npm run predeploy
 
       - name: Deploy to Cloudflare Workers
         if: steps.guard.outputs.configured == 'true'

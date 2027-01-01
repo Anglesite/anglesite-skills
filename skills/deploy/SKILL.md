@@ -68,7 +68,7 @@ If the build fails, explain what went wrong in plain language and fix it before 
 
 ## Step 2 — Mandatory privacy and security scan
 
-Run the automated security scan:
+Run the automated security scan. It builds the site again first, so it always reads the files that go online:
 
 ```sh
 npm run predeploy
@@ -310,7 +310,7 @@ Once approved (or if they chose **go live**), publish the production version:
 npm run deploy
 ```
 
-This runs `npm run build && wrangler deploy`. The site is live at `CF_PROJECT_NAME.<account>.workers.dev`.
+This builds the site, runs the security scan, and publishes with `wrangler deploy` only if the scan passes. The site is live at `CF_PROJECT_NAME.<account>.workers.dev`.
 
 Tell the owner: "Your website is live! Anyone can visit it at `CF_PROJECT_NAME.<your-account>.workers.dev` — and we'll attach your custom domain in the next step."
 
@@ -409,7 +409,7 @@ Publish to Cloudflare via Wrangler:
 npm run deploy
 ```
 
-This rebuilds the site (`astro build`) and runs `wrangler deploy`, which uploads the Worker and the static assets in `dist/` to Cloudflare. The deploy is atomic — visitors keep seeing the previous version until the new one is fully uploaded.
+This rebuilds the site (`astro build`), scans that build again, and runs `wrangler deploy`, which uploads the Worker and the static assets in `dist/` to Cloudflare. The deploy is atomic — visitors keep seeing the previous version until the new one is fully uploaded.
 
 Then mirror the publish to `main` (kept for off-site backup parity, no longer triggers a build):
 
