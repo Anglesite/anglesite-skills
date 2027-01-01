@@ -36,4 +36,18 @@ describe("Cloudflare commands in skills and docs", () => {
     const wrong = named.filter(({ match }) => !match[1].startsWith("<") && !workers.includes(match[1]) && match[1] !== "…");
     expect(wrong.map(({ file, match }) => `${file}: ${match[0]}`)).toEqual([]);
   });
+
+  it("ask for the move first in every skill that needs cf", () => {
+    const skills = files.filter((file) => /^skills\/[^/]+\/SKILL\.md$/.test(file));
+    const needy = skills.filter((file) => /npm run ai-worker -- |edit[^\n]*cloudflare\.config\.ts/i.test(readFileSync(join(root, file), "utf-8")));
+    expect(needy.length).toBeGreaterThan(10);
+    const silent = needy.filter((file) => {
+      const text = readFileSync(join(root, file), "utf-8");
+      const asks = text.search(/`wrangler\.jsonc`[\s\S]*?\/anglesite:update|migrate-to-cf\.mjs/);
+      // Front matter and the intro may name the commands. The steps may not.
+      const first = text.indexOf("npm run ai-worker -- ", text.indexOf("\n## "));
+      return asks < 0 || (first >= 0 && asks > first);
+    });
+    expect(silent).toEqual([]);
+  });
 });

@@ -26,6 +26,8 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 
 ## Step 0 — Preflight
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and the commands below don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 If the owner wants to see, approve, or hide replies and mentions from other websites, and `INDIEWEB_WEBMENTION=true` is in `.site-config`, read `${CLAUDE_PLUGIN_ROOT}/skills/indieweb/review-webmentions.md` and follow it instead of the steps below.
 
 Otherwise, read `.site-config` and verify all three prerequisites:

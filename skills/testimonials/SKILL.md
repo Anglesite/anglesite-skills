@@ -26,6 +26,8 @@ Set up customer testimonial collection and display. Called when the owner asks a
 
 ## Step 0 — Check the spam-protection key
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and the commands below don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 Read `.site-config` for `TURNSTILE_SITE_KEY` — the `/review` page reads it to show the Turnstile spam check, and leaves the check out when it is missing (the Worker then rejects every submission). If it is not set, create the Turnstile widget first by following Step 2 of `${CLAUDE_PLUGIN_ROOT}/skills/contact/SKILL.md`, which saves the site key and has the owner share the Secret Key needed below.
 
 ## Step 1 — Deploy the review Worker

@@ -24,6 +24,8 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 
 ## Step 0 — Choose a platform
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and the commands below don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 Ask the owner: "Do you want to send email newsletters to your customers? It's a great way to stay in touch."
 
 If yes, ask: "Do you already use a newsletter service, or should we set one up?"

@@ -8,6 +8,7 @@ export const defineConfig = <T>(config: T): T => config;
 export const bindings = {
   assets: describe("assets"),
   text: (value: string) => ({ type: "text", value }),
+  json: (value: unknown) => ({ type: "json", value }),
   kv: describe("kv"),
   d1: describe("d1"),
   r2: describe("r2"),

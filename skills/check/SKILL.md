@@ -135,6 +135,8 @@ Check that the site works on small screens. Start the dev server if not already 
 
 ## Cloudflare account alignment
 
+If the site folder has a `wrangler.jsonc`, the site still publishes with Cloudflare's older tool. Report it under **Worth fixing soon**: "Your site uses an older publishing tool. `/anglesite:update` moves it to the new one." Then skip the rest of this section.
+
 Read `CLOUDFLARE_ACCOUNT_ID` from `.site-config`. Cloudflare MCP tools are named by suffix because the server prefix varies by install — read `${CLAUDE_PLUGIN_ROOT}/docs/cloudflare-mcp.md` once. If the ID is set and an `accounts_list` tool is available, call it and check which account is currently active. If the tool is not available, run `npx cf accounts list` and check the configured ID is among the accounts listed; a missing ID counts as "differ" below.
 
 - If the active account matches the configured one, mark this category as **All good**.

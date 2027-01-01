@@ -2,7 +2,7 @@
 name: update
 description: "Update site dependencies and template files to the latest version"
 when_to_use: "Use when the owner asks to update the site, get the latest Anglesite features, or fix outdated dependencies or security warnings."
-allowed-tools: Bash(bash *), Bash(npm run *), Bash(npm install *), Bash(npm outdated *), Bash(npm audit *), Bash(npx astro check), Bash(git status *), Bash(git rev-parse *), Bash(git checkout draft), Bash(git checkout -b draft), Bash(git add *), Bash(git commit *), Bash(git restore *), Write, Read, Glob, Edit
+allowed-tools: Bash(bash *), Bash(node *), Bash(npx cf auth *), Bash(npm run *), Bash(npm install *), Bash(npm outdated *), Bash(npm audit *), Bash(npx astro check), Bash(git status *), Bash(git rev-parse *), Bash(git checkout draft), Bash(git checkout -b draft), Bash(git add *), Bash(git commit *), Bash(git restore *), Write, Read, Glob, Edit
 disable-model-invocation: true
 # Plugin source: hidden from skills.sh discovery. The installable Agent Skills
 # copy is generated into Anglesite/agent-skills (docs/dev/agent-skills.md).
@@ -85,6 +85,18 @@ npm install
 ```
 
 To undo a single changed file instead, run `git restore --source=HEAD --staged --worktree -- <path>` with that file's path.
+
+## Step 0½ — Move from Wrangler to `cf` (older sites only)
+
+Check if the site still publishes with Cloudflare's older tool:
+
+```sh
+node "${CLAUDE_PLUGIN_ROOT}/scripts/migrate-to-cf.mjs" check .
+```
+
+If it prints "There is nothing to move.", go to Step 1. Otherwise read `${CLAUDE_PLUGIN_ROOT}/docs/move-to-cf.md` and follow its steps 1 to 4 now, before you compare files: the comparison expects the new layout. Don't commit until its `verify` command says that the settings match, because it compares with the last commit.
+
+If the site can't move, or the owner wants to wait, use the list in "Stay on Wrangler" in that document for the rest of this update.
 
 ## Step 1 — Compare template files
 
@@ -199,6 +211,12 @@ npx astro check
 npm run build
 ```
 
+If Step 0½ moved the site to `cf`, also make a trial publish. It changes nothing online:
+
+```sh
+npm run deploy -- --dry-run
+```
+
 If the build fails after updates:
 1. Read the error message carefully
 2. Identify which update caused the break
@@ -257,6 +275,8 @@ Present a plain-English summary. No file paths, no package names, no version num
 - [npm audit results — clean or what was fixed]
 
 Your site builds successfully and everything looks good. Want me to deploy the update?"
+
+If Step 0½ moved the site, add: "Your site now uses Cloudflare's new publishing tool. The live site hasn't changed yet. The next time you publish, a browser window asks you to sign in to Cloudflare once."
 
 If nothing meaningful changed (site was already up to date), keep it short: "Your site is already up to date — no changes needed."
 

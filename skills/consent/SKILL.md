@@ -32,6 +32,8 @@ A site that only uses Cloudflare Web Analytics (cookieless, the default) does **
 
 ## Step 0 — Check prerequisites
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and the commands below don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 Read `.site-config`. If `CONSENT_VERSION` is already set, this is an update — tell the owner: "Consent is already set up. I can update categories, regenerate the banner, or refresh the privacy policy. What would you like to do?" Then jump to the appropriate step.
 
 ## Step 1 — Pick categories

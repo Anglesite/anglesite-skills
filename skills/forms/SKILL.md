@@ -31,6 +31,8 @@ Read `EXPLAIN_STEPS` from `.site-config`. If `true` or not set, explain before e
 
 ## Step 0 — Check prerequisites
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and the commands below don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 Read `.site-config`:
 
 - `CF_PROJECT_NAME` must be set (deployed at least once)

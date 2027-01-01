@@ -167,6 +167,8 @@ Shopify Buy Button works well for any catalog size. If the owner outgrows the St
 
 After setup, the `/anglesite:add-store` skill deploys the ecommerce webhook worker for revenue tracking. If this skill was invoked directly (not via add-store), set up the Shopify webhook:
 
+If the site folder has a `wrangler.jsonc`, the site still uses Cloudflare's older tool, and these commands don't work on it. Ask the owner to run `/anglesite:update` first: it moves the site to the new tool.
+
 1. Deploy: `npm run ai-worker -- deploy ecommerce`
 2. Set the secret `SHOPIFY_WEBHOOK_SECRET` by following `${CLAUDE_PLUGIN_ROOT}/docs/worker-secrets.md` for the `ecommerce` Worker
 3. Register webhook in Shopify admin → Settings → Notifications → Webhooks → `orders/paid` → URL: `https://ecommerce-webhooks.<subdomain>.workers.dev/webhook/shopify`

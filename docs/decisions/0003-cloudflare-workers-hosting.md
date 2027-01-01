@@ -15,6 +15,7 @@ supersedes: "Cloudflare Pages (originally chosen 2025-01-01; migrated 2026-05-07
 > - **No `@astrojs/cloudflare` adapter.** Every page is prerendered, so the adapter only carried the Worker entry. Without it, Astro writes plain files to `dist/`, and the Worker build copies them unchanged: the files that the security scan reads (ADR-0007) are the files that go online. A site that renders a page on each request would need an adapter again.
 > - **One source for the settings.** The Worker name, the account, and the address come from `.site-config`. `cf` stops when the sign-in has no access to that account.
 > - **Review copies work again.** `wrangler versions upload` gives no address for a Worker with a Durable Object, and every site has one (passkeys). `cf previews deploy` does.
+> - **Existing sites move in `/anglesite:update`.** `scripts/migrate-to-cf.mjs` writes the new configs with the site's own names and ids, and compares them with the old ones before anything is committed ([steps and way back](../move-to-cf.md)). `cf migrate` converts one config file and leaves Durable Objects to do by hand, so it does not fit a site with seven Workers and a passkey store.
 
 ## Context and Problem Statement
 
