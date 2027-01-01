@@ -32,10 +32,32 @@ import {
   cpSync,
   rmSync,
 } from "node:fs";
-import { join, resolve, dirname, relative } from "node:path";
+import { join, resolve, dirname, relative, sep } from "node:path";
 import { SKILL_GROUPS, checkGroups, renderSkillsShConfig } from "./agent-skills-groups.ts";
 
 const PLUGIN_VAR = "${CLAUDE_PLUGIN_ROOT}";
+
+/**
+ * Stands in for the installed skill's own folder in commands. The plugin runs
+ * commands from the site's folder with an absolute plugin path, but the spec
+ * has no variable for a skill's path, so the agent fills this one in (see
+ * PATHS_NOTE). Written in capitals like the sources' SOURCE_URL placeholders.
+ */
+const SKILL_DIR = "SKILL_DIR";
+
+/** Added to the top of every skill whose instructions run a bundled script. */
+export const PATHS_NOTE = [
+  `> **Paths in this skill.** Run every command from the site's folder. In commands, replace \`${SKILL_DIR}\``,
+  "> with the absolute path of the folder that holds this `SKILL.md`. Paths that start with `references/`",
+  "> are in that same folder. This also applies to the commands in the files under `references/`.",
+].join("\n");
+
+/**
+ * Skills an agent must not start by itself, because they publish the site or
+ * change its DNS. The plugin says this with `disable-model-invocation`, which
+ * the spec lacks; Codex reads it from `agents/openai.yaml` instead.
+ */
+export const EXPLICIT_ONLY_SKILLS = ["deploy", "domain"];
 
 const AUTHOR = "David W. Keith";
 /** Where the publish tree is built; dist/ is gitignored. */
@@ -192,6 +214,10 @@ const PLUGIN_VAR_RE = /\$\{CLAUDE_PLUGIN_ROOT\}/g;
 // Matches ${CLAUDE_PLUGIN_ROOT}/<path>, stopping at whitespace or markdown
 // delimiters. Trailing sentence punctuation is trimmed afterwards.
 const REF_RE = /\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s)`\]"']+)/g;
+// A bundled script that a command runs (`node ${ROOT}/x.mjs`, quoted or not) or
+// that inline code imports (`from '${ROOT}/x.mjs'`).
+const RUN_RE = /\b(node|npx tsx|tsx|bash|zsh|sh)([ \t]+)["']?\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s)`\]"']+)["']?/g;
+const IMPORT_RE = /\b(from\s+|import\(\s*)(["'])\$\{CLAUDE_PLUGIN_ROOT\}\//g;
 
 /**
  * Normalize a captured reference into a copyable plugin-root-relative path:
@@ -203,9 +229,10 @@ function cleanRefPath(p: string): string {
 
 /**
  * Rewrite a skill body for the Agent Skills format. Cross-skill references are
- * turned into plain mentions (each skill installs independently); every other
- * ${CLAUDE_PLUGIN_ROOT}/<path> reference is rewritten to references/<path> and
- * the path is recorded so the file can be bundled.
+ * turned into plain mentions (each skill installs independently); a script that
+ * a command runs becomes "SKILL_DIR/references/<path>"; every other
+ * ${CLAUDE_PLUGIN_ROOT}/<path> reference is rewritten to references/<path>. Each
+ * path is recorded so the file can be bundled.
  */
 export function rewriteBody(body: string): {
   body: string;
@@ -251,6 +278,14 @@ export function rewriteBody(body: string): {
   while ((m = REF_RE.exec(out)) !== null) {
     references.add(cleanRefPath(m[1]));
   }
+  //    A command needs more than a relative path: it runs in the site's folder,
+  //    so it gets the skill's own folder in front (quoted, as it may have spaces).
+  out = out.replace(
+    RUN_RE,
+    (_m, runner: string, gap: string, path: string) =>
+      `${runner}${gap}"${SKILL_DIR}/references/${path}"`,
+  );
+  out = out.replace(IMPORT_RE, `$1$2${SKILL_DIR}/references/`);
   out = out.replace(/\$\{CLAUDE_PLUGIN_ROOT\}\//g, "references/");
   // Any leftover bare ${CLAUDE_PLUGIN_ROOT} (without a path) -> references root.
   out = out.replace(PLUGIN_VAR_RE, "references");
@@ -396,18 +431,32 @@ function resolveImport(target: string): string {
   return candidates.find((c) => existsSync(c)) ?? target;
 }
 
-/** All script files under a path (the file itself, or a directory walk). */
+/** All files under a path (the file itself, or a directory walk). */
+function filesUnder(path: string): string[] {
+  if (statSync(path).isFile()) return [path];
+  return readdirSync(path, { withFileTypes: true }).flatMap((e) => filesUnder(join(path, e.name)));
+}
+
+/** All script files under a path. */
 function scriptFilesUnder(path: string): string[] {
-  const st = statSync(path);
-  if (st.isFile()) return SCRIPT_FILE_RE.test(path) ? [path] : [];
-  return readdirSync(path, { withFileTypes: true }).flatMap((e) =>
-    scriptFilesUnder(join(path, e.name)),
-  );
+  return filesUnder(path).filter((f) => SCRIPT_FILE_RE.test(f));
 }
 
 // ---------------------------------------------------------------------------
 // emitSkill — write the result + bundled references to disk
 // ---------------------------------------------------------------------------
+
+// Copied into the site as is, so its plugin variable is for the plugin's own MCP
+// server, which a standalone install doesn't have (docs/dev/agent-skills.md).
+const KEEPS_PLUGIN_VAR = new Set(["references/template/.mcp.json"]);
+
+/** Put the paths note right after the frontmatter. */
+function withPathsNote(skillMd: string): string {
+  return skillMd.replace(
+    /^(---\n[\s\S]*?\n---\n)\n*/,
+    (_m, fm: string) => `${fm}\n${PATHS_NOTE}\n\n`,
+  );
+}
 
 // Top-level directories too large to bundle wholesale for a dynamic reference.
 const NO_BULK_BUNDLE = new Set(["template"]);
@@ -444,7 +493,7 @@ export function emitSkill(
   if (existsSync(skillDir)) rmSync(skillDir, { recursive: true, force: true });
   mkdirSync(skillDir, { recursive: true });
 
-  writeFileSync(join(skillDir, "SKILL.md"), result.skillMd.endsWith("\n") ? result.skillMd : result.skillMd + "\n");
+  let runsBundledScript = result.skillMd.includes(`${SKILL_DIR}/`);
 
   const bundled = new Set<string>();
 
@@ -499,14 +548,15 @@ export function emitSkill(
     // links (e.g. a skill's companion doc pointing at another plugin doc).
     // Rewrite those the same way the top-level SKILL.md body is rewritten,
     // and bundle whatever they point to, so the chain resolves standalone
-    // instead of shipping a dangling variable reference.
-    if (st.isFile() && relPath.endsWith(".md")) {
-      const content = readFileSync(src, "utf-8");
-      if (content.includes(PLUGIN_VAR)) {
-        const { body: rewritten, references: nestedRefs } = rewriteBody(content);
-        writeFileSync(dest, rewritten);
-        for (const nestedRef of nestedRefs) bundleRef(nestedRef);
-      }
+    // instead of shipping a dangling variable reference. This covers the files of
+    // a directory bundled whole (docs/import/) too.
+    for (const mdFile of filesUnder(src).filter((f) => f.endsWith(".md"))) {
+      const content = readFileSync(mdFile, "utf-8");
+      if (!content.includes(PLUGIN_VAR)) continue;
+      const { body: rewritten, references: nestedRefs } = rewriteBody(content);
+      writeFileSync(join(skillDir, "references", relative(pluginRoot, mdFile)), rewritten);
+      runsBundledScript ||= rewritten.includes(`${SKILL_DIR}/`);
+      for (const nestedRef of nestedRefs) bundleRef(nestedRef);
     }
     // Shell scripts read plugin files through $PLUGIN_ROOT at runtime (e.g.
     // scaffold.sh copies $PLUGIN_ROOT/template); bundle those explicitly, even
@@ -541,7 +591,64 @@ export function emitSkill(
     bundleDynamicRef(ref);
   }
 
+  const skillMd = runsBundledScript ? withPathsNote(result.skillMd) : result.skillMd;
+  writeFileSync(join(skillDir, "SKILL.md"), skillMd.endsWith("\n") ? skillMd : skillMd + "\n");
+
+  if (EXPLICIT_ONLY_SKILLS.includes(result.name)) {
+    mkdirSync(join(skillDir, "agents"), { recursive: true });
+    writeFileSync(join(skillDir, "agents", "openai.yaml"), OPENAI_EXPLICIT_ONLY);
+  }
+
+  // Only the plugin sets this variable, so an agent can't resolve one left behind.
+  for (const file of filesUnder(skillDir)) {
+    const rel = relative(skillDir, file).split(sep).join("/");
+    if (!KEEPS_PLUGIN_VAR.has(rel) && readFileSync(file, "utf-8").includes(PLUGIN_VAR)) {
+      warnings.push(`LEFTOVER VARIABLE: ${rel} still contains ${PLUGIN_VAR}`);
+    }
+  }
+
   return warnings;
+}
+
+// ---------------------------------------------------------------------------
+// Files for other agents
+// ---------------------------------------------------------------------------
+
+/** Codex's per-skill settings: https://learn.chatgpt.com/docs/build-skills */
+const OPENAI_EXPLICIT_ONLY = `# Generated. Codex runs this skill only when the person names it ($skill-name).
+policy:
+  allow_implicit_invocation: false
+`;
+
+export interface PackageInfo {
+  name: string;
+  version: string;
+  description: string;
+  license: string;
+  homepage: string;
+  keywords: string[];
+}
+
+/**
+ * The manifest that makes the publish repo an Agent Plugin
+ * (https://agent-plugins.org/specification): with it, agents that support the
+ * standard install the whole skills/ folder as one plugin. It targets 1.0.0
+ * because a client must reject a version it doesn't know, and the export uses
+ * nothing that 1.1.0 adds.
+ */
+export function renderPluginManifest(pkg: PackageInfo): string {
+  const manifest = {
+    $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+    name: pkg.name,
+    version: pkg.version,
+    description: pkg.description,
+    author: { name: AUTHOR },
+    homepage: pkg.homepage,
+    repository: SOURCE,
+    license: pkg.license,
+    keywords: pkg.keywords,
+  };
+  return JSON.stringify(manifest, null, 2) + "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -567,7 +674,8 @@ export function buildAll({ root, outRoot, only = [], log = () => {} }: BuildAllO
   // users). Widening this glob would publish internal tooling to skills.sh.
   const skillsDir = join(root, "skills");
   const skillsOut = join(outRoot, "skills");
-  const version = JSON.parse(readFileSync(join(root, "package.json"), "utf-8")).version;
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf-8")) as PackageInfo;
+  const { version } = pkg;
 
   const names = readdirSync(skillsDir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(skillsDir, e.name, "SKILL.md")))
@@ -608,7 +716,12 @@ export function buildAll({ root, outRoot, only = [], log = () => {} }: BuildAllO
     cpSync(join(root, "LICENSE"), join(outRoot, "LICENSE"));
     // skills.sh repo-page sections; every skill must sit in exactly one group.
     writeFileSync(join(outRoot, "skills.sh.json"), renderSkillsShConfig(SKILL_GROUPS));
-    for (const w of checkGroups(SKILL_GROUPS, names)) {
+    writeFileSync(join(outRoot, "plugin.json"), renderPluginManifest(pkg));
+    const unknown = EXPLICIT_ONLY_SKILLS.filter((n) => !names.includes(n));
+    for (const w of [
+      ...checkGroups(SKILL_GROUPS, names),
+      ...unknown.map((n) => `EXPLICIT_ONLY_SKILLS names an unknown skill ${n}`),
+    ]) {
       log(`⚠ ${w}`);
       totalWarnings++;
     }
@@ -684,6 +797,11 @@ export function renderIndex(
     "```",
     "",
     "Start with `start` in an empty folder: it scaffolds the site the other skills work on.",
+    "",
+    "This repository is also one [Agent Plugin](https://agent-plugins.org), with all the skills in it, for",
+    "agents that [support the standard](https://agent-plugins.org/compatible-clients).",
+    "",
+    `In Codex, ${EXPLICIT_ONLY_SKILLS.map((n) => `\`$${n}\``).join(" and ")} run only when you name them, because they publish the site or change its DNS.`,
     "",
     "## Skills",
     "",
