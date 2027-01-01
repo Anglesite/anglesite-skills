@@ -18,6 +18,9 @@ import {
   formatToolList,
   specDescription,
   shellRootRefs,
+  renderPluginManifest,
+  PATHS_NOTE,
+  EXPLICIT_ONLY_SKILLS,
 } from "../bin/build-agent-skills.ts";
 import { buildPublishTree } from "./helpers/agent-skills-build.ts";
 import { SKILL_GROUPS, checkGroups, renderSkillsShConfig } from "../bin/agent-skills-groups.ts";
@@ -126,6 +129,31 @@ describe("rewriteBody", () => {
     expect(references).not.toContain("template/scripts/booking.ts:extractBrandColor()");
     expect(body).toContain("references/template/scripts/booking.ts:extractBrandColor()");
   });
+
+  // Commands run in the site's folder, so a path relative to the skill fails there.
+  it("puts the skill's own folder in front of a script that a command runs", () => {
+    const { body, references } = rewriteBody(
+      'bash "${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.sh" --yes .\n' +
+        'node ${CLAUDE_PLUGIN_ROOT}/scripts/a.mjs "URL" > out.json\n' +
+        "- safari: `node ${CLAUDE_PLUGIN_ROOT}/scripts/b.mjs` (batch)\n" +
+        "import { x } from '${CLAUDE_PLUGIN_ROOT}/scripts/c.mjs';\n" +
+        "**Location:** `${CLAUDE_PLUGIN_ROOT}/scripts/d.mjs`\n",
+    );
+    expect(body).toBe(
+      'bash "SKILL_DIR/references/scripts/scaffold.sh" --yes .\n' +
+        'node "SKILL_DIR/references/scripts/a.mjs" "URL" > out.json\n' +
+        '- safari: `node "SKILL_DIR/references/scripts/b.mjs"` (batch)\n' +
+        "import { x } from 'SKILL_DIR/references/scripts/c.mjs';\n" +
+        "**Location:** `references/scripts/d.mjs`\n",
+    );
+    expect(references).toEqual([
+      "scripts/a.mjs",
+      "scripts/b.mjs",
+      "scripts/c.mjs",
+      "scripts/d.mjs",
+      "scripts/scaffold.sh",
+    ]);
+  });
 });
 
 describe("validation", () => {
@@ -232,6 +260,45 @@ describe("emitSkill", () => {
     expect(existsSync(join(outRoot, "demo", "references/docs/y.md"))).toBe(true);
     const rewrittenA = readFileSync(join(outRoot, "demo", "references/docs/a.md"), "utf-8");
     expect(rewrittenA).toBe("see references/docs/x.md\n");
+  });
+
+  it("rewrites markdown inside a directory that is bundled whole", () => {
+    writePlugin("docs/import/wix.md", "node ${CLAUDE_PLUGIN_ROOT}/scripts/wix.mjs\n");
+    writePlugin("scripts/wix.mjs", "export {};\n");
+    const warnings = emitSkill(result("demo", ["docs/import/<PLATFORM>.md"]), pluginRoot, outRoot);
+    expect(readFileSync(join(outRoot, "demo", "references/docs/import/wix.md"), "utf-8")).toBe(
+      'node "SKILL_DIR/references/scripts/wix.mjs"\n',
+    );
+    expect(existsSync(join(outRoot, "demo", "references/scripts/wix.mjs"))).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+
+  it("explains SKILL_DIR once, also when only a bundled doc has a command", () => {
+    writePlugin("docs/a.md", "node ${CLAUDE_PLUGIN_ROOT}/scripts/x.mjs\n");
+    writePlugin("docs/plain.md", "# Plain\n");
+    writePlugin("scripts/x.mjs", "export {};\n");
+    emitSkill(result("runs", ["docs/a.md"]), pluginRoot, outRoot);
+    emitSkill(result("reads", ["docs/plain.md"]), pluginRoot, outRoot);
+    const runs = readFileSync(join(outRoot, "runs", "SKILL.md"), "utf-8");
+    expect(runs).toBe(`---\nname: runs\ndescription: "x"\n---\n\n${PATHS_NOTE}\n\nBody.\n`);
+    expect(readFileSync(join(outRoot, "reads", "SKILL.md"), "utf-8")).not.toContain("SKILL_DIR");
+  });
+
+  it("warns when a bundled file keeps the plugin variable", () => {
+    writePlugin("docs/tool.json", '{"path": "${CLAUDE_PLUGIN_ROOT}/x"}\n');
+    const warnings = emitSkill(result("demo", ["docs/tool.json"]), pluginRoot, outRoot);
+    expect(warnings).toEqual([
+      "LEFTOVER VARIABLE: references/docs/tool.json still contains ${CLAUDE_PLUGIN_ROOT}",
+    ]);
+  });
+
+  it("marks only the explicit-only skills for Codex", () => {
+    emitSkill(result("deploy", []), pluginRoot, outRoot);
+    emitSkill(result("seo", []), pluginRoot, outRoot);
+    expect(readFileSync(join(outRoot, "deploy", "agents/openai.yaml"), "utf-8")).toMatch(
+      /^policy:\n {2}allow_implicit_invocation: false$/m,
+    );
+    expect(existsSync(join(outRoot, "seo", "agents"))).toBe(false);
   });
 
   it("emits a MISSING REFERENCE warning when a nested reference's target doesn't exist", () => {
@@ -426,6 +493,44 @@ describe("publish tree", () => {
     expect(config.groupings[0].skills[0]).toBe("start");
   });
 
+  // Agent Plugins 1.0.0: a wrong type or an unknown version makes a client reject
+  // the whole plugin, so check the manifest against the spec's closed field list.
+  it("carries an Agent Plugins manifest at the repo root", () => {
+    const text = readFileSync(join(PUBLISHED.outRoot, "plugin.json"), "utf-8");
+    expect(text).toBe(
+      renderPluginManifest(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8"))),
+    );
+    const { $schema, name, author, keywords, ...rest } = JSON.parse(text);
+    expect($schema).toBe("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
+    expect(name).toBe("anglesite");
+    expect(author).toEqual({ name: expect.any(String) });
+    expect(keywords.every((k: unknown) => typeof k === "string")).toBe(true);
+    expect(rest.version).toBe(VERSION);
+    expect(Object.keys(rest).sort()).toEqual([
+      "description",
+      "homepage",
+      "license",
+      "repository",
+      "version",
+    ]);
+    for (const value of Object.values(rest)) expect(value).toEqual(expect.any(String));
+  });
+
+  // The build finds the template through the setup scripts' $PLUGIN_ROOT reads.
+  it.each(["start", "import", "convert", "design-import", "update"])(
+    "%s bundles the site template that its setup script copies",
+    (name) => {
+      expect(existsSync(join(OUT_DIR, name, "references/template/package.json"))).toBe(true);
+    },
+  );
+
+  it("keeps every explicit-only skill a manual skill in the plugin too", () => {
+    for (const name of EXPLICIT_ONLY_SKILLS) {
+      const source = readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf-8");
+      expect(parseSkill(source, VERSION).disableModelInvocation, name).toBe(true);
+      expect(existsSync(join(OUT_DIR, name, "agents/openai.yaml")), name).toBe(true);
+    }
+  });
 
   const skillNames = readdirSync(SKILLS_DIR, { withFileTypes: true })
     .filter((e) => e.isDirectory() && existsSync(join(SKILLS_DIR, e.name, "SKILL.md")))
@@ -452,10 +557,10 @@ describe("publish tree", () => {
     expect(md.split("\n").length, "SKILL.md should stay within 500 lines").toBeLessThanOrEqual(500);
   });
 
-  it("every generated SKILL.md is free of unresolved plugin variables", () => {
-    for (const name of skillNames) {
-      const md = readFileSync(join(OUT_DIR, name, "SKILL.md"), "utf-8");
-      expect(md.includes("${CLAUDE_PLUGIN_ROOT}"), `${name} leaks CLAUDE_PLUGIN_ROOT`).toBe(false);
-    }
+  it("every generated markdown file is free of unresolved plugin variables", () => {
+    const leaks = readdirSync(OUT_DIR, { recursive: true, encoding: "utf-8" })
+      .filter((f) => f.endsWith(".md"))
+      .filter((f) => readFileSync(join(OUT_DIR, f), "utf-8").includes("${CLAUDE_PLUGIN_ROOT}"));
+    expect(leaks).toEqual([]);
   });
 });
