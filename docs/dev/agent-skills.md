@@ -7,7 +7,7 @@ Anglesite is distributed two ways from one source:
 2. **Open Agent Skills** — a spec-compliant ([agentskills.io](https://agentskills.io) /
    [skills.sh](https://www.skills.sh)) export published to
    [`Anglesite/agent-skills`](https://github.com/Anglesite/agent-skills), installable with
-   `npx skills add Anglesite/agent-skills` (or `--skill <name>` for one).
+   `npx skills add Anglesite/agent-skills` (or `--skill anglesite-<name>` for one).
 
 The two coexist. `skills/` is the **source of truth**. The export is **generated** by
 `bin/build-agent-skills.ts` (`pnpm build:agent-skills`) into the gitignored
@@ -37,11 +37,12 @@ single file cannot satisfy both formats:
 | `when_to_use` | not in spec (the spec `description` must cover what *and* when) | appended to `description` |
 | `allowed-tools` as a comma list or YAML array | spec wants one space-separated string | re-joined with single spaces; `Bash(npm run build)` keeps its inner spaces |
 | `metadata.internal: true` (on every plugin source) | skills.sh discovery flag | not copied — the export is the discoverable copy |
-| cross-skill links to other `SKILL.md` | no spec mechanism | rewritten to a plain mention (``the `x` skill``); each skill installs independently |
+| cross-skill links to other `SKILL.md` | no spec mechanism | rewritten to a plain mention (``the `anglesite-x` skill``); each skill installs independently |
+| the `anglesite:` namespace (`/anglesite:check`) | no spec mechanism | the name itself gets the prefix, `anglesite-check-website`; see [Names](#names) |
 
 ## What the transformer does
 
-Per `skills/<name>/SKILL.md` it emits `dist/agent-skills/skills/<name>/`:
+Per `skills/<name>/SKILL.md` it emits `dist/agent-skills/skills/anglesite-<name>/`:
 
 - **Frontmatter** normalized to the spec: `name`, `description` (source
   `description` + `when_to_use`), `license: ISC`, `compatibility` (Cloudflare/Node
@@ -72,9 +73,27 @@ Per `skills/<name>/SKILL.md` it emits `dist/agent-skills/skills/<name>/`:
   `import`, `convert`, and `design-import` ship the full `template/` and can scaffold
   standalone. (`template/` is otherwise kept out of placeholder bundling.)
 
+## Names
+
+Other agents put the skills of all publishers in one flat list, and Codex shows the model
+only the names. Names such as `start` or `check` say too little there and can be the same as
+another publisher's. So `exportName` in `bin/agent-skills-names.ts` puts `anglesite-` in front of
+each source name, and `FULLER_NAMES` in that file gives the vague ones more words
+(`check` → `anglesite-check-website`). The plugin keeps its short names.
+
+The build uses the exported name for the folder, the `name` field, `skills.sh.json`, and the index.
+In the skills and the docs bundled with them, it also changes `/anglesite:check` and "the `check` skill".
+It doesn't change the files of the site template (see the limitations below).
+
+When you add a skill, give it an entry in `FULLER_NAMES` if its name alone doesn't say what it
+does. Don't change a published name without a good reason: the skills CLI doesn't rename the
+copies that people have, so they must remove the old one and install again.
+
+## Other files
+
 `deploy` and `domain` also get `agents/openai.yaml` with `allow_implicit_invocation: false`.
 [Codex](https://learn.chatgpt.com/docs/build-skills) then runs them only when the person names
-them (`$deploy`), as `disable-model-invocation` does in the plugin. The list is
+them (`$anglesite-deploy`), as `disable-model-invocation` does in the plugin. The list is
 `EXPLICIT_ONLY_SKILLS` in `bin/build-agent-skills.ts`: skills that publish or change DNS.
 
 A full build also writes the publish repo's `README.md` (skills.sh badge, install commands, and index),
@@ -120,6 +139,9 @@ warning. Run it by hand from the Actions tab (`workflow_dispatch`) after rotatin
 
 ## Known limitations / follow-ups
 
+- **Template files keep the plugin's command names.** A new site's `CLAUDE.md` and scripts say
+  `/anglesite:deploy`, not `/anglesite-deploy`. The template stays the same in both channels, because
+  the update skill compares a site with it.
 - **Duplicated bundles.** Skills that read a business-type guide
   (`docs/smb/<BUSINESS_TYPE>.md`) bundle the whole `docs/smb/` catalog (688 KB), and
   five skills bundle `template/` (2.3 MB). The published tree is ~22 MB, but git

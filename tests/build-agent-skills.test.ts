@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { readdirSync, readFileSync, existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import {
   parseSkill,
@@ -21,9 +21,11 @@ import {
   renderPluginManifest,
   PATHS_NOTE,
   EXPLICIT_ONLY_SKILLS,
+  renameSkillMentions,
 } from "../bin/build-agent-skills.ts";
 import { buildPublishTree } from "./helpers/agent-skills-build.ts";
 import { SKILL_GROUPS, checkGroups, renderSkillsShConfig } from "../bin/agent-skills-groups.ts";
+import { FULLER_NAMES, exportName } from "../bin/agent-skills-names.ts";
 
 const ROOT = resolve(__dirname, "..");
 const SKILLS_DIR = join(ROOT, "skills");
@@ -104,9 +106,9 @@ describe("rewriteBody", () => {
         "Read `${CLAUDE_PLUGIN_ROOT}/skills/themes/SKILL.md`. " +
         "[buy-button](${CLAUDE_PLUGIN_ROOT}/skills/buy-button/SKILL.md)",
     );
-    expect(body).toContain("the `donations` skill");
-    expect(body).toContain("the `themes` skill");
-    expect(body).toContain("the `buy-button` skill");
+    expect(body).toContain("the `anglesite-donations` skill");
+    expect(body).toContain("the `anglesite-themes` skill");
+    expect(body).toContain("the `anglesite-buy-button` skill");
     expect(body).not.toContain("CLAUDE_PLUGIN_ROOT");
     // No nested code spans from the backticked form.
     expect(body).not.toMatch(/`the `/);
@@ -156,6 +158,33 @@ describe("rewriteBody", () => {
   });
 });
 
+describe("renameSkillMentions", () => {
+  it("gives commands and named skills their exported names", () => {
+    expect(
+      renameSkillMentions(
+        "Run `/anglesite:check --fix`, then /anglesite:seo. See the `reputation` skill, the deploy skill's log, " +
+          "the `copy-edit` and `repurpose` skills, and the start, themes, or design-import skills.",
+      ),
+    ).toBe(
+      "Run `/anglesite-check-website --fix`, then /anglesite-seo. See the `anglesite-review-replies` skill, " +
+        "the anglesite-deploy skill's log, the `anglesite-copy-edit` and `anglesite-repurpose-post` skills, " +
+        "and the anglesite-create-website, anglesite-themes, or anglesite-design-import skills.",
+    );
+  });
+
+  it("leaves values, ordinary words, unknown names, and exported names alone", () => {
+    for (const text of [
+      "The `email` field and the `domain` value.",
+      "Good photography skills help. This skill, and that skill.",
+      "Type /anglesite:skill-name to start the `other` skill.",
+      "Copy references/skills/import/platform-detection.md.",
+      "the `anglesite-deploy` skill, or /anglesite-deploy",
+    ]) {
+      expect(renameSkillMentions(text)).toBe(text);
+    }
+  });
+});
+
 describe("validation", () => {
   it("accepts spec-compliant names and rejects invalid ones", () => {
     expect(validateSkillName("buy-button")).toEqual([]);
@@ -173,7 +202,7 @@ describe("validation", () => {
 describe("buildFrontmatter", () => {
   it("emits only spec fields plus metadata, dropping plugin-only keys", () => {
     const fm = buildFrontmatter(parseSkill(sample, VERSION), VERSION);
-    expect(fm).toMatch(/^name: demo$/m);
+    expect(fm).toMatch(/^name: anglesite-demo$/m);
     expect(fm).toMatch(/^license: ISC$/m);
     expect(fm).toMatch(/^compatibility: /m);
     expect(fm).toMatch(/invocation: "user-facing"/);
@@ -194,7 +223,7 @@ describe("inferCompatibility", () => {
 describe("renderIndex", () => {
   it("lists install commands per skill", () => {
     const md = renderIndex([{ name: "seo", description: "SEO", invocation: "user-facing" }], VERSION);
-    expect(md).toContain("npx skills add Anglesite/agent-skills --skill start");
+    expect(md).toContain("npx skills add Anglesite/agent-skills --skill anglesite-create-website");
     expect(md).toContain("[`seo`](skills/seo/SKILL.md)");
   });
 
@@ -284,6 +313,15 @@ describe("emitSkill", () => {
     expect(readFileSync(join(outRoot, "reads", "SKILL.md"), "utf-8")).not.toContain("SKILL_DIR");
   });
 
+  it("renames skills in bundled docs, but not in the site template", () => {
+    writePlugin("docs/a.md", "Run /anglesite:check.\n");
+    writePlugin("template/CLAUDE.md", "Run /anglesite:check.\n");
+    emitSkill(result("demo", ["docs/a.md", "template/CLAUDE.md"]), pluginRoot, outRoot);
+    const read = (rel: string) => readFileSync(join(outRoot, "demo/references", rel), "utf-8");
+    expect(read("docs/a.md")).toBe("Run /anglesite-check-website.\n");
+    expect(read("template/CLAUDE.md")).toBe("Run /anglesite:check.\n");
+  });
+
   it("warns when a bundled file keeps the plugin variable", () => {
     writePlugin("docs/tool.json", '{"path": "${CLAUDE_PLUGIN_ROOT}/x"}\n');
     const warnings = emitSkill(result("demo", ["docs/tool.json"]), pluginRoot, outRoot);
@@ -293,12 +331,12 @@ describe("emitSkill", () => {
   });
 
   it("marks only the explicit-only skills for Codex", () => {
-    emitSkill(result("deploy", []), pluginRoot, outRoot);
-    emitSkill(result("seo", []), pluginRoot, outRoot);
-    expect(readFileSync(join(outRoot, "deploy", "agents/openai.yaml"), "utf-8")).toMatch(
+    emitSkill(result("anglesite-deploy", []), pluginRoot, outRoot);
+    emitSkill(result("anglesite-seo", []), pluginRoot, outRoot);
+    expect(readFileSync(join(outRoot, "anglesite-deploy", "agents/openai.yaml"), "utf-8")).toMatch(
       /^policy:\n {2}allow_implicit_invocation: false$/m,
     );
-    expect(existsSync(join(outRoot, "seo", "agents"))).toBe(false);
+    expect(existsSync(join(outRoot, "anglesite-seo", "agents"))).toBe(false);
   });
 
   it("emits a MISSING REFERENCE warning when a nested reference's target doesn't exist", () => {
@@ -421,6 +459,7 @@ describe("skills.sh groupings", () => {
   it("renders the spec's top-level shape", () => {
     const config = JSON.parse(renderSkillsShConfig(groups));
     expect(Object.keys(config).sort()).toEqual(["$schema", "groupings", "notGrouped"]);
+    expect(config.groupings[0].skills).toEqual(["anglesite-x", "anglesite-y"]);
   });
 });
 
@@ -450,7 +489,7 @@ describe("bundled scripts resolve their relative imports", () => {
     .map((e) => e.name);
 
   it("covers the skills known to bundle scripts", () => {
-    expect(bundledSkills).toEqual(expect.arrayContaining(["design-import", "import"]));
+    expect(bundledSkills).toEqual(expect.arrayContaining(["anglesite-design-import", "anglesite-import-website"]));
   });
 
   it.each(bundledSkills)("agent-skills/%s bundles the relative-import closure", (name) => {
@@ -490,7 +529,7 @@ describe("publish tree", () => {
     expect(config.$schema).toBe("https://skills.sh/schemas/skills.sh.schema.json");
     // No `paths`: the published skills/ is a standard location.
     expect(config.paths).toBeUndefined();
-    expect(config.groupings[0].skills[0]).toBe("start");
+    expect(config.groupings[0].skills[0]).toBe("anglesite-create-website");
   });
 
   // Agent Plugins 1.0.0: a wrong type or an unknown version makes a client reject
@@ -520,7 +559,7 @@ describe("publish tree", () => {
   it.each(["start", "import", "convert", "design-import", "update"])(
     "%s bundles the site template that its setup script copies",
     (name) => {
-      expect(existsSync(join(OUT_DIR, name, "references/template/package.json"))).toBe(true);
+      expect(existsSync(join(OUT_DIR, exportName(name), "references/template/package.json"))).toBe(true);
     },
   );
 
@@ -528,7 +567,7 @@ describe("publish tree", () => {
     for (const name of EXPLICIT_ONLY_SKILLS) {
       const source = readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf-8");
       expect(parseSkill(source, VERSION).disableModelInvocation, name).toBe(true);
-      expect(existsSync(join(OUT_DIR, name, "agents/openai.yaml")), name).toBe(true);
+      expect(existsSync(join(OUT_DIR, exportName(name), "agents/openai.yaml")), name).toBe(true);
     }
   });
 
@@ -536,15 +575,25 @@ describe("publish tree", () => {
     .filter((e) => e.isDirectory() && existsSync(join(SKILLS_DIR, e.name, "SKILL.md")))
     .map((e) => e.name);
 
-  it("has a generated skill for every source skill", () => {
-    for (const name of skillNames) {
-      expect(existsSync(join(OUT_DIR, name, "SKILL.md")), `missing agent-skills/${name}`).toBe(true);
-    }
+  it("has one generated skill, with its own name, for every source skill", () => {
+    const expected = skillNames.map(exportName);
+    expect(new Set(expected).size).toBe(skillNames.length);
+    expect(readdirSync(OUT_DIR).sort()).toEqual([...expected].sort());
+    for (const name of Object.keys(FULLER_NAMES)) expect(skillNames).toContain(name);
   });
 
-  it.each(skillNames)("agent-skills/%s/SKILL.md meets the agentskills.io spec", (name) => {
+  it("names no plugin command outside the site template", () => {
+    const old = readdirSync(OUT_DIR, { recursive: true, encoding: "utf-8" })
+      .filter((f) => f.endsWith(".md") && !f.split(sep).join("/").includes("/references/template/"))
+      .filter((f) => readFileSync(join(OUT_DIR, f), "utf-8").includes("/anglesite:"));
+    expect(old).toEqual([]);
+  });
+
+  it.each(skillNames.map(exportName))("agent-skills/%s/SKILL.md meets the agentskills.io spec", (name) => {
     const md = readFileSync(join(OUT_DIR, name, "SKILL.md"), "utf-8");
     const fm = md.match(/^---\n([\s\S]*?)\n---/)![1];
+    expect(validateSkillName(name)).toEqual([]);
+    expect(fm.match(/^name: (.+)$/m)![1], "the name must match the folder").toBe(name);
     const description = JSON.parse(fm.match(/^description: (.+)$/m)![1]) as string;
     expect(description.length).toBeLessThanOrEqual(1024);
     expect(description, "description must say when to use the skill").toMatch(/\bUse when\b/);
