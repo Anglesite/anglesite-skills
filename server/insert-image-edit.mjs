@@ -34,8 +34,12 @@ function resolveImageParent(byId, rootId) {
  * — the file is always read fresh here), and takes no `component.parentId`/`index` — the insertion
  * point is always "append inside this page's content," resolved fresh from the current file.
  *
+ * `alt: null` says that nobody has described the image yet. It then gets no `alt`, so that the
+ * accessibility checks find it. An `alt=""` would say that it is decoration. With no `alt` in the
+ * value, as from an app before that, the image gets `alt=""`.
+ *
  * @param {string} projectRoot
- * @param {{ path: string, value: { src: string, srcset?: string, alt?: string } }} edit
+ * @param {{ path: string, value: { src: string, srcset?: string, alt?: string | null } }} edit
  */
 export async function resolveInsertImage(projectRoot, edit) {
   const candidates = pathToAstroCandidates(projectRoot, edit.path);
@@ -83,7 +87,7 @@ export async function resolveInsertImage(projectRoot, edit) {
   const { src, srcset, alt } = edit.value;
   const attrs = [`src="${escapeAttr(src)}"`];
   if (srcset) attrs.push(`srcset="${escapeAttr(srcset)}"`);
-  attrs.push(`alt="${escapeAttr(alt ?? "")}"`);
+  if (alt !== null) attrs.push(`alt="${escapeAttr(alt ?? "")}"`);
   const markup = `\n  <img ${attrs.join(" ")} />`;
   const replacement = source.slice(0, insertAt) + markup + source.slice(insertAt);
 

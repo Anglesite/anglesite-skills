@@ -404,6 +404,25 @@ describe("insert-image", () => {
     expect(existsSync(join(projectRoot, "public/images/garden.webp"))).toBe(true);
   });
 
+  it("writes the alt it gets, an empty one without any, and none for null", async () => {
+    const page = join(projectRoot, "src/pages/index.astro");
+    const bytes = await sharp({ create: { width: 20, height: 20, channels: 3, background: { r: 10, g: 200, b: 10 } } }).png().toBuffer();
+    const dataURL = `data:image/png;base64,${bytes.toString("base64")}`;
+    for (const [alt, expected] of [["A \"red\" barn", /\salt="A &quot;red&quot; barn"/], ["", /\salt=""/], [undefined, /\salt=""/], [null, null]]) {
+      writeFileSync(page, `---\nimport BaseLayout from "../layouts/BaseLayout.astro";\n---\n\n<BaseLayout title="Home">\n  <h1>Welcome</h1>\n</BaseLayout>\n`);
+      const result = await applyEdit(projectRoot, {
+        id: "e-alt",
+        path: "/",
+        op: "insert-image",
+        value: { filename: "barn.png", mimeType: "image/png", dataURL, alt },
+      });
+      expect(result.isError).toBeUndefined();
+      const img = readFileSync(page, "utf-8").match(/<img[^>]*>/)[0];
+      if (expected) expect(img).toMatch(expected);
+      else expect(img).not.toMatch(/\salt/);
+    }
+  });
+
   it("commits the optimized image assets alongside the source patch, not just the source patch (#1422)", async () => {
     writeFileSync(
       join(projectRoot, "src/pages/index.astro"),
