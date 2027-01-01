@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   parseArgs,
-  stripJsonc,
   checkSetup,
   checkExperiments,
   formatChecks,
@@ -17,6 +16,8 @@ import {
   resolveAccountId,
   type ProjectFiles,
 } from "../template/scripts/ab-cli.js";
+import type { Binding } from "../template/scripts/worker.js";
+import { shippedWorker } from "./helpers/worker-config.js";
 import type { ExperimentDefinition } from "../template/scripts/experiments.js";
 
 const template = (path: string) =>
@@ -32,21 +33,25 @@ const exp: ExperimentDefinition = {
   active: true,
 };
 
+const shipped = await shippedWorker("site");
+
 /** The shipped template, with the experiment bindings switched on. */
 function provisionedFiles(overrides: Partial<ProjectFiles> = {}): ProjectFiles {
-  const wrangler = template("wrangler.jsonc")
-    .replace(/\/\/ ("kv_namespaces": \[)\n\s*\/\/ (.*)\n\s*\/\/ (\],)/, "$1 $2 $3")
-    .replace(/\/\/ ("analytics_engine_datasets": \[)\n\s*\/\/ (.*)\n\s*\/\/ (\],)/, "$1 $2 $3")
-    .replace("REPLACE_WITH_EXPERIMENTS_KV_ID", "0123456789abcdef0123456789abcdef");
   return {
-    wrangler,
-    astroConfig: template("astro.config.ts"),
+    siteWorker: withEnv({
+      EXPERIMENTS: { type: "kv", id: "0123456789abcdef0123456789abcdef" },
+      ANALYTICS: { type: "analytics-engine-dataset", name: "anglesite_events" },
+    }),
     workerEntry: template("worker/site-entry.js"),
     baseLayout: template("src/layouts/BaseLayout.astro"),
     experimentsJson: JSON.stringify([exp]),
     exists: () => true,
     ...overrides,
   };
+}
+
+function withEnv(env: Record<string, Binding>): ProjectFiles["siteWorker"] {
+  return { ...shipped, env: { ...shipped.env, ...env } };
 }
 
 describe("parseArgs", () => {
@@ -86,34 +91,13 @@ describe("parseArgs", () => {
   });
 });
 
-describe("stripJsonc", () => {
-  it("removes comments and trailing commas but leaves strings alone", () => {
-    const text = `{
-      // line comment
-      "url": "https://example.com/a", /* block */
-      "quote": "say \\"hi\\" // not a comment",
-      "list": [1, 2,],
-    }`;
-    expect(JSON.parse(stripJsonc(text))).toEqual({
-      url: "https://example.com/a",
-      quote: 'say "hi" // not a comment',
-      list: [1, 2],
-    });
-  });
-
-  it("parses the shipped wrangler.jsonc", () => {
-    const config = JSON.parse(stripJsonc(template("wrangler.jsonc")));
-    expect(config.main).toBe("worker/site-entry.js");
-  });
-});
-
 describe("checkSetup", () => {
   it("passes on the template once the bindings are switched on", () => {
     expect(checkSetup(provisionedFiles()).filter((check) => !check.ok)).toEqual([]);
   });
 
   it("reports exactly the two bindings as missing on a freshly scaffolded site", () => {
-    const missing = checkSetup(provisionedFiles({ wrangler: template("wrangler.jsonc") }))
+    const missing = checkSetup(provisionedFiles({ siteWorker: shipped }))
       .filter((check) => !check.ok)
       .map((check) => check.label);
     expect(missing).toHaveLength(2);
@@ -122,49 +106,40 @@ describe("checkSetup", () => {
   });
 
   it("does not accept the placeholder KV id", () => {
-    const wrangler = provisionedFiles().wrangler!.replace(
-      "0123456789abcdef0123456789abcdef",
-      "REPLACE_WITH_EXPERIMENTS_KV_ID",
-    );
-    const failing = checkSetup(provisionedFiles({ wrangler })).filter((check) => !check.ok);
+    const siteWorker = withEnv({
+      EXPERIMENTS: { type: "kv", id: "REPLACE_WITH_EXPERIMENTS_KV_ID" },
+      ANALYTICS: { type: "analytics-engine-dataset" },
+    });
+    const failing = checkSetup(provisionedFiles({ siteWorker })).filter((check) => !check.ok);
     expect(failing.map((check) => check.label).join()).toMatch(/EXPERIMENTS/);
   });
 
-  it("flags a site whose Worker would never see page requests", () => {
-    const wrangler = provisionedFiles().wrangler!.replace(
-      /"run_worker_first": \[[^\]]*\]/,
-      '"html_handling": "auto-trailing-slash"',
-    );
-    const failing = checkSetup(provisionedFiles({ wrangler })).filter((check) => !check.ok);
+  it.each([
+    ["no runWorkerFirst", undefined],
+    ["a runWorkerFirst list that leaves pages out", ["/api/*"]],
+  ])("flags %s: the Worker would never see page requests", (_, runWorkerFirst) => {
+    const siteWorker = { ...provisionedFiles().siteWorker!, assets: { runWorkerFirst } };
+    const failing = checkSetup(provisionedFiles({ siteWorker })).filter((check) => !check.ok);
     expect(failing).toHaveLength(1);
-    expect(failing[0].fix).toContain(`"run_worker_first": ${RUN_WORKER_FIRST}`);
-  });
-
-  it("does not accept a run_worker_first list that leaves pages out", () => {
-    const wrangler = provisionedFiles().wrangler!.replace(
-      /"run_worker_first": \[[^\]]*\]/,
-      '"run_worker_first": ["/api/*"]',
-    );
-    const failing = checkSetup(provisionedFiles({ wrangler })).filter((check) => !check.ok);
-    expect(failing).toHaveLength(1);
+    expect(failing[0].fix).toContain(`runWorkerFirst: ${RUN_WORKER_FIRST}`);
   });
 
   it("flags files an older scaffold is missing, with the update skill as the fix", () => {
     const failing = checkSetup(
       provisionedFiles({
-        astroConfig: "export default defineConfig({ output: 'static' });",
         workerEntry: "export default { fetch() {} };",
         baseLayout: "<html></html>",
         exists: () => false,
       }),
     ).filter((check) => !check.ok);
-    expect(failing).toHaveLength(4);
+    expect(failing).toHaveLength(3);
     expect(failing.filter((check) => check.fix?.includes("/anglesite:update"))).toHaveLength(3);
   });
 
-  it("stops at an unreadable wrangler.jsonc", () => {
-    expect(checkSetup(provisionedFiles({ wrangler: undefined }))).toHaveLength(1);
-    expect(checkSetup(provisionedFiles({ wrangler: "{ nope" }))[0].ok).toBe(false);
+  it("stops at a config that is missing or has an error", () => {
+    const checks = checkSetup(provisionedFiles({ siteWorker: undefined }));
+    expect(checks).toHaveLength(1);
+    expect(checks[0].ok).toBe(false);
   });
 });
 

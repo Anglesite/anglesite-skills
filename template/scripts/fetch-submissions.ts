@@ -4,7 +4,7 @@
  * which Keystatic surfaces as the inbox.
  *
  * The Worker exposes `GET /inbox` gated by `INBOX_SECRET` (set via
- * `wrangler secret put INBOX_SECRET`). The same secret is read locally
+ * `npm run ai-worker -- secrets`). The same secret is read locally
  * from `.env.local` so the agent never needs to handle it directly.
  *
  * Existing local files are preserved — the owner's triage edits

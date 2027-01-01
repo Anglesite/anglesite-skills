@@ -12,6 +12,7 @@ export default defineConfig({
       // substitute behavior; without these aliases, `template/scripts/*.ts`
       // would resolve the real packages from a nested node_modules and the
       // mock registry (keyed by the test file's resolved path) wouldn't match.
+      "cf/config": resolve(import.meta.dirname, "tests/__stubs__/cf-config.ts"),
       satori: resolve(import.meta.dirname, "tests/__stubs__/satori.ts"),
       "@resvg/resvg-js": resolve(import.meta.dirname, "tests/__stubs__/resvg.ts"),
       // sharp is now a root dependency (required by server/optimize-images.mjs);

@@ -6,7 +6,7 @@
  * keyed by slug. The Worker imports this file as a Text module so that
  * server-side validation always matches the live form definitions.
  *
- * Run before `wrangler deploy` for the forms-handler. Run automatically
+ * Run before `npm run ai-worker -- deploy forms`. Run automatically
  * by `npm run ai-forms-build`.
  *
  * Usage: `npx tsx scripts/build-forms-catalog.ts`

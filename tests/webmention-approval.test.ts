@@ -16,7 +16,6 @@ import {
   formatMentionId,
   parseArgs,
   parseMentionId,
-  parseRows,
   printable,
   type MentionRow,
 } from "../template/scripts/webmentions.js";
@@ -310,10 +309,5 @@ describe("the owner's command", () => {
     expect(old.empty).toBe(false);
     expect(old.text).toContain("Publish the site");
     expect(explainError("no such column: photo_hash: SQLITE_ERROR").text).toContain("Publish the site");
-  });
-
-  it("reads the rows from Wrangler's JSON", () => {
-    expect(parseRows('[{"results":[{"row_id":1}],"success":true}]')).toEqual([{ row_id: 1 }]);
-    expect(parseRows('[{"success":true}]')).toEqual([]);
   });
 });

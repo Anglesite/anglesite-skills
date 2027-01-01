@@ -95,7 +95,7 @@ while IFS= read -r -d '' file; do
     cp -p "$TEMPLATE/$rel" "$DEST/$rel"
   fi
 done < <(cd "$TEMPLATE" && find . \
-  \( -name node_modules -o -name dist -o -name .astro -o -name .wrangler \
+  \( -name node_modules -o -name dist -o -name .astro -o -name .cloudflare -o -name .wrangler \
      -o -name .certs -o -name .DS_Store -o -name .site-config \) -prune \
   -o -type f -print0)
 
@@ -106,7 +106,7 @@ done < <(cd "$TEMPLATE" && find . \
 if ! $DRY_RUN; then
   GITIGNORE="$DEST/.gitignore"
   if [[ -f "$GITIGNORE" ]]; then
-    REQUIRED_ENTRIES=(dist .astro .wrangler .certs)
+    REQUIRED_ENTRIES=(dist .astro .cloudflare .wrangler .certs)
     for entry in "${REQUIRED_ENTRIES[@]}"; do
       if ! grep -qE "^${entry}/?$" "$GITIGNORE"; then
         printf '\n%s' "$entry" >> "$GITIGNORE"

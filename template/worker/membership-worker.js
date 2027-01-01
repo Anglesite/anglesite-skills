@@ -19,7 +19,7 @@
  *   - sub:  sha256 of the verified email (free) or Stripe customer id (paid)
  *   - exp:  unix seconds, 30 days from issue
  *
- * Environment (wrangler secrets unless noted):
+ * Environment (secrets unless noted):
  *   MEMBERSHIP_SIGNING_KEY  — 32 random bytes, hex encoded
  *   SITE_DOMAIN             — e.g. example.com (cookie domain + CORS)
  *   MEMBERSHIP_TIERS        — "free" | "paid" | "free,paid"

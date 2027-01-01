@@ -3,6 +3,7 @@
  * the Cloudflare Email Service binding (`env.EMAIL`).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { shippedWorker } from "./helpers/worker-config.js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -138,13 +139,9 @@ describe("forms Worker email", () => {
 });
 
 describe("Worker settings", () => {
-  it.each(["wrangler.toml", "review-wrangler.toml", "forms-wrangler.toml"])(
-    "%s binds EMAIL",
-    (file) => {
-      const toml = readFileSync(resolve(workerDir, file), "utf-8");
-      expect(toml).toMatch(/^\[\[send_email\]\]\nname = "EMAIL"$/m);
-    },
-  );
+  it.each(["contact", "review", "forms"])("the %s Worker binds EMAIL", async (worker) => {
+    expect((await shippedWorker(worker)).env?.EMAIL).toEqual({ type: "send-email" });
+  });
 
   it.each(["contact-worker.js", "review-worker.js", "forms-worker.js"])(
     "%s does not call MailChannels",

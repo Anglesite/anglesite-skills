@@ -6,12 +6,12 @@
  * Service.
  * No data is stored — the owner adds approved reviews as Keystatic entries.
  *
- * Environment variables (set via wrangler secret):
+ * Environment variables (secrets, set with `npm run ai-worker -- secrets review`):
  *   TURNSTILE_SECRET_KEY — Turnstile secret key
  *   CONTACT_EMAIL        — Owner's email for moderation
  *   SITE_DOMAIN          — Site domain (used as From address domain)
  *
- * Email binding (set in review-wrangler.toml):
+ * Email binding (set in worker/review/cloudflare.config.ts):
  *   EMAIL — Cloudflare Email Service. SITE_DOMAIN must be set up for sending,
  *           and CONTACT_EMAIL must be a verified destination address.
  */

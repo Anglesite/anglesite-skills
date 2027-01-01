@@ -3,7 +3,7 @@
  *
  *   - Discovery-link injection in BaseLayout.astro is gated per-endpoint on
  *     the .site-config flags — each <link> renders only when its flag is set.
- *   - wrangler.jsonc carries the full binding union after the skill wires it.
+ *   - worker/site/cloudflare.config.ts carries the full binding union after the skill wires it.
  *   - The Keystatic `notes` collection shape, and a .mdoc rendered from a
  *     sample mf2 record by the bridge, agree with that shape.
  */
@@ -11,6 +11,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { shippedWorker, wiredWorker } from "./helpers/worker-config.js";
 import { renderMdoc } from "../template/worker/indieweb-bridge.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -18,10 +19,6 @@ const root = join(__dirname, "..");
 
 const baseLayout = readFileSync(
   join(root, "template", "src", "layouts", "BaseLayout.astro"),
-  "utf-8",
-);
-const wranglerRaw = readFileSync(
-  join(root, "template", "wrangler.jsonc"),
   "utf-8",
 );
 const contentConfig = readFileSync(
@@ -104,93 +101,55 @@ describe("BaseLayout discovery-link gating", () => {
   });
 });
 
-// wrangler.jsonc only uses full-line // comments and no trailing commas, so
-// stripping comment lines yields parseable JSON.
-const parseJsonc = (raw: string) =>
-  JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));
+describe("site Worker as scaffolded (before /anglesite:indieweb)", async () => {
+  const shipped = await shippedWorker("site");
 
-// What /anglesite:indieweb Step 4 does: uncomment the shipped binding blocks
-// (commented config lines start with a JSON token; prose comments don't) and
-// replace each REPLACE_WITH_… placeholder with a provisioned id.
-const wire = (raw: string) =>
-  raw
-    .replace(/^(\s*)\/\/ (\s*["{}\]])/gm, "$1$2")
-    .replace(/REPLACE_WITH_\w+/g, "00000000-0000-4000-8000-000000000000");
-
-describe("wrangler.jsonc as scaffolded (before /anglesite:indieweb)", () => {
-  const config = parseJsonc(wranglerRaw);
-
-  // Wrangler rejects an empty database_id / bucket_name at build time and
-  // refuses to deploy a binding to a queue that doesn't exist, so a fresh
-  // scaffold must ship no unprovisioned resource bindings.
-  it("ships no active D1, R2, or Queue bindings", () => {
-    expect(config.d1_databases).toBeUndefined();
-    expect(config.r2_buckets).toBeUndefined();
-    expect(config.queues).toBeUndefined();
-  });
-
-  it("has no empty or placeholder resource identifier anywhere", () => {
-    const bad: string[] = [];
-    const walk = (node: unknown, path: string) => {
-      if (Array.isArray(node)) node.forEach((n, i) => walk(n, `${path}[${i}]`));
-      else if (node && typeof node === "object") {
-        for (const [k, v] of Object.entries(node)) walk(v, `${path}.${k}`);
-      } else if (
-        typeof node === "string" &&
-        /\.(database_id|bucket_name|id|queue)$/.test(path) &&
-        (node === "" || node.startsWith("REPLACE_WITH_"))
-      ) {
-        bad.push(path);
-      }
-    };
-    walk(config, "config");
-    expect(bad).toEqual([]);
+  // A publish fails on a placeholder id and on a queue that doesn't exist, so a
+  // fresh scaffold must ship no unprovisioned resource bindings.
+  it("ships no active D1, R2, KV, or Queue bindings", () => {
+    const types = Object.values(shipped.env!).map((binding) => binding.type);
+    expect(types.sort()).toEqual(["assets", "text"]);
+    expect(shipped.triggers.map((trigger: any) => trigger.type)).toEqual(["scheduled"]);
   });
 });
 
-describe("wrangler.jsonc binding union after wiring", () => {
-  const config = parseJsonc(wire(wranglerRaw));
+describe("site Worker after /anglesite:indieweb wires it", async () => {
+  const worker = await wiredWorker("site");
+  const env = worker.env!;
 
-  it("targets the composed worker entry and the ASSETS binding", () => {
-    expect(config.main).toBe("worker/site-entry.js");
-    expect(config.assets.binding).toBe("ASSETS");
+  it("runs the composed worker entry with the ASSETS binding", () => {
+    expect(worker.entrypoint).toBe("../site-entry.js");
+    expect(env.ASSETS.type).toBe("assets");
   });
 
   it("declares the IndieWeb D1 databases, each with an id", () => {
-    const byBinding = Object.fromEntries(
-      config.d1_databases.map((d: any) => [d.binding, d]),
-    );
-    for (const d of config.d1_databases) expect(d.database_id).toBeTruthy();
-    expect(byBinding.OWNER_AUTH_DB.database_name).toBe("owner-auth");
-    expect(byBinding.AUTH_DB.database_name).toBe("indieauth");
-    expect(byBinding.MICROPUB_DB.database_name).toBe("micropub");
-    expect(byBinding.WEBMENTION_INBOX.database_name).toBe("webmention");
+    const names = { OWNER_AUTH_DB: "owner-auth", AUTH_DB: "indieauth", MICROPUB_DB: "micropub", WEBMENTION_INBOX: "webmention" };
+    for (const [binding, name] of Object.entries(names)) {
+      expect(env[binding]).toEqual({ type: "d1", name, id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    }
   });
 
   it("declares the SITE_URL var (@dwk/webmention baseUrl source)", () => {
-    expect(config.vars).toBeTruthy();
-    expect("SITE_URL" in config.vars).toBe(true);
+    expect(env.SITE_URL.type).toBe("text");
   });
 
   it("declares the Micropub MEDIA R2 bucket", () => {
-    const media = config.r2_buckets.find((b: any) => b.binding === "MEDIA");
-    expect(media.bucket_name).toBe("micropub-media");
+    expect(env.MEDIA).toEqual({ type: "r2", name: "micropub-media" });
   });
 
   it("wires the webmention queue as both producer and consumer", () => {
-    const producer = config.queues.producers.find(
-      (p: any) => p.binding === "WEBMENTION_QUEUE",
-    );
-    expect(producer.queue).toBe("webmention-queue");
-    const consumer = config.queues.consumers.find(
-      (c: any) => c.queue === "webmention-queue",
-    );
-    expect(consumer).toBeTruthy();
+    expect(env.WEBMENTION_QUEUE).toEqual({ type: "queue", name: "webmention-queue" });
+    expect(worker.triggers).toContainEqual({ type: "queue", name: "webmention-queue", maxBatchSize: 10, maxRetries: 3 });
   });
 
-  it("schedules a cron trigger for the bridge/verification retries", () => {
-    expect(Array.isArray(config.triggers.crons)).toBe(true);
-    expect(config.triggers.crons.length).toBeGreaterThan(0);
+  it("runs on a schedule for the bridge and verification retries, but not in a review copy", async () => {
+    expect(worker.triggers.some((trigger: any) => trigger.type === "scheduled")).toBe(true);
+    const preview = await wiredWorker("site", { isPreview: true });
+    expect(preview.triggers).toEqual([]);
+  });
+
+  it("keeps the passkey storage that published sites have", () => {
+    expect(worker.exports.WebAuthnObject).toEqual({ type: "durable-object", storage: "sqlite" });
   });
 });
 

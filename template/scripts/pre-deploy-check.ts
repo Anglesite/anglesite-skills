@@ -85,16 +85,15 @@ export const openaiKeyPattern = /\bsk-[A-Za-z0-9]{20,}\b/;
  * GitHub tokens: classic prefixes (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`)
  * and fine-grained PATs (`github_pat_`). The Micropub→GitHub bridge set up by
  * /anglesite:indieweb uses a fine-grained PAT that must live in Cloudflare's
- * secret store (`wrangler secret put GITHUB_TOKEN`), never in source.
+ * secret store (`npm run ai-worker -- secrets site`), never in source.
  */
 export const githubTokenPattern = /\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b/;
 
 /**
  * IndieWeb secret bindings committed as literals. `TOKEN_SIGNING_KEY` (the
  * IndieAuth access-token signing secret @dwk/indieauth and @dwk/micropub both
- * read) and `GITHUB_TOKEN` are wrangler / GitHub secrets — referencing the
- * *name* is fine (`env.GITHUB_TOKEN`, `${{ secrets.GITHUB_TOKEN }}`, `wrangler
- * secret put TOKEN_SIGNING_KEY`), but a credential-shaped literal assigned to
+ * read) and `GITHUB_TOKEN` are Cloudflare / GitHub secrets — referencing the
+ * *name* is fine (`env.GITHUB_TOKEN`, `${{ secrets.GITHUB_TOKEN }}`), but a credential-shaped literal assigned to
  * any of these names means the secret was committed. `INDIEAUTH_SIGNING_KEY`
  * stays in the list so sites scaffolded before the TOKEN_SIGNING_KEY rename are
  * still caught. The value class excludes `$`, `<`, and `.` so env
@@ -228,9 +227,9 @@ const tokenRemediations: Record<TokenKind, string> = {
   "airtable-pat": "Rotate this credential immediately and move it to a runtime environment variable.",
   "openai-key": "Rotate this credential immediately and move it to a runtime environment variable.",
   "github-token":
-    "Rotate this token immediately, then store it with `npx wrangler secret put GITHUB_TOKEN` (and `gh secret set` for the Actions workflow).",
+    "Rotate this token immediately, then store it as a secret of the site Worker with `npm run ai-worker -- secrets site` (and `gh secret set` for the Actions workflow).",
   "committed-secret-binding":
-    "This is a secret binding — rotate the leaked value, then store it with `npx wrangler secret put <NAME>`. It must never appear in source or wrangler config.",
+    "This is a secret binding — rotate the leaked value, then store it as a secret of the Worker with `npm run ai-worker -- secrets <worker>`. It must never appear in source or in a Worker config.",
 };
 
 export function scanScripts(content: string, scriptAllowlist?: string[]): string[] {
@@ -380,9 +379,7 @@ export function runScan(input: { siteDir: string }): ScanReport {
   if (!existsSync(baseDistDir)) {
     throw new Error(`dist/ not found at ${baseDistDir} — run \`npm run build\` first.`);
   }
-  // The @astrojs/cloudflare adapter (Workers Static Assets) writes the client
-  // build to dist/client/, not dist/ directly — scan the resolved directory
-  // so PII/token/Keystatic checks see the real production output.
+  // dist/, or dist/client/ on a site that still builds with the Cloudflare adapter.
   const distDir = resolveDistDir(baseDistDir);
 
   const configPath = resolve(input.siteDir, ".site-config");
@@ -445,7 +442,7 @@ export function runScan(input: { siteDir: string }): ScanReport {
   // 2. Exposed tokens in dist/, src/, public/, worker/, and the Worker
   //    configs. worker/ and the configs are where the IndieWeb secret
   //    bindings (TOKEN_SIGNING_KEY, GITHUB_TOKEN) would land if someone
-  //    committed them instead of using `wrangler secret put`.
+  //    committed them instead of saving them as secrets.
   const tokenScanFiles = [
     distDir,
     resolve(input.siteDir, "src"),
@@ -573,9 +570,7 @@ if (process.argv[1]?.endsWith("pre-deploy-check.ts")) {
     process.exit(1);
   }
 
-  // The @astrojs/cloudflare adapter (Workers Static Assets) writes the client
-  // build to dist/client/, not dist/ directly — scan the resolved directory
-  // so PII/token/Keystatic checks see the real production output.
+  // dist/, or dist/client/ on a site that still builds with the Cloudflare adapter.
   const DIST = resolveDistDir(BASE_DIST);
 
   /**

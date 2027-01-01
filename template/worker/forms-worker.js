@@ -16,15 +16,15 @@
  * URL path (`POST /<slug>`), as a `formSlug` field, or as the path's
  * final segment.
  *
- * Environment variables (set via wrangler secret):
+ * Environment variables (secrets, set with `npm run ai-worker -- secrets forms`):
  *   TURNSTILE_SECRET_KEY — Turnstile secret key
  *   SITE_DOMAIN          — The site domain (used as From address domain)
  *   INBOX_SECRET         — Optional bearer token guarding GET /inbox
  *
- * D1 bindings (set in wrangler.toml):
+ * D1 bindings (set in worker/forms/cloudflare.config.ts):
  *   INBOX_DB — database with the `submissions` table (see worker/schema.sql)
  *
- * Email binding (set in forms-wrangler.toml):
+ * Email binding (set in worker/forms/cloudflare.config.ts):
  *   EMAIL — Cloudflare Email Service. SITE_DOMAIN must be set up for sending,
  *           and each form's destinationEmail must be a verified destination
  *           address.

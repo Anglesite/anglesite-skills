@@ -4,7 +4,7 @@
  * Proxies email subscribe form submissions to the newsletter API
  * so the API key is never exposed client-side.
  *
- * Environment variables (set via wrangler secret):
+ * Environment variables (secrets, set with `npm run ai-worker -- secrets subscribe`):
  *   NEWSLETTER_API_KEY  — Buttondown or Mailchimp API key
  *   NEWSLETTER_PLATFORM — "buttondown" or "mailchimp"
  *   SITE_DOMAIN         — For CORS origin validation
