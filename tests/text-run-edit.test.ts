@@ -297,12 +297,17 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     "a <span> (not in the honest set)": `<span>Plain</span>`,
     "a <bdo> with no direction": `<bdo>abc</bdo>`,
     "a <time> with an empty date": `<time datetime="">today</time>`,
-    "a <ruby> with two readings": `<ruby>漢<rt>kan</rt>字<rt>ji</rt></ruby>`,
-    "a <ruby> with parentheses for old browsers": `<ruby>漢字<rp>(</rp><rt>kanji</rt><rp>)</rp></ruby>`,
+    "two readings for one text": `<ruby>漢字<rt>kanji</rt><rt>hanzi</rt></ruby>`,
+    "a <ruby> with one bracket": `<ruby>漢字<rp>(</rp><rt>kanji</rt></ruby>`,
+    "a <ruby> with text after its last reading": `<ruby>漢<rt>kan</rt>字</ruby>`,
+    "a <ruby> with a format and no text": `<ruby><em></em><rt>kanji</rt></ruby>`,
+    "a format over two parts of a <ruby>": `<ruby><em>漢<rt>kan</rt>字</em><rt>ji</rt></ruby>`,
+    "W3C's <rb>": `<ruby><rb>漢</rb><rb>字</rb><rt>kan</rt><rt>ji</rt></ruby>`,
+    "W3C's <rtc>": `<ruby>漢字<rtc><rt>kanji</rt></rtc></ruby>`,
+    "a <ruby> in a <ruby>": `<ruby><ruby>漢<rt>kan</rt></ruby><rt>han</rt></ruby>`,
     "a <ruby> with a format in its reading": `<ruby>漢字<rt><em>kanji</em></rt></ruby>`,
     "a <ruby> with no reading": `<ruby>漢字</ruby>`,
     "a <ruby> with no text": `<ruby><rt>kanji</rt></ruby>`,
-    "two <ruby> with the same reading, which would become one": `<ruby>日<rt>ni</rt></ruby><ruby>二<rt>ni</rt></ruby>`,
     "two <time> with the same date, which would become one": `<time datetime="2027-01-05">Jan 5</time><time datetime="2027-01-05">5/1</time>`,
     "an abbreviation with its meaning": `<abbr title="HyperText Markup Language">HTML</abbr>`,
     "a tag that starts like a mark": `<summary>Sum</summary>`,
@@ -357,6 +362,10 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     "entities": `Cafe&nbsp;Bar &mdash; 3 &lt; 4 &amp; done`,
     "a date": `Open from <time datetime="2027-01-05T09:30">January <strong>5</strong></time>, <time>2027</time>`,
     "readings": `<ruby>漢字<rt>kan &amp; ji</rt></ruby><ruby><strong>父</strong>母<rt>fubo</rt></ruby>`,
+    "a reading for each character": `<ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby>は<ruby><strong>取</strong><rt>と</rt>り<rt></rt>引<rt>ひ</rt>き<rt></rt></ruby>`,
+    "the same reading for each character": `<ruby>人<rt>ひと</rt>人<rt>ひと</rt></ruby>`,
+    "two <ruby> with the same reading": `<ruby>日<rt>に</rt></ruby><ruby>二<rt>に</rt></ruby>`,
+    "readings in brackets": `<ruby>漢<rp>（</rp><rt>かん</rt><rp>）</rp>字<rp> [</rp><rt>じ</rt><rp>]</rp></ruby><ruby>漢字<rp>(</rp><rt>a &lt; b</rt><rp>)</rp></ruby>`,
     "places to break a word": `Donau<wbr>dampf<wbr>schiff`,
     "empty content": ``,
   };
@@ -457,6 +466,16 @@ describe("resolveTextRuns keeps the element's layout and markup shape (#2362)", 
     expect(after).toBe(source.replace(">Go<", ">Go!<"));
   });
 
+  it("writes a pair with no `<ruby>` before it as a `<ruby>`, and keeps the brackets with the reading", async () => {
+    const { after } = await edit(`x`, [
+      { text: "東", marks: [], ruby: "とう", rubyStart: "pair" },
+      { text: "京", marks: ["em"], ruby: "きょう", rubyStart: "pair", rp: ["(", ")"] },
+      { text: "都", marks: [], ruby: "きょう", rp: ["(", ")"] },
+      { text: " ", marks: [], rubyStart: "pair" },
+    ]);
+    expect(after).toBe(`---\n---\n<p id="t"><ruby>東<rt>とう</rt><em>京</em>都<rp>(</rp><rt>きょう</rt><rp>)</rp></ruby> </p>\n`);
+  });
+
   it("keeps one element around runs that share a mark", async () => {
     const { source, after } = await edit(`<strong>Open <em>daily</em></strong>`, [
       { text: "Open ", marks: ["strong"] },
@@ -480,6 +499,8 @@ describe("resolveTextRuns keeps the element's layout and markup shape (#2362)", 
     "mark around link": `<em><a href="/x">a</a></em>`,
     "every mark, in the reverse order": [...MARKS].reverse().map(open).join("") + "x" + MARKS.map(close).join(""),
     "a reading inside a format": `<em>It says <ruby>漢字<rt>kanji</rt></ruby> here</em>`,
+    "readings for each character inside a format": `<em>It says <ruby>漢<rt>kan</rt>字<rt>ji</rt></ruby> here</em>`,
+    "the same reading inside and after a format": `<em><ruby>日<rt>に</rt></ruby></em><ruby>二<rt>に</rt></ruby>`,
     "a date around a link": `<time datetime="2027-01-05"><a href="/x">Jan 5</a></time>`,
     "<wbr> as XML": `Donau<wbr />dampf`,
     "superscript and subscript": `H<sub>2</sub>O is <strong>10 m<sup>2</sup></strong>`,

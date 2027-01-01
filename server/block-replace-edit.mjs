@@ -67,9 +67,11 @@ function checkedRuns(runs) {
         r && typeof r === "object" && typeof r.text === "string" &&
         (r.marks === undefined || (Array.isArray(r.marks) && r.marks.every((m) => MARKS.includes(m)))) &&
         [r.href, r.time, r.ruby].every((value) => value === undefined || typeof value === "string") &&
+        [undefined, "pair", "ruby"].includes(r.rubyStart) &&
+        (r.rp === undefined || (Array.isArray(r.rp) && r.rp.length === 2 && r.rp.every((text) => typeof text === "string"))) &&
         [r.br, r.wbr].every((value) => value === undefined || typeof value === "boolean"),
     );
-  if (!ok) throw new Refusal("invalid-input", "runs must be an array of {text, marks?, href?, time?, ruby?, br?, wbr?}");
+  if (!ok) throw new Refusal("invalid-input", "runs must be an array of {text, marks?, href?, time?, ruby?, rubyStart?, rp?, br?, wbr?}");
   return runs;
 }
 

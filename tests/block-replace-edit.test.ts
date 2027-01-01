@@ -129,15 +129,16 @@ describe("replaceBlocks", () => {
     expect(await replace(source, [p], nodes)).toBe(page(`<address>H<sub>2</sub>O <strong><kbd>⌘</kbd></strong></address>`));
   });
 
-  it("writes text with a date, a reading, a direction and a place to break", async () => {
+  it("writes text with a date, two readings, a direction and a place to break", async () => {
     const source = page(`<p>One</p>`);
     const [p] = await ids(source, tag("p"));
     const runs = [
-      { text: "Jan 5", marks: [], time: "2027-01-05" }, { text: ", ", marks: [] }, { text: "漢字", marks: [], ruby: "kanji" },
+      { text: "Jan 5", marks: [], time: "2027-01-05" }, { text: ", ", marks: [] }, { text: "漢", marks: [], ruby: "kan", rp: ["(", ")"] },
+      { text: "字", marks: [], ruby: "ji", rubyStart: "pair" },
       { text: " ", marks: [] }, { text: "abc", marks: ["bdo-rtl"] }, { text: "\u200b", marks: [], wbr: true }, { text: "def", marks: ["b"] },
     ];
     expect(await replace(source, [p], [{ kind: "element", tag: "p", runs }])).toBe(
-      page(`<p><time datetime="2027-01-05">Jan 5</time>, <ruby>漢字<rt>kanji</rt></ruby> <bdo dir="rtl">abc</bdo><wbr><b>def</b></p>`));
+      page(`<p><time datetime="2027-01-05">Jan 5</time>, <ruby>漢<rp>(</rp><rt>kan</rt><rp>)</rp>字<rt>ji</rt></ruby> <bdo dir="rtl">abc</bdo><wbr><b>def</b></p>`));
   });
 
   it("splits a paragraph in two, and gives back the ids of both", async () => {
