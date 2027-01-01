@@ -310,6 +310,8 @@ describe("resolveTextRuns refuses content it cannot represent (#2361)", () => {
     "a <ruby> with no text": `<ruby><rt>kanji</rt></ruby>`,
     "a formula with an expression in it": `Cost <math><mn>{price}</mn></math>`,
     "a formula with an expression in an attribute": `Cost <math class={kind}><mn>5</mn></math>`,
+    "a formula with a picture in it": `<math><mtext><img src="a.png"></mtext></math> and`,
+    "a formula that runs something": `<math onclick="x()"><mi>x</mi></math> and`,
     "a formula with a formula in it": `<math><mtext><math><mi>x</mi></math></mtext></math> and`,
     "two <time> with the same date, which would become one": `<time datetime="2027-01-05">Jan 5</time><time datetime="2027-01-05">5/1</time>`,
     "an abbreviation with its meaning": `<abbr title="HyperText Markup Language">HTML</abbr>`,
@@ -482,11 +484,29 @@ describe("resolveTextRuns keeps the element's layout and markup shape (#2362)", 
     expect(after).toBe(`---\n---\n<p id="t"><ruby>東<rt>とう</rt><em>京</em>都<rp>(</rp><rt>きょう</rt><rp>)</rp></ruby> </p>\n`);
   });
 
+  it("writes the links and the meaning that a formula can have", async () => {
+    const formulas = [
+      '<math><mrow href="https://example.com/?a=1&amp;b=2"><mi>x</mi></mrow><mi href="#x">x</mi><mi xlink:href="notes/x.html">x</mi></math>',
+      '<math><semantics><mi>x</mi><annotation-xml encoding="MathML-Content"><apply><root/><ci>x</ci></apply></annotation-xml></semantics></math>',
+      '<math class="k" style="color:red" data-x="on"><mspace width=".2em"/><mo stretchy=false>(</mo></math>',
+    ];
+    for (const math of formulas) {
+      const { after } = await edit("x", [{ text: "\ufffc", marks: [], math }]);
+      expect(after).toBe(`---\n---\n<p id="t">${math}</p>\n`);
+    }
+  });
+
   it("writes a formula as it is, and refuses a run whose formula isn't one whole <math>", async () => {
     const math = "<math><mo>&#123;</mo><mi>x</mi><mo>&#125;</mo></math>";
     const { after } = await edit("x", [{ text: "\ufffc", marks: [], math }, { text: " & more", marks: [] }]);
     expect(after).toBe(`---\n---\n<p id="t">${math} &amp; more</p>\n`);
-    const wrong = ["", "x", "<math>", "<math/>", math + "x", " " + math, math + math, "<math><mo>{</mo></math>", "<math><script>x</script></math>", "<mathx></mathx>"];
+    const wrong = ["", "x", "<math>", "<math/>", math + "x", " " + math, math + math, "<math><mo>{</mo></math>", "<math><script>x</script></math>", "<mathx></mathx>",
+      // Nothing that a page would load or run.
+      ...["<iframe src='/'></iframe>", "<a href='/'>x</a>", "<svg></svg>", "<image href='x'/>", "<p>x</p>", "<style>x</style>", "<img/src=x>"]
+        .map((html) => `<math><mtext>${html}</mtext></math>`),
+      "<math><!--><img src=x>--></math>", "<math><!-- --!><img src=x>--></math>", "<math><![CDATA[<img>]]></math>",
+      ...["onclick='x()'", "ONCLICK=x()", "set:html='x'", "/onclick='x()'", "a='b'onclick='x()'", "href='javascript:x()'", "href=' JavaScript:x()'",
+        "xlink:href='java&#115;cript:x()'", "href='data:text/html,x'", "src='vbscript:x'"].map((attribute) => `<math><mi ${attribute}>x</mi></math>`)];
     for (const other of wrong) {
       const result = await resolveTextRuns(projectRoot, {
         op: "editText", component: { path: "src/pages/index.astro", baseVersion: "", textNodeId: "n1", runs: [{ text: "\ufffc", marks: [], math: other }] },
